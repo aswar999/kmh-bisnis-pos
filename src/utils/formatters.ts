@@ -156,6 +156,21 @@ export function resolveMenuItemHppAndRecommendation(
   const linkedRecipe = item.recipeId ? recipes.find((r) => r.id === item.recipeId) : undefined;
   const recipeCalc = linkedRecipe ? computeRecipeHpp(linkedRecipe, materials).hppPerPortion : null;
 
+  // Jasa murni tanpa bahan baku (mis. Terapi Pijat TePi): HPP bahan Rp 0 adalah kondisi lengkap & sah,
+  // bukan "HPP belum diisi", sehingga tidak memunculkan peringatan salah di Laporan Laba Rugi.
+  if (item.kind === 'jasa_layanan' && item.hppMode === 'unset') {
+    return {
+      effectiveHpp: 0,
+      hppKnown: true,
+      recipeCalculatedHpp: recipeCalc,
+      grossProfitPerUnit: item.sellingPrice,
+      marginPercent: item.sellingPrice > 0 ? 100 : 0,
+      recommendedMinPrice: null,
+      recommendedIdealPrice: null,
+      advisoryNote: `Jasa murni tanpa bahan baku resep (HPP Bahan Rp 0). Pembagian biaya utama dicatat lewat Bagi Hasil Terapis (${item.operatorSharePercent}%) dan biaya perlengkapan umum di Buku Kas.`,
+    };
+  }
+
   let effectiveHpp = 0;
   let hppKnown = false;
 
