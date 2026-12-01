@@ -1,0 +1,317 @@
+export type BusinessUnitType = 'kuliner' | 'jasa' | 'umkm_anggota';
+
+export interface BusinessUnit {
+  id: string;
+  code: string;
+  name: string;
+  type: BusinessUnitType;
+  description: string;
+  defaultSharePercent: number;
+}
+
+export type MemberRole = 'barista' | 'terapis' | 'kasir' | 'logistik' | 'bendahara' | 'anggota';
+
+export interface MemberOperator {
+  id: string;
+  name: string;
+  role: MemberRole;
+  unitId: string;
+  phone?: string;
+}
+
+// ==================== PILAR 1: SUPPLY CHAIN ====================
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string;
+  materialsNote: string;
+  address?: string;
+  isBackupSupplier?: boolean;
+}
+
+export type MaterialCategory = 'bahan_utama' | 'kemasan' | 'habis_pakai_jasa';
+
+export interface RawMaterial {
+  id: string;
+  code: string;
+  name: string;
+  unitId: string;
+  category: MaterialCategory;
+  purchaseUnit: string; // mis. "kg", "liter", "slop (50 pcs)"
+  recipeUnit: string; // mis. "gram", "ml", "pcs"
+  conversionFactor: number; // mis. 1 kg = 1000 gram
+  lastPurchasePackPrice: number; // mis. Rp 160.000 per kg
+  costPerRecipeUnit: number; // mis. Rp 160 per gram (Moving Average)
+  stockBasecamp: number; // Stok di Gudang Basecamp Rungkut (dalam recipeUnit)
+  stockBooth: number; // Stok dibawa ke Stan Bazar (dalam recipeUnit)
+  minStockAlert: number; // Reorder point (dalam recipeUnit)
+  fifoBatchInfo?: string; // mis. "Batch Roast 25 Nov — Exp Mei 2027"
+  supplierId?: string;
+}
+
+export type StockMutationType =
+  | 'restock_beli'
+  | 'pakai_kasir_resep'
+  | 'kirim_ke_bazar'
+  | 'kembali_dari_bazar'
+  | 'stok_opname_waste';
+
+export interface StockMutation {
+  id: string;
+  createdAt: string;
+  rawMaterialId: string;
+  rawMaterialName: string;
+  mutationType: StockMutationType;
+  quantityRecipeUnit: number; // positif = masuk, negatif = keluar/susut
+  recipeUnit: string;
+  totalCostImpact: number; // Nilai rupiah (penting untuk beban waste di Laba Rugi)
+  location: 'basecamp' | 'booth' | 'transfer';
+  note: string;
+  recordedBy: string;
+}
+
+// ==================== PILAR 2: RESEP & SOP SEMUA USER + HPP ====================
+export interface RecipeIngredientLine {
+  rawMaterialId: string;
+  rawMaterialName: string;
+  amount: number; // dalam recipeUnit (gram/ml/pcs)
+  recipeUnit: string;
+  note?: string;
+}
+
+export interface RecipeStep {
+  stepNumber: number;
+  title: string;
+  instruction: string;
+  durationSeconds?: number; // opsional panduan timer seduh/pijat
+}
+
+export interface RecipeSop {
+  id: string;
+  unitId: string;
+  title: string;
+  category: 'minuman_kopi' | 'makanan_umkm' | 'sop_jasa_pijat';
+  yieldPortions: number; // Jumlah porsi yang dihasilkan dari 1 resep ini
+  prepMinutes: number;
+  equipment: string[];
+  ingredients: RecipeIngredientLine[];
+  overheadPerPortion: number; // Alokasi gas/listrik/air per porsi (opsional, boleh 0)
+  steps: RecipeStep[];
+  inclusiveTips: string; // Panduan taktil / ketukan metronom / audio untuk teman netra
+  updatedAt: string;
+}
+
+/**
+ * 3 Mode HPP Fleksibel:
+ * - 'unset': Belum pernah dihitung (Rp 0), tetap bebas dijual dengan harga perkiraan!
+ * - 'manual': Perkiraan kasar yang diketik pengurus (mis. Rp 7.000)
+ * - 'recipe_auto': Dihitung otomatis secara real-time dari Daftar Resep & harga bahan Supply Chain
+ */
+export type HppMode = 'unset' | 'manual' | 'recipe_auto';
+
+export type CatalogItemKind = 'racikan_resep' | 'barang_jadi' | 'jasa_layanan';
+
+export interface CatalogMenuItem {
+  id: string;
+  sku: string;
+  name: string;
+  shortSpokenName: string; // Nama singkat padat untuk pengumuman TalkBack Kasir Live (mis. "Kopi Susu")
+  unitId: string;
+  kind: CatalogItemKind;
+  sellingPrice: number; // 100% bebas ditentukan pengurus, tidak dikunci HPP
+  hppMode: HppMode;
+  manualHpp: number; // Dipakai jika hppMode === 'manual'
+  recipeId?: string; // Terhubung ke Daftar Resep untuk BOM & HPP otomatis
+  autoDeductBom: boolean; // Potong bahan baku otomatis saat terjual
+  finishedStock: number; // Dipakai jika kind === 'barang_jadi' (kopi kemasan / kaos / keripik)
+  minFinishedStock: number;
+  unitLabel: string; // gelas, bungkus, sesi, pcs
+  operatorSharePercent: number; // Bagi hasil barista / terapis / mitra (%)
+  active: boolean;
+}
+
+// ==================== PILAR 3: KASIR LIVE & PRINTER BLUETOOTH ====================
+export type PaymentMethod = 'tunai' | 'qris' | 'transfer' | 'piutang_po';
+
+export interface CartLine {
+  catalogItemId: string;
+  sku: string;
+  name: string;
+  shortSpokenName: string;
+  unitId: string;
+  kind: CatalogItemKind;
+  unitLabel: string;
+  unitPrice: number;
+  effectiveUnitHpp: number;
+  hppKnown: boolean;
+  quantity: number;
+  operatorId?: string;
+  operatorName?: string;
+  operatorSharePercent: number;
+  note?: string;
+}
+
+export interface SaleLineRecord extends CartLine {
+  subtotal: number;
+  totalHpp: number;
+  operatorShareAmount: number;
+}
+
+export interface DebtInstallment {
+  id: string;
+  paidAt: string;
+  amount: number;
+  walletId: string;
+  note?: string;
+}
+
+export interface SaleTransaction {
+  id: string;
+  invoiceNumber: string;
+  createdAt: string;
+  shiftId?: string;
+  stockSource: 'booth' | 'basecamp';
+  eventName: string;
+  cashierName: string;
+  lines: SaleLineRecord[];
+  subtotal: number;
+  discountAmount: number;
+  totalAmount: number;
+  totalHpp: number;
+  hasUnsetHppItems: boolean;
+  totalOperatorShare: number;
+  paymentMethod: PaymentMethod;
+  walletId: string;
+  amountPaid: number;
+  changeAmount: number;
+  remainingDebt: number;
+  paymentStatus: 'lunas' | 'belum_lunas';
+  customerName?: string;
+  customerPhone?: string;
+  notes?: string;
+  installments: DebtInstallment[];
+  syncedToSheets?: boolean;
+}
+
+export interface CashierShift {
+  id: string;
+  openedAt: string;
+  closedAt?: string;
+  cashierName: string;
+  eventName: string;
+  stockSource: 'booth' | 'basecamp';
+  openingCash: number;
+  expectedClosingCash?: number;
+  actualClosingCash?: number;
+  differenceCash?: number;
+  status: 'open' | 'closed';
+  notes?: string;
+}
+
+export interface PrinterSettings {
+  paperWidth: 58 | 80;
+  printerName: string;
+  printerAddress: string;
+  autoPrintOnCheckout: boolean;
+  useRawBtIntentFallback: boolean;
+  shopHeaderName: string;
+  shopSubtitle: string;
+  shopPhone: string;
+  footerMessage: string;
+}
+
+// ==================== PILAR 4, 5, 6: BUKU KAS, ARUS KAS & LABA RUGI ====================
+export interface WalletAccount {
+  id: string;
+  name: string;
+  type: 'tunai' | 'qris' | 'bank';
+  openingBalance: number;
+}
+
+export type CashFlowActivity = 'operasi' | 'investasi' | 'pendanaan';
+
+export type CashCategory =
+  | 'penjualan_kasir'
+  | 'pelunasan_piutang'
+  | 'belanja_bahan_baku'
+  | 'sewa_dan_bazar'
+  | 'transport_logistik'
+  | 'bagi_hasil_anggota'
+  | 'listrik_internet_air'
+  | 'kemasan_umum'
+  | 'pembelian_alat_aset'
+  | 'modal_dan_hibah'
+  | 'pembayaran_utang_supplier'
+  | 'transfer_antar_dompet'
+  | 'lainnya';
+
+export interface CashLedgerEntry {
+  id: string;
+  createdAt: string;
+  direction: 'in' | 'out';
+  activity: CashFlowActivity;
+  category: CashCategory;
+  unitId: string; // 'all' atau ID unit usaha
+  walletId: string;
+  amount: number;
+  description: string;
+  referenceId?: string;
+  recordedBy: string;
+  isInternalTransfer?: boolean; // Tidak dihitung sebagai omzet/beban di Laba Rugi
+  syncedToSheets?: boolean;
+}
+
+export interface PayableRecord {
+  id: string;
+  createdAt: string;
+  creditorName: string; // Nama supplier atau anggota pemilik barang konsinyasi
+  unitId: string;
+  description: string;
+  totalAmount: number;
+  paidAmount: number;
+  status: 'belum_lunas' | 'lunas';
+}
+
+// ==================== AKSESIBILITAS & SINKRONISASI GOOGLE SHEETS REST API v4 ====================
+export type ContrastTheme = 'kmh_light' | 'high_dark' | 'yellow_black';
+export type FontScaleChoice = 'normal' | 'large' | 'xlarge';
+
+export interface AccessibilitySettings {
+  theme: ContrastTheme;
+  fontScale: FontScaleChoice;
+  useDyslexicFont: boolean;
+  hapticFeedback: boolean;
+  ttsReadRecipeSteps: boolean;
+  activeRoleView: 'semua_akses' | 'kasir_operasional' | 'pembaca_resep';
+}
+
+export interface GoogleSheetsDirectConfig {
+  oauthClientIdAndroid: string;
+  oauthClientIdWeb: string;
+  accessToken: string;
+  spreadsheetId: string;
+  spreadsheetUrl: string;
+  userEmail?: string;
+  drivePermissionRole: 'editor' | 'reader' | 'unknown';
+  autoSyncBackground: boolean;
+  pendingSyncCount: number;
+  lastSyncedAt?: string;
+  lastSyncMessage?: string;
+}
+
+export interface KmhAppState {
+  schemaVersion: number;
+  units: BusinessUnit[];
+  operators: MemberOperator[];
+  suppliers: Supplier[];
+  materials: RawMaterial[];
+  stockMutations: StockMutation[];
+  recipes: RecipeSop[];
+  catalog: CatalogMenuItem[];
+  wallets: WalletAccount[];
+  shifts: CashierShift[];
+  sales: SaleTransaction[];
+  cashLedger: CashLedgerEntry[];
+  payables: PayableRecord[];
+  equipmentAssetValue: number;
+}

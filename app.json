@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "KMH Bisnis Inklusif",
+    "slug": "kmh-bisnis-pos",
+    "scheme": "kmhbisnis",
+    "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "org.komunitasmatahati.bisnispos"
+    },
+    "android": {
+      "package": "org.komunitasmatahati.bisnispos",
+      "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#991B1B",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "githubRepo": "aswar999/kmh-bisnis-pos"
+    },
+    "plugins": [
+      "expo-dev-client",
+      "expo-updates",
+      "expo-sqlite",
+      "expo-font",
+      "expo-web-browser",
+      "./plugins/withBluetoothEscPosPermissions.js"
+    ]
+  }
+}

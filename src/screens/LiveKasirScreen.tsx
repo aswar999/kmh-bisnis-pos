@@ -1,0 +1,1041 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { useKmhStore } from '../context/KmhStoreContext';
+import {
+  A11yButton,
+  A11yCard,
+  A11yField,
+  A11yText,
+  useAccessibleTheme,
+} from '../components/A11yPrimitives';
+import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
+import {
+  formatRp,
+  formatRpLisan,
+  resolveMenuItemHppAndRecommendation,
+} from '../utils/formatters';
+import { announceShort, triggerHaptic } from '../services/a11yFeedback';
+import {
+  printSaleReceiptBluetooth,
+  shareReceiptViaWhatsApp,
+} from '../services/bluetoothPrinter';
+
+export const LiveKasirScreen: React.FC = () => {
+  const {
+    state,
+    printer,
+    a11y,
+    walletBalances,
+    recordCheckoutSale,
+    openNewShift,
+    closeActiveShift,
+  } = useKmhStore();
+  const { palette, scale, fontBold } = useAccessibleTheme();
+
+  const [unitFilter, setUnitFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [cart, setCart] = useState<CartLine[]>([]);
+
+  // Modal pengaturan item di keranjang (pilih terapis/barista & catatan pesanan)
+  const [editingCartItemId, setEditingCartItemId] = useState<string | null>(null);
+  const [itemNoteDraft, setItemNoteDraft] = useState<string>('');
+  const [itemOperatorIdDraft, setItemOperatorIdDraft] = useState<string>('');
+
+  // Modal pembayaran
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
+  const [discountInput, setDiscountInput] = useState<string>('0');
+  const [paidInput, setPaidInput] = useState<string>('');
+  const [customerName, setCustomerName] = useState<string>('');
+  const [customerPhone, setCustomerPhone] = useState<string>('');
+  const [saleNotes, setSaleNotes] = useState<string>('');
+
+  // Nota selesai & cetak ulang
+  const [completedSale, setCompletedSale] = useState<SaleTransaction | null>(null);
+  const [printStatusBanner, setPrintStatusBanner] = useState<string>('');
+
+  // Modal Buka/Tutup Shift Laci Kasir
+  const [shiftModalOpen, setShiftModalOpen] = useState(false);
+  const [shiftCashierInput, setShiftCashierInput] = useState('Tim Kasir KMH');
+  const [shiftEventInput, setShiftEventInput] = useState('Stan Bazar KMH');
+  const [shiftCashInput, setShiftCashInput] = useState('200000');
+  const [shiftStockSource, setShiftStockSource] = useState<'booth' | 'basecamp'>('booth');
+
+  const activeShift = useMemo(
+    () => state.shifts.find((s) => s.status === 'open'),
+    [state.shifts]
+  );
+
+  const filteredMenu = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return state.catalog.filter((item) => {
+      if (!item.active) return false;
+      if (unitFilter !== 'all' && item.unitId !== unitFilter) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.sku.toLowerCase().includes(q) ||
+        item.shortSpokenName.toLowerCase().includes(q)
+      );
+    });
+  }, [state.catalog, unitFilter, searchQuery]);
+
+  const cartMap = useMemo(() => {
+    const m = new Map<string, CartLine>();
+    cart.forEach((c) => m.set(c.catalogItemId, c));
+    return m;
+  }, [cart]);
+
+  const totalItemsCount = useMemo(
+    () => cart.reduce((acc, c) => acc + c.quantity, 0),
+    [cart]
+  );
+  const cartSubtotal = useMemo(
+    () => cart.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0),
+    [cart]
+  );
+  const discountNum = Math.min(
+    cartSubtotal,
+    Math.max(0, parseInt(discountInput.replace(/\D/g, '') || '0', 10))
+  );
+  const finalBillTotal = Math.max(0, cartSubtotal - discountNum);
+
+  /**
+   * ATURAN BICARA TALKBACK RINGKAS SAAT TAMBAH / KURANG ITEM:
+   * Hanya mengumumkan nama pendek & angka terbaru (mis. "Kopi Susu, 2" atau "0, dihapus")
+   * tanpa membacakan total rupiah yang bertele-tele!
+   */
+  const handleAddOne = (item: CatalogMenuItem) => {
+    const hppInfo = resolveMenuItemHppAndRecommendation(item, state.recipes, state.materials);
+    const defaultOperator = state.operators.find((o) => o.unitId === item.unitId);
+
+    setCart((prev) => {
+      const existing = prev.find((p) => p.catalogItemId === item.id);
+      const nextQty = existing ? existing.quantity + 1 : 1;
+
+      triggerHaptic('tap', a11y.hapticFeedback);
+      announceShort(`${item.shortSpokenName}, ${nextQty}`);
+
+      if (existing) {
+        return prev.map((p) =>
+          p.catalogItemId === item.id ? { ...p, quantity: nextQty } : p
+        );
+      }
+      return [
+        ...prev,
+        {
+          catalogItemId: item.id,
+          sku: item.sku,
+          name: item.name,
+          shortSpokenName: item.shortSpokenName,
+          unitId: item.unitId,
+          kind: item.kind,
+          unitLabel: item.unitLabel,
+          unitPrice: item.sellingPrice,
+          effectiveUnitHpp: hppInfo.effectiveHpp,
+          hppKnown: hppInfo.hppKnown,
+          quantity: 1,
+          operatorId: defaultOperator?.id,
+          operatorName: defaultOperator?.name,
+          operatorSharePercent: item.operatorSharePercent,
+        },
+      ];
+    });
+  };
+
+  const handleDecreaseOne = (item: CatalogMenuItem) => {
+    setCart((prev) => {
+      const existing = prev.find((p) => p.catalogItemId === item.id);
+      if (!existing) return prev;
+      const nextQty = existing.quantity - 1;
+      triggerHaptic('tap', a11y.hapticFeedback);
+
+      if (nextQty <= 0) {
+        announceShort(`${item.shortSpokenName}, 0, dihapus`);
+        return prev.filter((p) => p.catalogItemId !== item.id);
+      }
+      announceShort(`${item.shortSpokenName}, ${nextQty}`);
+      return prev.map((p) =>
+        p.catalogItemId === item.id ? { ...p, quantity: nextQty } : p
+      );
+    });
+  };
+
+  const openLineDetailModal = (line: CartLine) => {
+    setEditingCartItemId(line.catalogItemId);
+    setItemNoteDraft(line.note || '');
+    setItemOperatorIdDraft(line.operatorId || '');
+  };
+
+  const saveLineDetailModal = () => {
+    if (!editingCartItemId) return;
+    const chosenOp = state.operators.find((o) => o.id === itemOperatorIdDraft);
+    setCart((prev) =>
+      prev.map((l) =>
+        l.catalogItemId !== editingCartItemId
+          ? l
+          : {
+              ...l,
+              note: itemNoteDraft.trim() || undefined,
+              operatorId: chosenOp?.id,
+              operatorName: chosenOp?.name,
+            }
+      )
+    );
+    setEditingCartItemId(null);
+    announceShort('Detail item disimpan');
+  };
+
+  const openCheckoutSheet = () => {
+    if (cart.length === 0) {
+      triggerHaptic('warning', a11y.hapticFeedback);
+      announceShort('Keranjang masih kosong');
+      return;
+    }
+    setPaymentMethod('tunai');
+    setDiscountInput('0');
+    setPaidInput(String(cartSubtotal));
+    setCheckoutOpen(true);
+  };
+
+  const handleQuickCashSelect = (amount: number) => {
+    setPaidInput(String(amount));
+    triggerHaptic('tap', a11y.hapticFeedback);
+    const change = Math.max(0, amount - finalBillTotal);
+    announceShort(`Kembalian ${formatRpLisan(change)}`);
+  };
+
+  const paidAmountNum = parseInt(paidInput.replace(/\D/g, '') || '0', 10);
+  const calculatedChange =
+    paymentMethod === 'tunai' ? Math.max(0, paidAmountNum - finalBillTotal) : 0;
+  const isCashUnderpaid = paymentMethod === 'tunai' && paidAmountNum < finalBillTotal;
+
+  const handleCompleteSale = async () => {
+    if (isCashUnderpaid) {
+      triggerHaptic('warning', a11y.hapticFeedback);
+      announceShort('Uang tunai diterima kurang dari total tagihan');
+      return;
+    }
+
+    const walletId =
+      paymentMethod === 'tunai'
+        ? 'wal-tunai'
+        : paymentMethod === 'qris'
+        ? 'wal-qris'
+        : 'wal-bank';
+
+    const sale = recordCheckoutSale({
+      lines: cart,
+      discountAmount: discountNum,
+      paymentMethod,
+      walletId,
+      amountPaid: paymentMethod === 'tunai' ? paidAmountNum : paymentMethod === 'piutang_po' ? paidAmountNum : finalBillTotal,
+      customerName,
+      customerPhone,
+      notes: saleNotes,
+      cashierName: activeShift?.cashierName || 'Kasir KMH',
+      eventName: activeShift?.eventName || 'Basecamp Rungkut',
+      stockSource: activeShift?.stockSource || 'booth',
+    });
+
+    triggerHaptic('success', a11y.hapticFeedback);
+    setCart([]);
+    setCustomerName('');
+    setCustomerPhone('');
+    setSaleNotes('');
+    setCheckoutOpen(false);
+    setCompletedSale(sale);
+
+    if (sale.paymentMethod === 'tunai' && sale.changeAmount > 0) {
+      announceShort(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}`);
+    } else {
+      announceShort('Transaksi berhasil disimpan');
+    }
+
+    if (printer.autoPrintOnCheckout) {
+      const res = await printSaleReceiptBluetooth(sale, printer);
+      setPrintStatusBanner(res.message);
+      announceShort(res.message);
+    } else {
+      setPrintStatusBanner('');
+    }
+  };
+
+  const lastRecordedSale = state.sales[0] || null;
+  const swipeSummarySpokenText =
+    totalItemsCount === 0
+      ? 'Ringkasan transaksi: belum ada item dipilih.'
+      : `Ringkasan transaksi: ${cart
+          .map((c) => `${c.shortSpokenName} ${c.quantity}`)
+          .join(', ')}. Total ${totalItemsCount} item, sejumlah ${formatRpLisan(
+          cartSubtotal
+        )}. Ketuk dua kali untuk lanjut bayar.`;
+
+  return (
+    <View style={[styles.root, { backgroundColor: palette.bgPage }]}>
+      <ScrollView
+        contentContainerStyle={{ padding: 14, paddingBottom: 150 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* ZONA 1: STATUS SHIFT & FILTER UNIT CEPAT */}
+        <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1, marginRight: 8 }}>
+              <A11yText variant="subheading" isHeader>
+                {activeShift
+                  ? `Sesi Aktif: ${activeShift.eventName}`
+                  : 'Sesi Kasir Belum Dibuka'}
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary}>
+                Kasir: {activeShift?.cashierName || 'Umum'} | Laci Tunai:{' '}
+                {formatRp(walletBalances['wal-tunai'] || 0)}
+              </A11yText>
+            </View>
+            <A11yButton
+              compact
+              variant="outline"
+              label={activeShift ? 'Tutup/Atur Shift' : 'Buka Shift'}
+              accessibilityHint="Mengatur modal kembalian awal atau rekonsiliasi tutup laci kasir"
+              onPress={() => setShiftModalOpen(true)}
+            />
+          </View>
+
+          {lastRecordedSale ? (
+            <View style={[styles.reprintBar, { borderTopColor: palette.border }]}>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }}>
+                Nota terakhir: {lastRecordedSale.invoiceNumber} ({formatRp(lastRecordedSale.totalAmount)})
+              </A11yText>
+              <A11yButton
+                compact
+                variant="secondary"
+                label="Cetak Ulang Nota"
+                accessibilityLabel={`Cetak ulang nota terakhir ${lastRecordedSale.invoiceNumber}`}
+                onPress={async () => {
+                  const res = await printSaleReceiptBluetooth(lastRecordedSale, printer);
+                  announceShort(res.message);
+                }}
+              />
+            </View>
+          ) : null}
+        </A11yCard>
+
+        {/* FILTER KATEGORI UNIT USAHA */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+          accessibilityRole="tablist"
+          accessibilityLabel="Filter unit usaha Komunitas Mata Hati"
+        >
+          {[
+            { id: 'all', label: 'Semua Menu' },
+            ...state.units.map((u) => ({ id: u.id, label: u.code })),
+          ].map((tab) => (
+            <A11yButton
+              key={tab.id}
+              compact
+              variant="secondary"
+              selected={unitFilter === tab.id}
+              label={tab.label}
+              accessibilityLabel={`Filter ${tab.label}`}
+              onPress={() => {
+                setUnitFilter(tab.id);
+                announceShort(`Filter ${tab.label}`);
+              }}
+              style={{ marginRight: 8 }}
+            />
+          ))}
+        </ScrollView>
+
+        <A11yField
+          label="Cari Cepat Produk atau Jasa"
+          placeholder="Ketik nama menu atau kode, mis. V60 atau Pijat..."
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          returnKeyType="search"
+        />
+
+        {/* ZONA 2: DAFTAR MENU BESAR (1 KETUK = MASUK KERANJANG, TALKBACK RINGKAS) */}
+        <A11yText variant="section" isHeader style={{ marginBottom: 10 }}>
+          Pilih Menu Penjualan ({filteredMenu.length})
+        </A11yText>
+
+        {filteredMenu.map((item) => {
+          const inCart = cartMap.get(item.id);
+          const qty = inCart?.quantity || 0;
+
+          return (
+            <A11yCard
+              key={item.id}
+              style={{
+                borderColor: qty > 0 ? palette.primary : palette.border,
+                borderWidth: qty > 0 ? 2.5 : 1.5,
+              }}
+            >
+              {/* Tombol kartu utama: 1 ketuk langsung tambah +1 */}
+              <Pressable
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.name}, harga ${formatRpLisan(item.sellingPrice)}${
+                  qty > 0 ? `, di keranjang ${qty} ${item.unitLabel}` : ''
+                }`}
+                accessibilityHint="Ketuk dua kali untuk menambah 1 ke keranjang"
+                onPress={() => handleAddOne(item)}
+                style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
+              >
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <A11yText variant="subheading">{item.name}</A11yText>
+                  <A11yText variant="caption" color={palette.textSecondary}>
+                    {formatRp(item.sellingPrice)} / {item.unitLabel}
+                    {item.kind === 'barang_jadi' ? ` • Stok: ${item.finishedStock}` : ''}
+                    {item.kind === 'jasa_layanan' ? ' • Jasa Layanan' : ''}
+                  </A11yText>
+                </View>
+
+                <View
+                  style={[
+                    styles.qtyBadge,
+                    {
+                      backgroundColor: qty > 0 ? palette.primary : palette.bgElevated,
+                      borderColor: palette.borderStrong,
+                    },
+                  ]}
+                >
+                  <A11yText
+                    bold
+                    color={qty > 0 ? palette.onPrimary : palette.textPrimary}
+                    style={{ fontFamily: fontBold }}
+                  >
+                    {qty > 0 ? `${qty}x` : '+ Tambah'}
+                  </A11yText>
+                </View>
+              </Pressable>
+
+              {/* Kontrol Kurangi / Tambah / Pilih Petugas hanya muncul saat item ada di keranjang */}
+              {inCart ? (
+                <View style={[styles.cartInlineControls, { borderTopColor: palette.border }]}>
+                  <View style={styles.stepperRow}>
+                    <A11yButton
+                      compact
+                      variant="outline"
+                      label="Kurangi (-)"
+                      accessibilityLabel={`Kurangi ${item.shortSpokenName}`}
+                      onPress={() => handleDecreaseOne(item)}
+                      style={{ flex: 1, marginRight: 8 }}
+                    />
+                    <A11yButton
+                      compact
+                      variant="primary"
+                      label="Tambah (+)"
+                      accessibilityLabel={`Tambah ${item.shortSpokenName}`}
+                      onPress={() => handleAddOne(item)}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+
+                  <View style={[styles.rowBetween, { marginTop: 8 }]}>
+                    <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }}>
+                      Petugas: {inCart.operatorName || '-'}
+                      {inCart.note ? ` | Catatan: ${inCart.note}` : ''}
+                    </A11yText>
+                    <A11yButton
+                      compact
+                      variant="secondary"
+                      label="Petugas / Catatan"
+                      accessibilityLabel={`Atur petugas atau catatan untuk ${item.shortSpokenName}`}
+                      onPress={() => openLineDetailModal(inCart)}
+                    />
+                  </View>
+                </View>
+              ) : null}
+            </A11yCard>
+          );
+        })}
+      </ScrollView>
+
+      {/* ZONA 3: BAR RINGKASAN TRANSAKSI DI BAWAH (DIBACA UTUH SAAT SWIPE!) */}
+      <View
+        style={[
+          styles.bottomBarWrap,
+          {
+            backgroundColor: palette.bgSurface,
+            borderTopColor: palette.borderStrong,
+          },
+        ]}
+      >
+        <View style={styles.bottomBarRow}>
+          <Pressable
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel={swipeSummarySpokenText}
+            onPress={openCheckoutSheet}
+            style={[
+              styles.swipeSummaryCard,
+              {
+                backgroundColor: totalItemsCount > 0 ? palette.primary : palette.bgElevated,
+                borderColor: palette.borderStrong,
+                minHeight: Math.round(58 * scale),
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <A11yText
+                variant="caption"
+                bold
+                color={totalItemsCount > 0 ? palette.onPrimary : palette.textSecondary}
+              >
+                Ringkasan Transaksi ({totalItemsCount} item)
+              </A11yText>
+              <A11yText
+                variant="section"
+                bold
+                color={totalItemsCount > 0 ? palette.onPrimary : palette.textPrimary}
+              >
+                {totalItemsCount > 0
+                  ? `${formatRp(cartSubtotal)} — Lanjut Bayar`
+                  : 'Belum Ada Pesanan'}
+              </A11yText>
+            </View>
+          </Pressable>
+
+          {totalItemsCount > 0 ? (
+            <A11yButton
+              compact
+              variant="danger"
+              label="Reset"
+              accessibilityLabel="Kosongkan seluruh keranjang"
+              onPress={() => {
+                setCart([]);
+                announceShort('Keranjang dikosongkan');
+              }}
+              style={{ marginLeft: 8, minHeight: Math.round(58 * scale) }}
+            />
+          ) : null}
+        </View>
+      </View>
+
+      {/* MODAL PILIH PETUGAS (BARISTA / TERAPIS) & CATATAN PESANAN */}
+      <Modal
+        visible={Boolean(editingCartItemId)}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setEditingCartItemId(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            accessibilityViewIsModal={true}
+            style={[
+              styles.modalSheet,
+              { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong },
+            ]}
+          >
+            <A11yText variant="section" isHeader style={{ marginBottom: 12 }}>
+              Pilih Petugas Bagi Hasil & Catatan Pesanan
+            </A11yText>
+
+            <A11yText variant="body" bold style={{ marginBottom: 8 }}>
+              Barista / Terapis / Anggota Bertugas:
+            </A11yText>
+            <View style={styles.wrapRow}>
+              {state.operators.map((op) => (
+                <A11yButton
+                  key={op.id}
+                  compact
+                  variant="secondary"
+                  selected={itemOperatorIdDraft === op.id}
+                  label={op.name}
+                  onPress={() => setItemOperatorIdDraft(op.id)}
+                  style={{ marginRight: 8, marginBottom: 8 }}
+                />
+              ))}
+            </View>
+
+            <A11yField
+              label="Catatan Khusus Pelanggan (Opsional)"
+              placeholder="Contoh: Less sugar, es sedikit, fokus pundak..."
+              value={itemNoteDraft}
+              onChangeText={setItemNoteDraft}
+            />
+
+            <View style={styles.stepperRow}>
+              <A11yButton
+                variant="outline"
+                label="Batal"
+                onPress={() => setEditingCartItemId(null)}
+                style={{ flex: 1, marginRight: 8 }}
+              />
+              <A11yButton
+                variant="primary"
+                label="Simpan"
+                onPress={saveLineDetailModal}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ZONA 4: LEMBAR PEMBAYARAN CEPAT (TUNAI / QRIS / TRANSFER / PO) */}
+      <Modal
+        visible={checkoutOpen}
+        animationType="slide"
+        onRequestClose={() => setCheckoutOpen(false)}
+      >
+        <ScrollView
+          accessibilityViewIsModal={true}
+          style={{ flex: 1, backgroundColor: palette.bgPage }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={[styles.rowBetween, { marginBottom: 14 }]}>
+            <A11yText variant="title" isHeader>
+              Pembayaran Kasir
+            </A11yText>
+            <A11yButton
+              compact
+              variant="outline"
+              label="Kembali"
+              onPress={() => setCheckoutOpen(false)}
+            />
+          </View>
+
+          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+            <A11yText
+              variant="section"
+              accessibilityLabel={`Total tagihan ${formatRpLisan(finalBillTotal)} dari ${totalItemsCount} item`}
+            >
+              Total Tagihan: {formatRp(finalBillTotal)}
+            </A11yText>
+            <A11yText variant="caption" color={palette.textSecondary}>
+              {cart.map((c) => `${c.quantity}x ${c.name}`).join(' • ')}
+            </A11yText>
+          </A11yCard>
+
+          <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
+            1. Pilih Metode Pembayaran
+          </A11yText>
+          <View style={styles.wrapRow}>
+            {(
+              [
+                { id: 'tunai', label: 'Tunai' },
+                { id: 'qris', label: 'QRIS' },
+                { id: 'transfer', label: 'Transfer Bank' },
+                { id: 'piutang_po', label: 'Pre-Order / Kasbon' },
+              ] as { id: PaymentMethod; label: string }[]
+            ).map((m) => (
+              <A11yButton
+                key={m.id}
+                variant="secondary"
+                selected={paymentMethod === m.id}
+                label={m.label}
+                onPress={() => {
+                  setPaymentMethod(m.id);
+                  if (m.id === 'piutang_po') {
+                    setPaidInput('0');
+                  } else {
+                    setPaidInput(String(finalBillTotal));
+                  }
+                  announceShort(`Metode ${m.label}`);
+                }}
+                style={{ marginRight: 8, marginBottom: 8 }}
+              />
+            ))}
+          </View>
+
+          <A11yField
+            label="Potongan Diskon Rupiah (Opsional)"
+            keyboardType="numeric"
+            value={discountInput}
+            onChangeText={setDiscountInput}
+          />
+
+          {paymentMethod === 'tunai' ? (
+            <View style={{ marginBottom: 14 }}>
+              <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
+                2. Nominal Uang Tunai Diterima
+              </A11yText>
+              <View style={styles.wrapRow}>
+                {[
+                  { label: `Uang Pas (${formatRp(finalBillTotal)})`, val: finalBillTotal },
+                  { label: 'Rp 20.000', val: 20_000 },
+                  { label: 'Rp 50.000', val: 50_000 },
+                  { label: 'Rp 100.000', val: 100_000 },
+                  { label: 'Rp 150.000', val: 150_000 },
+                ]
+                  .filter((opt, idx) => idx === 0 || opt.val >= finalBillTotal)
+                  .map((opt) => (
+                    <A11yButton
+                      key={opt.label}
+                      compact
+                      variant="outline"
+                      selected={paidAmountNum === opt.val}
+                      label={opt.label}
+                      onPress={() => handleQuickCashSelect(opt.val)}
+                      style={{ marginRight: 8, marginBottom: 8 }}
+                    />
+                  ))}
+              </View>
+
+              <A11yField
+                label="Atau Ketik Uang Tunai Diterima (Rp)"
+                keyboardType="numeric"
+                value={paidInput}
+                onChangeText={setPaidInput}
+              />
+
+              <A11yCard
+                style={{
+                  backgroundColor: isCashUnderpaid ? palette.dangerBg : palette.successBg,
+                  borderColor: isCashUnderpaid ? palette.dangerBorder : palette.successBorder,
+                }}
+              >
+                <A11yText
+                  variant="section"
+                  color={isCashUnderpaid ? palette.dangerText : palette.successText}
+                  accessibilityLabel={
+                    isCashUnderpaid
+                      ? `Uang kurang ${formatRpLisan(finalBillTotal - paidAmountNum)}`
+                      : `Kembalian ${formatRpLisan(calculatedChange)}`
+                  }
+                >
+                  {isCashUnderpaid
+                    ? `Kurang Bayar: ${formatRp(finalBillTotal - paidAmountNum)}`
+                    : `Uang Kembalian: ${formatRp(calculatedChange)}`}
+                </A11yText>
+              </A11yCard>
+            </View>
+          ) : null}
+
+          {paymentMethod === 'piutang_po' ? (
+            <View>
+              <A11yField
+                label="Nama Pemesan Pre-Order / Kasbon (Wajib untuk Piutang)"
+                placeholder="Misal: Pak Budi / Ibu Rina"
+                value={customerName}
+                onChangeText={setCustomerName}
+              />
+              <A11yField
+                label="Nomor WhatsApp Pemesan"
+                keyboardType="phone-pad"
+                placeholder="0812..."
+                value={customerPhone}
+                onChangeText={setCustomerPhone}
+              />
+              <A11yField
+                label="Uang Muka / DP Diterima Saat Ini (Isi 0 jika belum bayar)"
+                keyboardType="numeric"
+                value={paidInput}
+                onChangeText={setPaidInput}
+              />
+              <A11yCard style={{ backgroundColor: palette.warnBg, borderColor: palette.warnBorder }}>
+                <A11yText bold color={palette.warnText}>
+                  Sisa Piutang Tercatat: {formatRp(Math.max(0, finalBillTotal - paidAmountNum))}
+                </A11yText>
+              </A11yCard>
+            </View>
+          ) : (
+            <A11yField
+              label="Nomor WhatsApp Pembeli (Opsional untuk Kirim Struk WA)"
+              keyboardType="phone-pad"
+              placeholder="0812..."
+              value={customerPhone}
+              onChangeText={setCustomerPhone}
+            />
+          )}
+
+          <A11yField
+            label="Catatan Transaksi (Opsional)"
+            placeholder="Catatan tambahan nota..."
+            value={saleNotes}
+            onChangeText={setSaleNotes}
+          />
+
+          <A11yButton
+            variant="primary"
+            disabled={isCashUnderpaid}
+            label={`Selesaikan Transaksi (${formatRp(finalBillTotal)})`}
+            accessibilityHint="Menyimpan penjualan ke SQLite, memotong stok, dan mencetak struk bila cetak otomatis aktif"
+            onPress={handleCompleteSale}
+            style={{ marginTop: 10 }}
+          />
+        </ScrollView>
+      </Modal>
+
+      {/* MODAL BUKTI TRANSAKSI SELESAI + CETAK BLUETOOTH / KIRIM WA */}
+      <Modal
+        visible={Boolean(completedSale)}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setCompletedSale(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            accessibilityViewIsModal={true}
+            style={[
+              styles.modalSheet,
+              { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong },
+            ]}
+          >
+            {completedSale ? (
+              <>
+                <A11yText variant="title" isHeader style={{ marginBottom: 6 }}>
+                  Transaksi Berhasil!
+                </A11yText>
+                <A11yText variant="body" color={palette.textSecondary} style={{ marginBottom: 12 }}>
+                  Nota {completedSale.invoiceNumber} • Total {formatRp(completedSale.totalAmount)}
+                </A11yText>
+
+                {completedSale.paymentMethod === 'tunai' ? (
+                  <A11yCard
+                    style={{
+                      backgroundColor: palette.successBg,
+                      borderColor: palette.successBorder,
+                    }}
+                  >
+                    <A11yText variant="section" color={palette.successText}>
+                      Kembalian Tunai: {formatRp(completedSale.changeAmount)}
+                    </A11yText>
+                  </A11yCard>
+                ) : null}
+
+                {printStatusBanner ? (
+                  <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
+                    Status Printer: {printStatusBanner}
+                  </A11yText>
+                ) : null}
+
+                <A11yButton
+                  variant="secondary"
+                  label={`Cetak Nota Bluetooth (${printer.paperWidth}mm)`}
+                  onPress={async () => {
+                    const res = await printSaleReceiptBluetooth(completedSale, printer);
+                    setPrintStatusBanner(res.message);
+                    announceShort(res.message);
+                  }}
+                  style={{ marginBottom: 10 }}
+                />
+
+                <A11yButton
+                  variant="outline"
+                  label="Kirim Nota via WhatsApp"
+                  onPress={() =>
+                    shareReceiptViaWhatsApp(completedSale, printer, completedSale.customerPhone)
+                  }
+                  style={{ marginBottom: 12 }}
+                />
+
+                <A11yButton
+                  variant="primary"
+                  label="Transaksi Baru (Tutup)"
+                  onPress={() => setCompletedSale(null)}
+                />
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+
+      {/* MODAL BUKA / TUTUP SHIFT KASIR */}
+      <Modal
+        visible={shiftModalOpen}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setShiftModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            accessibilityViewIsModal={true}
+            style={[
+              styles.modalSheet,
+              { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong },
+            ]}
+          >
+            <A11yText variant="section" isHeader style={{ marginBottom: 12 }}>
+              {activeShift ? 'Rekonsiliasi Tutup Shift Kasir' : 'Buka Shift Kasir Baru'}
+            </A11yText>
+
+            {activeShift ? (
+              <>
+                <A11yText variant="body" style={{ marginBottom: 10 }}>
+                  Lokasi: {activeShift.eventName} | Modal Awal Laci: {formatRp(activeShift.openingCash)}
+                </A11yText>
+                <A11yField
+                  label="Hitung Uang Tunai Fisik Aktual di Laci Saat Ini (Rp)"
+                  keyboardType="numeric"
+                  value={shiftCashInput}
+                  onChangeText={setShiftCashInput}
+                />
+                <View style={styles.stepperRow}>
+                  <A11yButton
+                    variant="outline"
+                    label="Batal"
+                    onPress={() => setShiftModalOpen(false)}
+                    style={{ flex: 1, marginRight: 8 }}
+                  />
+                  <A11yButton
+                    variant="primary"
+                    label="Tutup Shift & Rekonsiliasi"
+                    onPress={() => {
+                      const actual = parseInt(shiftCashInput.replace(/\D/g, '') || '0', 10);
+                      closeActiveShift(actual);
+                      setShiftModalOpen(false);
+                      announceShort('Shift kasir berhasil ditutup');
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </>
+            ) : (
+              <>
+                <A11yField
+                  label="Nama Kasir Bertugas"
+                  value={shiftCashierInput}
+                  onChangeText={setShiftCashierInput}
+                />
+                <A11yField
+                  label="Nama Lokasi / Event Bazar"
+                  value={shiftEventInput}
+                  onChangeText={setShiftEventInput}
+                />
+                <A11yField
+                  label="Modal Uang Kembalian Awal di Laci (Rp)"
+                  keyboardType="numeric"
+                  value={shiftCashInput}
+                  onChangeText={setShiftCashInput}
+                />
+                <A11yText variant="body" bold style={{ marginBottom: 6 }}>
+                  Sumber Pemotongan Stok Bahan:
+                </A11yText>
+                <View style={[styles.stepperRow, { marginBottom: 14 }]}>
+                  <A11yButton
+                    compact
+                    variant="secondary"
+                    selected={shiftStockSource === 'booth'}
+                    label="Stok Stan Bazar"
+                    onPress={() => setShiftStockSource('booth')}
+                    style={{ flex: 1, marginRight: 8 }}
+                  />
+                  <A11yButton
+                    compact
+                    variant="secondary"
+                    selected={shiftStockSource === 'basecamp'}
+                    label="Gudang Basecamp"
+                    onPress={() => setShiftStockSource('basecamp')}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+                <View style={styles.stepperRow}>
+                  <A11yButton
+                    variant="outline"
+                    label="Batal"
+                    onPress={() => setShiftModalOpen(false)}
+                    style={{ flex: 1, marginRight: 8 }}
+                  />
+                  <A11yButton
+                    variant="primary"
+                    label="Mulai Buka Kasir"
+                    onPress={() => {
+                      const modalAwal = parseInt(shiftCashInput.replace(/\D/g, '') || '0', 10);
+                      openNewShift(shiftCashierInput, shiftEventInput, modalAwal, shiftStockSource);
+                      setShiftModalOpen(false);
+                      announceShort('Shift kasir baru dibuka');
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reprintBar: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  filterRow: {
+    paddingVertical: 6,
+    marginBottom: 8,
+  },
+  menuTapZone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  qtyBadge: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    minWidth: 84,
+    alignItems: 'center',
+  },
+  cartInlineControls: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  wrapRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 8,
+  },
+  bottomBarWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderTopWidth: 2,
+  },
+  bottomBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  swipeSummaryCard: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 2,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    justifyContent: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderTopWidth: 2,
+    padding: 18,
+  },
+});

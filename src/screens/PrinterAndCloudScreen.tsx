@@ -1,0 +1,542 @@
+import React, { useState } from 'react';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import * as AuthSession from 'expo-auth-session';
+import { useKmhStore } from '../context/KmhStoreContext';
+import {
+  A11yButton,
+  A11yCard,
+  A11yField,
+  A11yText,
+  useAccessibleTheme,
+} from '../components/A11yPrimitives';
+import {
+  PairedBluetoothPrinter,
+  printTestReceipt,
+  scanPairedBluetoothPrinters,
+} from '../services/bluetoothPrinter';
+import {
+  checkDrivePermissionRole,
+  createKmhSpreadsheetDirect,
+  extractSpreadsheetId,
+} from '../services/googleSheetsDirectSync';
+import { announceShort } from '../services/a11yFeedback';
+import { formatWaktuSingkat } from '../utils/formatters';
+import {
+  applyInAppUpdate,
+  AppUpdateInfo,
+  checkForAppUpdates,
+  getInstalledAppVersion,
+} from '../services/inAppUpdater';
+
+WebBrowser.maybeCompleteAuthSession();
+
+const GOOGLE_DISCOVERY = {
+  authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenEndpoint: 'https://oauth2.googleapis.com/token',
+};
+
+export const PrinterAndCloudScreen: React.FC = () => {
+  const {
+    printer,
+    a11y,
+    sheetsConfig,
+    updatePrinter,
+    updateA11y,
+    updateSheetsConfig,
+    pushSyncToGoogleSheets,
+    pullSyncFromGoogleSheets,
+    resetDemoOrEmpty,
+  } = useKmhStore();
+  const { palette } = useAccessibleTheme();
+
+  const [scannedDevices, setScannedDevices] = useState<PairedBluetoothPrinter[]>([]);
+  const [printerMsg, setPrinterMsg] = useState<string>('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncStatusMsg, setSyncStatusMsg] = useState<string>(
+    sheetsConfig.lastSyncMessage || ''
+  );
+  const [updateCheckInfo, setUpdateCheckInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateStatusMsg, setUpdateStatusMsg] = useState<string>('');
+  const [downloadPct, setDownloadPct] = useState<number | null>(null);
+
+  const redirectUri = AuthSession.makeRedirectUri({ scheme: 'kmhbisnis' });
+
+  const handleGoogleOAuthLogin = async () => {
+    const clientId =
+      sheetsConfig.oauthClientIdAndroid.trim() || sheetsConfig.oauthClientIdWeb.trim();
+    if (!clientId) {
+      const msg =
+        'Masukkan Google OAuth Client ID terlebih dahulu, atau tempel Access Token Google langsung di kolom bawah.';
+      setSyncStatusMsg(msg);
+      announceShort(msg);
+      return;
+    }
+
+    try {
+      const req = new AuthSession.AuthRequest({
+        clientId,
+        redirectUri,
+        responseType: AuthSession.ResponseType.Token,
+        scopes: [
+          'https://www.googleapis.com/auth/spreadsheets',
+          'https://www.googleapis.com/auth/drive.metadata.readonly',
+          'https://www.googleapis.com/auth/drive.file',
+        ],
+      });
+      const res = await req.promptAsync(GOOGLE_DISCOVERY);
+      if (res.type === 'success' && res.authentication?.accessToken) {
+        updateSheetsConfig({ accessToken: res.authentication.accessToken });
+        const okMsg = 'Login Google berhasil! Token akses tersimpan.';
+        setSyncStatusMsg(okMsg);
+        announceShort(okMsg);
+      }
+    } catch (err) {
+      setSyncStatusMsg(`Login Google gagal: ${String(err)}`);
+    }
+  };
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: palette.bgPage }}
+      contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
+      keyboardShouldPersistTaps="handled"
+    >
+      {/* BAGIAN 1: PREFERENSI AKSESIBILITAS INKLUSIF */}
+      <A11yText variant="title" isHeader style={{ marginBottom: 10 }}>
+        Pengaturan Inklusif, Printer Bluetooth & Cloud
+      </A11yText>
+
+      <A11yCard>
+        <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
+          1. Tampilan & Aksesibilitas (TalkBack & Low Vision)
+        </A11yText>
+
+        <A11yText variant="body" bold style={{ marginBottom: 6 }}>
+          Tema Kontras Layar:
+        </A11yText>
+        <View style={styles.wrapRow}>
+          {[
+            { id: 'kmh_light', label: 'Terang KMH (AA+)' },
+            { id: 'high_dark', label: 'Gelap Kontras' },
+            { id: 'yellow_black', label: 'Kuning-Hitam (Low Vision AAA)' },
+          ].map((t) => (
+            <A11yButton
+              key={t.id}
+              compact
+              variant="secondary"
+              selected={a11y.theme === t.id}
+              label={t.label}
+              onPress={() => {
+                updateA11y({ theme: t.id as typeof a11y.theme });
+                announceShort(`Tema ${t.label} aktif`);
+              }}
+              style={{ marginRight: 8, marginBottom: 8 }}
+            />
+          ))}
+        </View>
+
+        <A11yText variant="body" bold style={{ marginBottom: 6 }}>
+          Ukuran Teks & Tombol:
+        </A11yText>
+        <View style={styles.wrapRow}>
+          {[
+            { id: 'normal', label: 'Normal (100%)' },
+            { id: 'large', label: 'Besar (115%)' },
+            { id: 'xlarge', label: 'Ekstra Besar (130%)' },
+          ].map((s) => (
+            <A11yButton
+              key={s.id}
+              compact
+              variant="secondary"
+              selected={a11y.fontScale === s.id}
+              label={s.label}
+              onPress={() => {
+                updateA11y({ fontScale: s.id as typeof a11y.fontScale });
+                announceShort(`Ukuran ${s.label}`);
+              }}
+              style={{ marginRight: 8, marginBottom: 8 }}
+            />
+          ))}
+        </View>
+
+        <View style={styles.wrapRow}>
+          <A11yButton
+            compact
+            variant="outline"
+            selected={a11y.useDyslexicFont}
+            label={`Font OpenDyslexic: ${a11y.useDyslexicFont ? 'Aktif' : 'Nonaktif'}`}
+            onPress={() => {
+              const next = !a11y.useDyslexicFont;
+              updateA11y({ useDyslexicFont: next });
+              announceShort(`Font OpenDyslexic ${next ? 'diaktifkan' : 'dimatikan'}`);
+            }}
+            style={{ marginRight: 8, marginBottom: 8 }}
+          />
+          <A11yButton
+            compact
+            variant="outline"
+            selected={a11y.hapticFeedback}
+            label={`Getar Haptic Kasir: ${a11y.hapticFeedback ? 'Aktif' : 'Nonaktif'}`}
+            onPress={() => updateA11y({ hapticFeedback: !a11y.hapticFeedback })}
+            style={{ marginBottom: 8 }}
+          />
+        </View>
+      </A11yCard>
+
+      {/* BAGIAN 2: PRINTER THERMAL BLUETOOTH ESC/POS (58mm & 80mm ALA KASIR PINTAR) */}
+      <A11yCard>
+        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          2. Printer Kasir Thermal Bluetooth (ESC/POS)
+        </A11yText>
+        <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
+          Mendukung printer thermal tanpa tinta 58mm (32 karakter) & 80mm (48 karakter) seperti Eppos, Panda, VSC, Iware, RPP02N.
+        </A11yText>
+
+        <A11yText variant="body" bold style={{ marginBottom: 6 }}>
+          Ukuran Kertas Printer:
+        </A11yText>
+        <View style={styles.wrapRow}>
+          {[58, 80].map((w) => (
+            <A11yButton
+              key={w}
+              compact
+              variant="secondary"
+              selected={printer.paperWidth === w}
+              label={`${w} mm (${w === 58 ? '32 karakter - Saku/Bazar' : '48 karakter - Meja'})`}
+              onPress={() => updatePrinter({ paperWidth: w as 58 | 80 })}
+              style={{ marginRight: 8, marginBottom: 8 }}
+            />
+          ))}
+        </View>
+
+        <View style={styles.wrapRow}>
+          <A11yButton
+            compact
+            variant="outline"
+            selected={printer.autoPrintOnCheckout}
+            label={`Cetak Otomatis Saat Bayar Lunas: ${printer.autoPrintOnCheckout ? 'YA' : 'TIDAK'}`}
+            onPress={() =>
+              updatePrinter({ autoPrintOnCheckout: !printer.autoPrintOnCheckout })
+            }
+            style={{ marginBottom: 10 }}
+          />
+        </View>
+
+        <View style={styles.wrapRow}>
+          <A11yButton
+            compact
+            variant="secondary"
+            label="Pindai Printer Bluetooth Ter-Pairing"
+            onPress={async () => {
+              const res = await scanPairedBluetoothPrinters();
+              setScannedDevices(res.devices);
+              setPrinterMsg(res.message);
+              announceShort(res.message);
+            }}
+            style={{ marginRight: 8, marginBottom: 8 }}
+          />
+          <A11yButton
+            compact
+            variant="primary"
+            label="Tes Cetak Struk"
+            onPress={async () => {
+              const res = await printTestReceipt(printer);
+              setPrinterMsg(res.message);
+              announceShort(res.message);
+            }}
+            style={{ marginBottom: 8 }}
+          />
+        </View>
+
+        {scannedDevices.length > 0 ? (
+          <View style={{ marginVertical: 8 }}>
+            <A11yText variant="body" bold style={{ marginBottom: 6 }}>
+              Pilih Printer Utama:
+            </A11yText>
+            {scannedDevices.map((d) => (
+              <A11yButton
+                key={d.address}
+                compact
+                variant="outline"
+                selected={printer.printerAddress === d.address}
+                label={`${d.name || 'Printer Bluetooth'} (${d.address})`}
+                onPress={() => {
+                  updatePrinter({ printerName: d.name, printerAddress: d.address });
+                  announceShort(`Printer ${d.name} dipilih`);
+                }}
+                style={{ marginBottom: 6 }}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {printerMsg ? (
+          <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
+            Info Printer: {printerMsg}
+          </A11yText>
+        ) : null}
+
+        <A11yField
+          label="Judul Header Struk"
+          value={printer.shopHeaderName}
+          onChangeText={(v) => updatePrinter({ shopHeaderName: v })}
+        />
+        <A11yField
+          label="Subjudul Unit Usaha di Struk"
+          value={printer.shopSubtitle}
+          onChangeText={(v) => updatePrinter({ shopSubtitle: v })}
+        />
+        <A11yField
+          label="Nomor Kontak WhatsApp di Struk"
+          value={printer.shopPhone}
+          onChangeText={(v) => updatePrinter({ shopPhone: v })}
+        />
+        <A11yField
+          label="Pesan Penutup Struk"
+          value={printer.footerMessage}
+          onChangeText={(v) => updatePrinter({ footerMessage: v })}
+        />
+      </A11yCard>
+
+      {/* BAGIAN 3: SINKRONISASI LANGSUNG GOOGLE SHEETS REST API v4 (TANPA GOOGLE SCRIPT) */}
+      <A11yCard>
+        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          3. Sinkronisasi Cepat Google Drive via Spreadsheet (REST API v4)
+        </A11yText>
+        <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
+          Terhubung langsung ke sheets.googleapis.com tanpa Google Apps Script (bebas cold-start). Mendukung deteksi hak akses Pengamat (Viewer) vs Pengurus (Editor) otomatis dari Google Drive.
+        </A11yText>
+
+        <A11yField
+          label="Google OAuth Client ID (Android / Web)"
+          helperText="Opsional untuk tombol Login Google satu ketuk"
+          placeholder="xxxx.apps.googleusercontent.com"
+          value={sheetsConfig.oauthClientIdAndroid}
+          onChangeText={(v) => updateSheetsConfig({ oauthClientIdAndroid: v })}
+        />
+
+        <A11yButton
+          compact
+          variant="secondary"
+          label="Login dengan Akun Google (OAuth 2.0)"
+          onPress={handleGoogleOAuthLogin}
+          style={{ marginBottom: 12 }}
+        />
+
+        <A11yField
+          label="Token Akses Google OAuth 2.0 (Bearer Token)"
+          placeholder="ya29.a0..."
+          value={sheetsConfig.accessToken}
+          onChangeText={(v) => updateSheetsConfig({ accessToken: v })}
+        />
+
+        <A11yField
+          label="Link atau ID Google Spreadsheet KMH"
+          helperText="Kosongkan lalu tekan 'Buat Spreadsheet Baru Otomatis' jika belum punya file"
+          placeholder="https://docs.google.com/spreadsheets/d/..."
+          value={sheetsConfig.spreadsheetId}
+          onChangeText={(v) =>
+            updateSheetsConfig({ spreadsheetId: extractSpreadsheetId(v) })
+          }
+        />
+
+        <View style={styles.wrapRow}>
+          <A11yButton
+            compact
+            variant="outline"
+            disabled={syncBusy}
+            label="Buat Spreadsheet KMH Baru di Drive"
+            onPress={async () => {
+              setSyncBusy(true);
+              const res = await createKmhSpreadsheetDirect(sheetsConfig.accessToken);
+              if (res.ok && res.spreadsheetId) {
+                updateSheetsConfig({
+                  spreadsheetId: res.spreadsheetId,
+                  spreadsheetUrl: res.spreadsheetUrl || '',
+                  drivePermissionRole: 'editor',
+                });
+              }
+              setSyncStatusMsg(res.message);
+              announceShort(res.message);
+              setSyncBusy(false);
+            }}
+            style={{ marginRight: 8, marginBottom: 8 }}
+          />
+
+          <A11yButton
+            compact
+            variant="outline"
+            disabled={syncBusy}
+            label="Cek Hak Akses Drive"
+            onPress={async () => {
+              setSyncBusy(true);
+              const res = await checkDrivePermissionRole(
+                sheetsConfig.accessToken,
+                extractSpreadsheetId(sheetsConfig.spreadsheetId)
+              );
+              if (res.ok) {
+                updateSheetsConfig({
+                  drivePermissionRole: res.canEdit ? 'editor' : 'reader',
+                  spreadsheetUrl: res.webViewLink || sheetsConfig.spreadsheetUrl,
+                });
+              }
+              setSyncStatusMsg(res.message);
+              announceShort(res.message);
+              setSyncBusy(false);
+            }}
+            style={{ marginBottom: 8 }}
+          />
+        </View>
+
+        <View style={styles.wrapRow}>
+          <A11yButton
+            variant="primary"
+            disabled={syncBusy || sheetsConfig.drivePermissionRole === 'reader'}
+            label={`Kirim ke Spreadsheet (${sheetsConfig.pendingSyncCount} antrean)`}
+            onPress={async () => {
+              setSyncBusy(true);
+              const res = await pushSyncToGoogleSheets();
+              setSyncStatusMsg(res.message);
+              announceShort(res.message);
+              setSyncBusy(false);
+            }}
+            style={{ flex: 1, marginRight: 8, marginBottom: 8 }}
+          />
+          <A11yButton
+            variant="secondary"
+            disabled={syncBusy}
+            label="Tarik Data Terbaru"
+            onPress={async () => {
+              setSyncBusy(true);
+              const res = await pullSyncFromGoogleSheets();
+              setSyncStatusMsg(res.message);
+              announceShort(res.message);
+              setSyncBusy(false);
+            }}
+            style={{ flex: 1, marginBottom: 8 }}
+          />
+        </View>
+
+        {sheetsConfig.spreadsheetUrl ? (
+          <A11yButton
+            compact
+            variant="outline"
+            label="Buka File Google Spreadsheet di Browser/Drive"
+            onPress={() => Linking.openURL(sheetsConfig.spreadsheetUrl)}
+            style={{ marginBottom: 8 }}
+          />
+        ) : null}
+
+        {sheetsConfig.lastSyncedAt ? (
+          <A11yText variant="caption" color={palette.textSecondary}>
+            Sinkronisasi terakhir: {formatWaktuSingkat(sheetsConfig.lastSyncedAt)} | Hak akses:{' '}
+            {sheetsConfig.drivePermissionRole.toUpperCase()}
+          </A11yText>
+        ) : null}
+
+        {syncStatusMsg ? (
+          <A11yText variant="caption" bold style={{ marginTop: 6 }}>
+            Status Cloud: {syncStatusMsg}
+          </A11yText>
+        ) : null}
+      </A11yCard>
+
+      {/* BAGIAN 4: PEMBARUAN APLIKASI LANGSUNG DARI DALAM APLIKASI (GITHUB & OTA) */}
+      <A11yCard>
+        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          4. Pembaruan Aplikasi Otomatis (Via GitHub)
+        </A11yText>
+        <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
+          Versi terpasang saat ini: v{getInstalledAppVersion()}. Aplikasi dapat memperbarui dirinya langsung dari dalam layar ini tanpa perlu membuka browser atau mengunduh ulang secara manual.
+        </A11yText>
+
+        <View style={styles.wrapRow}>
+          <A11yButton
+            compact
+            variant="secondary"
+            disabled={downloadPct !== null}
+            label="Cek Pembaruan di GitHub"
+            onPress={async () => {
+              setUpdateStatusMsg('Memeriksa rilis terbaru di GitHub...');
+              const info = await checkForAppUpdates();
+              setUpdateCheckInfo(info.hasUpdate ? info : null);
+              setUpdateStatusMsg(info.message);
+              announceShort(info.message);
+            }}
+            style={{ marginRight: 8, marginBottom: 8 }}
+          />
+
+          {updateCheckInfo && updateCheckInfo.hasUpdate ? (
+            <A11yButton
+              compact
+              variant="primary"
+              disabled={downloadPct !== null}
+              label={
+                downloadPct !== null
+                  ? `Mengunduh ${downloadPct}%...`
+                  : `Pasang Versi ${updateCheckInfo.latestVersion} Sekarang`
+              }
+              onPress={async () => {
+                setDownloadPct(0);
+                const res = await applyInAppUpdate(updateCheckInfo, (p) =>
+                  setDownloadPct(p)
+                );
+                setDownloadPct(null);
+                setUpdateStatusMsg(res.message);
+                announceShort(res.message);
+              }}
+              style={{ marginBottom: 8 }}
+            />
+          ) : null}
+        </View>
+
+        {updateStatusMsg ? (
+          <A11yText variant="caption" bold style={{ marginTop: 4 }}>
+            Status Update: {updateStatusMsg}
+          </A11yText>
+        ) : null}
+      </A11yCard>
+
+      {/* BAGIAN 5: DATA CONTOH VS MULAI PEMBUKUAN BERSIH */}
+      <A11yCard>
+        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          5. Mode Data Pembukuan
+        </A11yText>
+        <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
+          Aplikasi dilengkapi contoh transaksi awal KMH agar fitur laporan dapat langsung dipelajari. Anda bisa mereset ke pembukuan Rp 0 kapan pun siap dipakai operasional nyata.
+        </A11yText>
+        <View style={styles.wrapRow}>
+          <A11yButton
+            compact
+            variant="outline"
+            label="Muat Ulang Data Contoh KMH"
+            onPress={() => {
+              resetDemoOrEmpty('demo');
+              announceShort('Data contoh KMH dimuat ulang');
+            }}
+            style={{ marginRight: 8, marginBottom: 8 }}
+          />
+          <A11yButton
+            compact
+            variant="danger"
+            label="Mulai Pembukuan Kosong (Rp 0)"
+            onPress={() => {
+              resetDemoOrEmpty('clean');
+              announceShort('Transaksi dikosongkan, siap untuk pembukuan nyata');
+            }}
+            style={{ marginBottom: 8 }}
+          />
+        </View>
+      </A11yCard>
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  wrapRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+});
