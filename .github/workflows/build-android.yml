@@ -47,8 +47,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Siapkan Android SDK & Cache Gradle
-        uses: android-actions/setup-android@v3
+      - name: Setujui Lisensi Android SDK Bawaan GitHub Runner
+        run: |
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Cache Folder Gradle supaya Build Berikutnya Cepat
         uses: actions/cache@v4
@@ -99,7 +102,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ../kmh-bisnis-release-v${{ steps.appver.outputs.version }}.apk
 
       - name: Compile APK Custom Expo Dev Client (Untuk Live Debugging Pengembang)
-        if: ${{ github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'dev_client_only' || (github.event_name == 'push' && github.run_number == 1) }}
+        if: ${{ github.event.inputs.build_target != 'release_only' }}
         working-directory: android
         env:
           KMH_KEYSTORE_PASSWORD: ${{ secrets.KMH_KEYSTORE_PASSWORD }}
