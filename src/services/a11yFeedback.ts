@@ -1,4 +1,4 @@
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, Alert, Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as Speech from 'expo-speech';
 
@@ -58,4 +58,35 @@ export function stopSpeaking(): void {
   } catch {
     // Abaikan
   }
+}
+
+/**
+ * Dialog konfirmasi native (Android AlertDialog dibaca TalkBack dengan benar).
+ * Di web memakai window.confirm karena Alert.alert tidak berfungsi di sana.
+ */
+export function confirmAction(
+  title: string,
+  message: string,
+  confirmLabel = 'Ya, Lanjutkan',
+  destructive = true
+): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    const g = globalThis as { confirm?: (msg: string) => boolean };
+    return Promise.resolve(g.confirm ? g.confirm(`${title}\n\n${message}`) : true);
+  }
+  return new Promise((resolve) => {
+    Alert.alert(
+      title,
+      message,
+      [
+        { text: 'Batal', style: 'cancel', onPress: () => resolve(false) },
+        {
+          text: confirmLabel,
+          style: destructive ? 'destructive' : 'default',
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) }
+    );
+  });
 }

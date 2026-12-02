@@ -1,4 +1,4 @@
-name: Build Android APK & Release (KMH Bisnis)
+name: Build Android APK & Release (PerKaSa)
 
 on:
   push:
@@ -126,9 +126,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.appver.outputs.tag }}
-          name: KMH Bisnis Inklusif ${{ steps.appver.outputs.tag }}
+          name: PerKaSa — Perangkat Kas Usaha ${{ steps.appver.outputs.tag }}
           body: |
-            Rilis otomatis **KMH Bisnis Inklusif (${{ steps.appver.outputs.tag }})**.
+            Rilis otomatis **PerKaSa — Perangkat Kas Usaha (${{ steps.appver.outputs.tag }})**.
             - **Untuk Pengurus, Kasir & Anggota KMH:** Unduh `kmh-bisnis-release-v${{ steps.appver.outputs.version }}.apk` (atau tekan tombol **Cek Pembaruan** langsung dari dalam aplikasi).
             - **Untuk Live Debugging Pengembang:** Gunakan `kmh-bisnis-dev-client.apk` bersama `npx expo start --dev-client`.
           files: |

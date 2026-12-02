@@ -20,7 +20,8 @@ import {
   createKmhSpreadsheetDirect,
   extractSpreadsheetId,
 } from '../services/googleSheetsDirectSync';
-import { announceShort } from '../services/a11yFeedback';
+import { announceShort, confirmAction } from '../services/a11yFeedback';
+import { BusinessUnitType } from '../types/models';
 import { formatWaktuSingkat } from '../utils/formatters';
 import {
   applyInAppUpdate,
@@ -47,8 +48,15 @@ export const PrinterAndCloudScreen: React.FC = () => {
     pushSyncToGoogleSheets,
     pullSyncFromGoogleSheets,
     resetDemoOrEmpty,
+    state,
+    updateBusinessName,
+    addBusinessUnit,
+    renameBusinessUnit,
   } = useKmhStore();
   const { palette } = useAccessibleTheme();
+  const [businessNameDraft, setBusinessNameDraft] = useState(state.businessName);
+  const [newUnitName, setNewUnitName] = useState('');
+  const [newUnitType, setNewUnitType] = useState<BusinessUnitType>('campuran');
 
   const [scannedDevices, setScannedDevices] = useState<PairedBluetoothPrinter[]>([]);
   const [printerMsg, setPrinterMsg] = useState<string>('');
@@ -102,10 +110,89 @@ export const PrinterAndCloudScreen: React.FC = () => {
       contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
       keyboardShouldPersistTaps="handled"
     >
-      {/* BAGIAN 1: PREFERENSI AKSESIBILITAS INKLUSIF */}
       <A11yText variant="title" isHeader style={{ marginBottom: 10 }}>
-        Pengaturan Inklusif, Printer Bluetooth & Cloud
+        Pengaturan
       </A11yText>
+
+      {/* BAGIAN 0: PROFIL USAHA (UNTUK SEMUA JENIS USAHA) */}
+      <A11yCard>
+        <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
+          Profil Usaha
+        </A11yText>
+        <A11yField
+          label="Nama usaha"
+          value={businessNameDraft}
+          onChangeText={setBusinessNameDraft}
+          onEndEditing={() => {
+            const clean = businessNameDraft.trim();
+            if (clean && clean !== state.businessName) {
+              updateBusinessName(clean);
+              announceShort('Nama usaha disimpan');
+            }
+          }}
+        />
+        <A11yText variant="body" bold style={{ marginBottom: 4 }}>
+          Unit usaha ({state.units.length})
+        </A11yText>
+        <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+          Pakai lebih dari satu unit bila usaha Anda punya beberapa cabang atau bidang, mis. Kedai
+          Kopi dan Jasa Pijat. Usaha tunggal cukup satu unit.
+        </A11yText>
+        {state.units.map((u) => (
+          <A11yField
+            key={u.id}
+            label={`Nama unit ${u.name}`}
+            defaultValue={u.name}
+            onEndEditing={(e) => {
+              const v = e.nativeEvent.text.trim();
+              if (v && v !== u.name) {
+                renameBusinessUnit(u.id, v);
+                announceShort(`Unit diganti menjadi ${v}`);
+              }
+            }}
+          />
+        ))}
+        <A11yField
+          label="Tambah unit baru"
+          placeholder="mis. Cabang Kampus"
+          value={newUnitName}
+          onChangeText={setNewUnitName}
+        />
+        <View style={styles.wrapRow}>
+          {(
+            [
+              { id: 'produk', label: 'Produk' },
+              { id: 'jasa', label: 'Jasa' },
+              { id: 'campuran', label: 'Produk & Jasa' },
+            ] as { id: BusinessUnitType; label: string }[]
+          ).map((t) => (
+            <A11yButton
+              key={t.id}
+              compact
+              variant="secondary"
+              selected={newUnitType === t.id}
+              label={t.label}
+              accessibilityLabel={`Jenis unit baru: ${t.label}`}
+              onPress={() => setNewUnitType(t.id)}
+              style={{ marginRight: 8, marginBottom: 8 }}
+            />
+          ))}
+        </View>
+        <A11yButton
+          compact
+          variant="outline"
+          label="+ Tambah Unit"
+          onPress={() => {
+            if (!newUnitName.trim()) {
+              announceShort('Isi nama unit terlebih dahulu');
+              return;
+            }
+            addBusinessUnit(newUnitName, newUnitType);
+            announceShort(`Unit ${newUnitName.trim()} ditambahkan`);
+            setNewUnitName('');
+          }}
+        />
+      </A11yCard>
 
       <A11yCard>
         <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
@@ -117,7 +204,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
         </A11yText>
         <View style={styles.wrapRow}>
           {[
-            { id: 'kmh_light', label: 'Terang KMH (AA+)' },
+            { id: 'kmh_light', label: 'Terang (AA+)' },
             { id: 'high_dark', label: 'Gelap Kontras' },
             { id: 'yellow_black', label: 'Kuning-Hitam (Low Vision AAA)' },
           ].map((t) => (
@@ -203,7 +290,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
               compact
               variant="secondary"
               selected={printer.paperWidth === w}
-              label={`${w} mm (${w === 58 ? '32 karakter - Saku/Bazar' : '48 karakter - Meja'})`}
+              label={`${w} mm (${w === 58 ? '32 karakter - Saku' : '48 karakter - Meja'})`}
               onPress={() => updatePrinter({ paperWidth: w as 58 | 80 })}
               style={{ marginRight: 8, marginBottom: 8 }}
             />
@@ -332,7 +419,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
         />
 
         <A11yField
-          label="Link atau ID Google Spreadsheet KMH"
+          label="Link atau ID Google Spreadsheet"
           helperText="Kosongkan lalu tekan 'Buat Spreadsheet Baru Otomatis' jika belum punya file"
           placeholder="https://docs.google.com/spreadsheets/d/..."
           value={sheetsConfig.spreadsheetId}
@@ -346,7 +433,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
             compact
             variant="outline"
             disabled={syncBusy}
-            label="Buat Spreadsheet KMH Baru di Drive"
+            label="Buat Spreadsheet Baru di Drive"
             onPress={async () => {
               setSyncBusy(true);
               const res = await createKmhSpreadsheetDirect(sheetsConfig.accessToken);
@@ -504,26 +591,39 @@ export const PrinterAndCloudScreen: React.FC = () => {
           5. Mode Data Pembukuan
         </A11yText>
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
-          Aplikasi dilengkapi contoh transaksi awal KMH agar fitur laporan dapat langsung dipelajari. Anda bisa mereset ke pembukuan Rp 0 kapan pun siap dipakai operasional nyata.
+          Data contoh (kedai kopi, jasa pijat, dan produk titipan) berguna untuk belajar memakai
+          fitur laporan. Kedua tombol di bawah MENGHAPUS semua data yang ada sekarang.
         </A11yText>
         <View style={styles.wrapRow}>
           <A11yButton
             compact
             variant="outline"
-            label="Muat Ulang Data Contoh KMH"
-            onPress={() => {
+            label="Muat Data Contoh"
+            onPress={async () => {
+              const ok = await confirmAction(
+                'Ganti dengan data contoh?',
+                'Semua menu, stok, dan transaksi saat ini akan dihapus dan diganti data contoh. Tindakan ini tidak bisa dibatalkan.',
+                'Hapus & Muat Contoh'
+              );
+              if (!ok) return;
               resetDemoOrEmpty('demo');
-              announceShort('Data contoh KMH dimuat ulang');
+              announceShort('Data contoh dimuat');
             }}
             style={{ marginRight: 8, marginBottom: 8 }}
           />
           <A11yButton
             compact
             variant="danger"
-            label="Mulai Pembukuan Kosong (Rp 0)"
-            onPress={() => {
+            label="Mulai Pembukuan Kosong"
+            onPress={async () => {
+              const ok = await confirmAction(
+                'Hapus semua data?',
+                'Semua menu, bahan, stok, dan transaksi akan dihapus. Nama usaha tetap. Tindakan ini tidak bisa dibatalkan.',
+                'Hapus Semua'
+              );
+              if (!ok) return;
               resetDemoOrEmpty('clean');
-              announceShort('Transaksi dikosongkan, siap untuk pembukuan nyata');
+              announceShort('Semua data dikosongkan, siap untuk pembukuan nyata');
             }}
             style={{ marginBottom: 8 }}
           />

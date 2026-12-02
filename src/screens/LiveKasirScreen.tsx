@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
+  A11ySheetBackdrop,
   A11yButton,
   A11yCard,
   A11yField,
@@ -25,6 +26,7 @@ import {
   printSaleReceiptBluetooth,
   shareReceiptViaWhatsApp,
 } from '../services/bluetoothPrinter';
+import { MenuItemEditor } from '../components/MenuItemEditor';
 
 export const LiveKasirScreen: React.FC = () => {
   const {
@@ -62,8 +64,11 @@ export const LiveKasirScreen: React.FC = () => {
 
   // Modal Buka/Tutup Shift Laci Kasir
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
-  const [shiftCashierInput, setShiftCashierInput] = useState('Tim Kasir KMH');
-  const [shiftEventInput, setShiftEventInput] = useState('Stan Bazar KMH');
+  const [shiftCashierInput, setShiftCashierInput] = useState('Kasir');
+  const [shiftEventInput, setShiftEventInput] = useState('Toko');
+  const [menuEditorOpen, setMenuEditorOpen] = useState(false);
+  // Uang muka Pre-Order bisa dibayar tunai, QRIS, atau transfer -> masuk ke dompet yang sesuai
+  const [poDpWalletId, setPoDpWalletId] = useState<string>('wal-tunai');
   const [shiftCashInput, setShiftCashInput] = useState('200000');
   const [shiftStockSource, setShiftStockSource] = useState<'booth' | 'basecamp'>('booth');
 
@@ -228,6 +233,8 @@ export const LiveKasirScreen: React.FC = () => {
         ? 'wal-tunai'
         : paymentMethod === 'qris'
         ? 'wal-qris'
+        : paymentMethod === 'piutang_po'
+        ? poDpWalletId
         : 'wal-bank';
 
     const sale = recordCheckoutSale({
@@ -239,8 +246,8 @@ export const LiveKasirScreen: React.FC = () => {
       customerName,
       customerPhone,
       notes: saleNotes,
-      cashierName: activeShift?.cashierName || 'Kasir KMH',
-      eventName: activeShift?.eventName || 'Basecamp Rungkut',
+      cashierName: activeShift?.cashierName || 'Kasir',
+      eventName: activeShift?.eventName || 'Toko',
       stockSource: activeShift?.stockSource || 'booth',
     });
 
@@ -326,16 +333,17 @@ export const LiveKasirScreen: React.FC = () => {
         </A11yCard>
 
         {/* FILTER KATEGORI UNIT USAHA */}
+        {state.units.length > 1 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
           accessibilityRole="tablist"
-          accessibilityLabel="Filter unit usaha Komunitas Mata Hati"
+          accessibilityLabel="Filter unit usaha"
         >
           {[
             { id: 'all', label: 'Semua Menu' },
-            ...state.units.map((u) => ({ id: u.id, label: u.code })),
+            ...state.units.map((u) => ({ id: u.id, label: u.name })),
           ].map((tab) => (
             <A11yButton
               key={tab.id}
@@ -352,19 +360,38 @@ export const LiveKasirScreen: React.FC = () => {
             />
           ))}
         </ScrollView>
+        ) : null}
 
         <A11yField
           label="Cari Cepat Produk atau Jasa"
-          placeholder="Ketik nama menu atau kode, mis. V60 atau Pijat..."
+          placeholder="ketik nama atau kode menu"
           value={searchQuery}
           onChangeText={setSearchQuery}
           returnKeyType="search"
         />
 
         {/* ZONA 2: DAFTAR MENU BESAR (1 KETUK = MASUK KERANJANG, TALKBACK RINGKAS) */}
-        <A11yText variant="section" isHeader style={{ marginBottom: 10 }}>
-          Pilih Menu Penjualan ({filteredMenu.length})
-        </A11yText>
+        <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+          <A11yText variant="section" isHeader style={{ flex: 1, marginRight: 8 }}>
+            Pilih Menu ({filteredMenu.length})
+          </A11yText>
+          <A11yButton
+            compact
+            variant="outline"
+            label="+ Tambah Menu"
+            accessibilityHint="Membuat produk atau jasa baru untuk dijual"
+            onPress={() => setMenuEditorOpen(true)}
+          />
+        </View>
+
+        {state.catalog.length === 0 ? (
+          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+            <A11yText variant="body" style={{ marginBottom: 10 }}>
+              Belum ada menu untuk dijual. Tambahkan produk atau jasa Anda dulu.
+            </A11yText>
+            <A11yButton label="+ Tambah Menu Pertama" onPress={() => setMenuEditorOpen(true)} />
+          </A11yCard>
+        ) : null}
 
         {filteredMenu.map((item) => {
           const inCart = cartMap.get(item.id);
@@ -527,7 +554,7 @@ export const LiveKasirScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setEditingCartItemId(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <View
             accessibilityViewIsModal={true}
             style={[
@@ -540,7 +567,7 @@ export const LiveKasirScreen: React.FC = () => {
             </A11yText>
 
             <A11yText variant="body" bold style={{ marginBottom: 8 }}>
-              Barista / Terapis / Anggota Bertugas:
+              Petugas yang Melayani:
             </A11yText>
             <View style={styles.wrapRow}>
               {state.operators.map((op) => (
@@ -578,7 +605,7 @@ export const LiveKasirScreen: React.FC = () => {
               />
             </View>
           </View>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
 
       {/* ZONA 4: LEMBAR PEMBAYARAN CEPAT (TUNAI / QRIS / TRANSFER / PO) */}
@@ -587,6 +614,7 @@ export const LiveKasirScreen: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setCheckoutOpen(false)}
       >
+        <A11ySheetBackdrop style={{ backgroundColor: palette.bgPage, justifyContent: "flex-start" }}>
         <ScrollView
           accessibilityViewIsModal={true}
           style={{ flex: 1, backgroundColor: palette.bgPage }}
@@ -733,6 +761,27 @@ export const LiveKasirScreen: React.FC = () => {
                 value={paidInput}
                 onChangeText={setPaidInput}
               />
+              {paidAmountNum > 0 ? (
+                <>
+                  <A11yText variant="body" bold style={{ marginBottom: 6 }}>
+                    DP dibayar lewat:
+                  </A11yText>
+                  <View style={styles.wrapRow}>
+                    {state.wallets.map((w) => (
+                      <A11yButton
+                        key={w.id}
+                        compact
+                        variant="secondary"
+                        selected={poDpWalletId === w.id}
+                        label={w.name}
+                        accessibilityLabel={`DP masuk ke ${w.name}`}
+                        onPress={() => setPoDpWalletId(w.id)}
+                        style={{ marginRight: 8, marginBottom: 8 }}
+                      />
+                    ))}
+                  </View>
+                </>
+              ) : null}
               <A11yCard style={{ backgroundColor: palette.warnBg, borderColor: palette.warnBorder }}>
                 <A11yText bold color={palette.warnText}>
                   Sisa Piutang Tercatat: {formatRp(Math.max(0, finalBillTotal - paidAmountNum))}
@@ -765,6 +814,7 @@ export const LiveKasirScreen: React.FC = () => {
             style={{ marginTop: 10 }}
           />
         </ScrollView>
+        </A11ySheetBackdrop>
       </Modal>
 
       {/* MODAL BUKTI TRANSAKSI SELESAI + CETAK BLUETOOTH / KIRIM WA */}
@@ -774,7 +824,7 @@ export const LiveKasirScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setCompletedSale(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <View
             accessibilityViewIsModal={true}
             style={[
@@ -838,7 +888,7 @@ export const LiveKasirScreen: React.FC = () => {
               </>
             ) : null}
           </View>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
 
       {/* MODAL BUKA / TUTUP SHIFT KASIR */}
@@ -848,7 +898,7 @@ export const LiveKasirScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setShiftModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <View
             accessibilityViewIsModal={true}
             style={[
@@ -899,7 +949,7 @@ export const LiveKasirScreen: React.FC = () => {
                   onChangeText={setShiftCashierInput}
                 />
                 <A11yField
-                  label="Nama Lokasi / Event Bazar"
+                  label="Nama Lokasi / Event"
                   value={shiftEventInput}
                   onChangeText={setShiftEventInput}
                 />
@@ -917,7 +967,7 @@ export const LiveKasirScreen: React.FC = () => {
                     compact
                     variant="secondary"
                     selected={shiftStockSource === 'booth'}
-                    label="Stok Stan Bazar"
+                    label="Stok Toko/Stan"
                     onPress={() => setShiftStockSource('booth')}
                     style={{ flex: 1, marginRight: 8 }}
                   />
@@ -925,7 +975,7 @@ export const LiveKasirScreen: React.FC = () => {
                     compact
                     variant="secondary"
                     selected={shiftStockSource === 'basecamp'}
-                    label="Gudang Basecamp"
+                    label="Gudang"
                     onPress={() => setShiftStockSource('basecamp')}
                     style={{ flex: 1 }}
                   />
@@ -952,8 +1002,10 @@ export const LiveKasirScreen: React.FC = () => {
               </>
             )}
           </View>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
+
+      <MenuItemEditor visible={menuEditorOpen} onClose={() => setMenuEditorOpen(false)} />
     </View>
   );
 };

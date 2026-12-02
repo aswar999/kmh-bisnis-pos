@@ -1,4 +1,9 @@
-export type BusinessUnitType = 'kuliner' | 'jasa' | 'umkm_anggota';
+/**
+ * Jenis unit usaha. Secara garis besar usaha hanya "produk" atau "jasa";
+ * "campuran" untuk unit yang menjual keduanya. Nilai lama (kuliner, umkm_anggota)
+ * tetap diterima agar data yang sudah tersimpan tidak rusak.
+ */
+export type BusinessUnitType = 'produk' | 'jasa' | 'campuran' | 'kuliner' | 'umkm_anggota';
 
 export interface BusinessUnit {
   id: string;
@@ -47,6 +52,12 @@ export interface RawMaterial {
   minStockAlert: number; // Reorder point (dalam recipeUnit)
   fifoBatchInfo?: string; // mis. "Batch Roast 25 Nov — Exp Mei 2027"
   supplierId?: string;
+  /**
+   * Diisi bila ini BAHAN OLAHAN (mis. Espresso dari biji kopi, Susu Creamer dari UHT + creamer).
+   * Bahan olahan tidak distok; pemakaiannya dipecah ke bahan dasar saat menu terjual.
+   */
+  madeFrom?: { rawMaterialId: string; amount: number }[];
+  batchYield?: number; // hasil jadi dari takaran madeFrom, dalam recipeUnit (mis. 40 ml)
 }
 
 export type StockMutationType =
@@ -90,7 +101,7 @@ export interface RecipeSop {
   id: string;
   unitId: string;
   title: string;
-  category: 'minuman_kopi' | 'makanan_umkm' | 'sop_jasa_pijat';
+  category: 'umum' | 'minuman_kopi' | 'makanan_umkm' | 'sop_jasa_pijat';
   yieldPortions: number; // Jumlah porsi yang dihasilkan dari 1 resep ini
   prepMinutes: number;
   equipment: string[];
@@ -301,6 +312,7 @@ export interface GoogleSheetsDirectConfig {
 
 export interface KmhAppState {
   schemaVersion: number;
+  businessName: string; // Nama usaha yang tampil di header aplikasi & laporan
   units: BusinessUnit[];
   operators: MemberOperator[];
   suppliers: Supplier[];

@@ -1,6 +1,9 @@
-# KMH Bisnis Inklusif — Sistem Kasir Live, Supply Chain, Resep & Keuangan UMKM
+# PerKaSa — Perangkat Kas Usaha
 
-Aplikasi **Android Native berbasis Expo (React Native + TypeScript)** yang dirancang khusus secara inklusif (ramah **Android TalkBack**, *low vision*, dan *OpenDyslexic*) untuk ekosistem **Business Community Komunitas Mata Hati (KMH)**: **KoPiCek**, **TePi (Terapi Pijat)**, dan **PELUK / UMKM Anggota**.
+> *Usaha kecil, pembukuan perkasa.*
+
+Aplikasi kasir, stok bahan, resep, dan pembukuan untuk **usaha apa pun** (produk maupun jasa), dirancang inklusif sejak awal: ramah **Android TalkBack**, *low vision*, dan *OpenDyslexic*. Lahir dari ekosistem **Komunitas Mata Hati (KMH)** Surabaya, sekeluarga dengan KoPiCek, TePi, PelUK, dan PelIT.
+
 
 ## Fitur Utama
 

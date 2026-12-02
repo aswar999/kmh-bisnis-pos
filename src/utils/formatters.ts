@@ -5,6 +5,7 @@ import {
   RawMaterial,
   RecipeSop,
 } from '../types/models';
+import { unitCostOfMaterial } from './bom';
 
 const idrFormat = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -56,6 +57,20 @@ export function formatWaktuSingkat(iso: string): string {
   }
 }
 
+/**
+ * Membaca angka desimal dari input pengguna Indonesia: "1,5" dan "1.5" sama-sama 1.5.
+ * Titik dianggap pemisah ribuan bila ada koma (mis. "1.250,5" -> 1250.5).
+ */
+export function parseDecimalInput(raw: string): number {
+  const cleaned = (raw || '').replace(/[^\d.,-]/g, '');
+  if (!cleaned) return 0;
+  const normalized = cleaned.includes(',')
+    ? cleaned.replace(/\./g, '').replace(',', '.')
+    : cleaned;
+  const n = parseFloat(normalized);
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function makeUid(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${Date.now()}-${rand}`;
@@ -65,7 +80,7 @@ export function makeInvoiceNo(seq: number, d = new Date()): string {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
-  return `KMH-${yyyy}${mm}${dd}-${String(seq).padStart(3, '0')}`;
+  return `INV-${yyyy}${mm}${dd}-${String(seq).padStart(3, '0')}`;
 }
 
 export function labelMetodeBayar(m: PaymentMethod): string {
@@ -86,9 +101,9 @@ export function labelKategoriKas(cat: CashCategory): string {
     penjualan_kasir: 'Penjualan Kasir (POS)',
     pelunasan_piutang: 'Pelunasan Piutang / Pre-Order',
     belanja_bahan_baku: 'Belanja Bahan Baku Supply Chain',
-    sewa_dan_bazar: 'Sewa Stan & Operasional Bazar',
+    sewa_dan_bazar: 'Sewa Tempat & Operasional',
     transport_logistik: 'Transportasi & Logistik Stan',
-    bagi_hasil_anggota: 'Pencairan Bagi Hasil Barista / Terapis / Mitra',
+    bagi_hasil_anggota: 'Pencairan Bagi Hasil Petugas / Mitra',
     listrik_internet_air: 'Listrik, Air & Internet Sekretariat',
     kemasan_umum: 'Perlengkapan & Kemasan Umum',
     pembelian_alat_aset: 'Pembelian Peralatan Usaha (Investasi Aset)',
@@ -118,21 +133,23 @@ export function computeRecipeHpp(
   let batchMaterialCost = 0;
   const lineCosts = recipe.ingredients.map((ing) => {
     const mat = matMap.get(ing.rawMaterialId);
-    const unitCost = mat ? mat.costPerRecipeUnit : 0;
-    const cost = Math.round(ing.amount * unitCost);
-    batchMaterialCost += cost;
+    // Bahan olahan (mis. Espresso) dihitung dari harga bahan dasarnya.
+    const unitCost = mat ? unitCostOfMaterial(mat.id, materials) : 0;
+    const exactCost = ing.amount * unitCost;
+    // Dijumlah tanpa pembulatan per baris agar bahan murah per gram tidak hilang jadi Rp 0.
+    batchMaterialCost += exactCost;
     return {
       rawMaterialId: ing.rawMaterialId,
       name: mat ? mat.name : ing.rawMaterialName,
       amount: ing.amount,
-      unit: ing.recipeUnit,
-      cost,
+      unit: mat ? mat.recipeUnit : ing.recipeUnit,
+      cost: Math.round(exactCost),
     };
   });
 
   const portions = Math.max(1, recipe.yieldPortions || 1);
   const hppPerPortion = Math.round(batchMaterialCost / portions + (recipe.overheadPerPortion || 0));
-  return { batchMaterialCost, hppPerPortion, lineCosts };
+  return { batchMaterialCost: Math.round(batchMaterialCost), hppPerPortion, lineCosts };
 }
 
 /**
@@ -156,7 +173,7 @@ export function resolveMenuItemHppAndRecommendation(
   const linkedRecipe = item.recipeId ? recipes.find((r) => r.id === item.recipeId) : undefined;
   const recipeCalc = linkedRecipe ? computeRecipeHpp(linkedRecipe, materials).hppPerPortion : null;
 
-  // Jasa murni tanpa bahan baku (mis. Terapi Pijat TePi): HPP bahan Rp 0 adalah kondisi lengkap & sah,
+  // Jasa murni tanpa bahan baku (mis. pijat, servis): HPP bahan Rp 0 adalah kondisi lengkap & sah,
   // bukan "HPP belum diisi", sehingga tidak memunculkan peringatan salah di Laporan Laba Rugi.
   if (item.kind === 'jasa_layanan' && item.hppMode === 'unset') {
     return {
@@ -167,7 +184,7 @@ export function resolveMenuItemHppAndRecommendation(
       marginPercent: item.sellingPrice > 0 ? 100 : 0,
       recommendedMinPrice: null,
       recommendedIdealPrice: null,
-      advisoryNote: `Jasa murni tanpa bahan baku resep (HPP Bahan Rp 0). Pembagian biaya utama dicatat lewat Bagi Hasil Terapis (${item.operatorSharePercent}%) dan biaya perlengkapan umum di Buku Kas.`,
+      advisoryNote: `Jasa murni tanpa bahan baku resep (HPP Bahan Rp 0). Pembagian biaya utama dicatat lewat Bagi Hasil Petugas (${item.operatorSharePercent}%) dan biaya perlengkapan umum di Buku Kas.`,
     };
   }
 

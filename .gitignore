@@ -45,3 +45,6 @@ yarn-error.*
 *.jks
 kmh-*.apk
 
+
+# Build lokal modul native
+modules/*/android/build/

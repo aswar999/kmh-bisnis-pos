@@ -40,7 +40,7 @@ export function buildPlainReceiptText(
   const doubleSep = '='.repeat(width);
   const lines: string[] = [];
 
-  lines.push(centerLine(printer.shopHeaderName || 'KOMUNITAS MATA HATI', width));
+  lines.push(centerLine(printer.shopHeaderName || 'NOTA PENJUALAN', width));
   if (printer.shopSubtitle) {
     lines.push(centerLine(printer.shopSubtitle, width));
   }

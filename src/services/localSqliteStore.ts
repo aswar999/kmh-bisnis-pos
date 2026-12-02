@@ -7,7 +7,7 @@ import {
   PrinterSettings,
 } from '../types/models';
 import {
-  createInitialKmhState,
+  createCleanProductionState,
   DEFAULT_A11Y_SETTINGS,
   DEFAULT_GOOGLE_SHEETS_CONFIG,
   DEFAULT_PRINTER_SETTINGS,
@@ -96,8 +96,47 @@ async function writeJsonKey<T>(key: string, value: T): Promise<void> {
   }
 }
 
-export async function loadKmhState(): Promise<KmhAppState> {
-  return readJsonKey<KmhAppState>(KEY_APP_STATE, createInitialKmhState);
+async function readRawKey(key: string): Promise<string | null> {
+  const db = await getNativeSqlite();
+  if (db) {
+    const row = await db.getFirstAsync<{ v: string }>('SELECT v FROM kmh_kv_store WHERE k = ?;', [
+      key,
+    ]);
+    return row?.v ?? null;
+  }
+  return AsyncStorage.getItem(key);
+}
+
+function migrateKmhState(raw: Partial<KmhAppState>): KmhAppState {
+  const base = createCleanProductionState();
+  const merged = { ...base, ...raw } as KmhAppState;
+  if (!merged.businessName) {
+    // Data lama sebelum ada profil usaha: data KMH dikenali dari unit bawaannya.
+    const isKmhData = (merged.units || []).some((u) => u.id === 'kopicek');
+    merged.businessName = isKmhData ? 'Komunitas Mata Hati' : 'Usaha Saya';
+  }
+  return merged;
+}
+
+/**
+ * Memuat data usaha. Mengembalikan null bila aplikasi baru pertama kali dibuka
+ * (belum ada data) sehingga layar penyiapan usaha ditampilkan.
+ * Data yang gagal dibaca TIDAK ditimpa: salinannya disimpan dulu ke kunci cadangan.
+ */
+export async function loadKmhState(): Promise<KmhAppState | null> {
+  let raw: string | null = null;
+  try {
+    raw = await readRawKey(KEY_APP_STATE);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    return migrateKmhState(JSON.parse(raw) as Partial<KmhAppState>);
+  } catch {
+    await writeJsonKey(`${KEY_APP_STATE}_rusak_${Date.now()}`, raw);
+    return null;
+  }
 }
 
 export async function saveKmhState(state: KmhAppState): Promise<void> {
