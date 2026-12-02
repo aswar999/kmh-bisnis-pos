@@ -1,0 +1,42 @@
+name: Pemeriksaan Kode (CI)
+
+# Pemeriksaan cepat tanpa merakit APK: berjalan di setiap pull request (termasuk
+# setiap commit baru di PR). Push ke main sudah diperiksa oleh build-android.yml.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, Lint & Tes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Kode Sumber
+        uses: actions/checkout@v4
+
+      - name: Siapkan Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Dependensi NPM
+        run: npm ci
+
+      - name: Uji Tipe TypeScript
+        run: npx tsc --noEmit
+
+      - name: Periksa Kode (Lint)
+        run: npx expo lint
+
+      - name: Jalankan Tes Otomatis
+        run: npm test
