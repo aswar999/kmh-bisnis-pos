@@ -24,7 +24,8 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { useKmhStore } from '../context/KmhStoreContext';
+import { useOptionalKmhStore } from '../context/KmhStoreContext';
+import { DEFAULT_A11Y_SETTINGS } from '../data/seedData';
 import {
   isNativeTextFieldAvailable,
   NativeTextField,
@@ -38,7 +39,8 @@ export function useAccessibleTheme(): {
   fontRegular?: string;
   fontBold?: string;
 } {
-  const { a11y } = useKmhStore();
+  // Di luar provider (layar error) pakai pengaturan bawaan.
+  const a11y = useOptionalKmhStore()?.a11y ?? DEFAULT_A11Y_SETTINGS;
   const palette = getThemePalette(a11y.theme);
   const scale = getScaleMultiplier(a11y.fontScale);
   return {

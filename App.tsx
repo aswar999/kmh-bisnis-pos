@@ -22,6 +22,8 @@ import {
   announceShort,
   registerLiveBannerListener,
 } from './src/services/a11yFeedback';
+import { installGlobalErrorHandler, setCurrentScreen } from './src/services/errorLog';
+import { AppErrorBoundary } from './src/components/AppErrorBoundary';
 import {
   applyInAppUpdate,
   AppUpdateInfo,
@@ -45,6 +47,11 @@ const MainShell: React.FC = () => {
   const [livePoliteMessage, setLivePoliteMessage] = useState<string>('');
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
   const [updatingPct, setUpdatingPct] = useState<number | null>(null);
+
+  useEffect(() => {
+    // Layar yang sedang dibuka ikut tercatat di laporan masalah
+    setCurrentScreen(NAV_ITEMS.find((n) => n.id === activeRoute)?.shortLabel || activeRoute);
+  }, [activeRoute]);
 
   useEffect(() => {
     registerLiveBannerListener((msg) => setLivePoliteMessage(msg));
@@ -219,6 +226,8 @@ const MainShell: React.FC = () => {
   );
 };
 
+installGlobalErrorHandler();
+
 export default function App() {
   const [fontsLoaded] = useFonts({
     'OpenDyslexic-Regular': require('./assets/fonts/OpenDyslexic-Regular.otf'),
@@ -235,9 +244,11 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <KmhStoreProvider>
-        <MainShell />
-      </KmhStoreProvider>
+      <AppErrorBoundary>
+        <KmhStoreProvider>
+          <MainShell />
+        </KmhStoreProvider>
+      </AppErrorBoundary>
     </SafeAreaProvider>
   );
 }

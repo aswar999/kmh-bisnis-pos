@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
+import { DEMO_SCENARIOS, DemoScenario } from '../data/demoScenarios';
 import {
   A11yButton,
   A11yCard,
@@ -20,13 +21,14 @@ export const BusinessSetupScreen: React.FC = () => {
   const { palette } = useAccessibleTheme();
   const [businessName, setBusinessName] = useState('');
 
-  const start = (mode: 'demo' | 'clean') => {
+  const start = (mode: 'demo' | 'clean', scenario?: DemoScenario) => {
     if (mode === 'clean' && !businessName.trim()) {
       announceShort('Isi nama usaha terlebih dahulu');
       return;
     }
-    completeBusinessSetup(businessName, mode);
-    announceShort(mode === 'demo' ? 'Data contoh dimuat' : 'Usaha siap dipakai');
+    // Simulasi memakai nama contohnya sendiri, supaya jelas ini bukan data asli.
+    completeBusinessSetup(mode === 'demo' ? '' : businessName, mode, scenario);
+    announceShort(mode === 'demo' ? 'Simulasi dimuat' : 'Usaha siap dipakai');
   };
 
   return (
@@ -61,12 +63,22 @@ export const BusinessSetupScreen: React.FC = () => {
               Ingin mencoba dulu?
             </A11yText>
             <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
-              Data contoh berisi kedai kopi, jasa pijat, dan produk titipan beserta transaksinya.
-              Bisa dikosongkan kapan saja dari menu Pengaturan.
+              Pilih simulasi yang paling mirip usaha Anda. Isinya menu, stok, dan transaksi beberapa
+              hari terakhir. Bisa dikosongkan kapan saja dari menu Pengaturan.
             </A11yText>
-            <View>
-              <A11yButton variant="outline" label="Coba dengan Data Contoh" onPress={() => start('demo')} />
-            </View>
+            {DEMO_SCENARIOS.map((sc) => (
+              <View key={sc.id} style={{ marginBottom: 10 }}>
+                <A11yButton
+                  variant="outline"
+                  label={`Simulasi ${sc.label}`}
+                  accessibilityHint={sc.description}
+                  onPress={() => start('demo', sc.id)}
+                />
+                <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 4 }}>
+                  {sc.description}
+                </A11yText>
+              </View>
+            ))}
           </A11yCard>
         </ScrollView>
       </A11yForm>

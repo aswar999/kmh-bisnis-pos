@@ -23,6 +23,8 @@ import {
 import { announceShort, confirmAction } from '../services/a11yFeedback';
 import { BusinessUnitType } from '../types/models';
 import { formatWaktuSingkat } from '../utils/formatters';
+import { SupportTicketsSheet } from '../components/SupportTicketsSheet';
+import { DEMO_SCENARIOS } from '../data/demoScenarios';
 import {
   applyInAppUpdate,
   AppUpdateInfo,
@@ -56,6 +58,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
   const { palette } = useAccessibleTheme();
   const [businessNameDraft, setBusinessNameDraft] = useState(state.businessName);
   const [newUnitName, setNewUnitName] = useState('');
+  const [bugReportOpen, setBugReportOpen] = useState(false);
   const [newUnitType, setNewUnitType] = useState<BusinessUnitType>('campuran');
 
   const [scannedDevices, setScannedDevices] = useState<PairedBluetoothPrinter[]>([]);
@@ -195,6 +198,21 @@ export const PrinterAndCloudScreen: React.FC = () => {
             announceShort(`Unit ${newUnitName.trim()} ditambahkan`);
             setNewUnitName('');
           }}
+        />
+      </A11yCard>
+
+      <A11yCard>
+        <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+          Bantuan
+        </A11yText>
+        <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+          Ada yang salah, aplikasi tertutup sendiri, atau punya saran? Buat tiket, lalu tim membalas di sini.
+        </A11yText>
+        <A11yButton
+          variant="secondary"
+          label="Tiket Bantuan"
+          accessibilityHint="Melihat tiket Anda atau membuat tiket baru untuk melaporkan masalah"
+          onPress={() => setBugReportOpen(true)}
         />
       </A11yCard>
 
@@ -595,26 +613,30 @@ export const PrinterAndCloudScreen: React.FC = () => {
           5. Mode Data Pembukuan
         </A11yText>
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
-          Data contoh (kedai kopi, jasa pijat, dan produk titipan) berguna untuk belajar memakai
-          fitur laporan. Kedua tombol di bawah MENGHAPUS semua data yang ada sekarang.
+          Simulasi usaha produk, jasa, atau keduanya berguna untuk belajar memakai fitur kasir dan
+          laporan. Semua tombol di bawah MENGHAPUS semua data yang ada sekarang.
         </A11yText>
         <View style={styles.wrapRow}>
-          <A11yButton
-            compact
-            variant="outline"
-            label="Muat Data Contoh"
-            onPress={async () => {
-              const ok = await confirmAction(
-                'Ganti dengan data contoh?',
-                'Semua menu, stok, dan transaksi saat ini akan dihapus dan diganti data contoh. Tindakan ini tidak bisa dibatalkan.',
-                'Hapus & Muat Contoh'
-              );
-              if (!ok) return;
-              resetDemoOrEmpty('demo');
-              announceShort('Data contoh dimuat');
-            }}
-            style={{ marginRight: 8, marginBottom: 8 }}
-          />
+          {DEMO_SCENARIOS.map((sc) => (
+            <A11yButton
+              key={sc.id}
+              compact
+              variant="outline"
+              label={`Simulasi ${sc.label}`}
+              accessibilityHint={sc.description}
+              onPress={async () => {
+                const ok = await confirmAction(
+                  `Ganti dengan simulasi ${sc.label}?`,
+                  'Semua menu, stok, dan transaksi saat ini akan dihapus dan diganti data simulasi. Tindakan ini tidak bisa dibatalkan.',
+                  'Hapus & Muat Simulasi'
+                );
+                if (!ok) return;
+                resetDemoOrEmpty('demo', sc.id);
+                announceShort(`Simulasi ${sc.label} dimuat`);
+              }}
+              style={{ marginRight: 8, marginBottom: 8 }}
+            />
+          ))}
           <A11yButton
             compact
             variant="danger"
@@ -633,6 +655,8 @@ export const PrinterAndCloudScreen: React.FC = () => {
           />
         </View>
       </A11yCard>
+
+      <SupportTicketsSheet visible={bugReportOpen} onClose={() => setBugReportOpen(false)} />
     </ScrollView>
   );
 };

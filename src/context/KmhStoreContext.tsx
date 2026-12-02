@@ -25,11 +25,11 @@ import {
 } from '../types/models';
 import {
   createCleanProductionState,
-  createInitialKmhState,
   DEFAULT_A11Y_SETTINGS,
   DEFAULT_GOOGLE_SHEETS_CONFIG,
   DEFAULT_PRINTER_SETTINGS,
 } from '../data/seedData';
+import { createDemoState, DemoScenario } from '../data/demoScenarios';
 import {
   loadA11ySettings,
   loadGoogleSheetsConfig,
@@ -161,10 +161,10 @@ interface KmhContextValue {
   computeSakReport: (unitFilter: string, period?: ReportPeriod) => SakReportSummary;
   pushSyncToGoogleSheets: () => Promise<{ ok: boolean; message: string }>;
   pullSyncFromGoogleSheets: () => Promise<{ ok: boolean; message: string }>;
-  resetDemoOrEmpty: (mode: 'demo' | 'clean') => void;
+  resetDemoOrEmpty: (mode: 'demo' | 'clean', scenario?: DemoScenario) => void;
   // Profil usaha umum (bukan hanya KMH)
   needsSetup: boolean;
-  completeBusinessSetup: (businessName: string, mode: 'demo' | 'clean') => void;
+  completeBusinessSetup: (businessName: string, mode: 'demo' | 'clean', scenario?: DemoScenario) => void;
   updateBusinessName: (name: string) => void;
   addBusinessUnit: (name: string, type: BusinessUnitType) => string;
   renameBusinessUnit: (unitId: string, name: string) => void;
@@ -1419,20 +1419,21 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { ok: res.ok, message: res.message };
   }, [sheetsConfig, updateSheetsConfig]);
 
-  const resetDemoOrEmpty = useCallback((mode: 'demo' | 'clean') => {
+  const resetDemoOrEmpty = useCallback((mode: 'demo' | 'clean', scenario: DemoScenario = 'produk') => {
     setState((prev) => {
       const fresh =
         mode === 'demo'
-          ? createInitialKmhState()
+          ? createDemoState(scenario)
           : createCleanProductionState(prev.businessName || 'Usaha Saya');
+      stateRef.current = fresh;
       saveKmhState(fresh);
       return fresh;
     });
   }, []);
 
   const completeBusinessSetup = useCallback(
-    (businessName: string, mode: 'demo' | 'clean') => {
-      const demo = mode === 'demo' ? createInitialKmhState() : null;
+    (businessName: string, mode: 'demo' | 'clean', scenario: DemoScenario = 'produk') => {
+      const demo = mode === 'demo' ? createDemoState(scenario) : null;
       // Data contoh tanpa nama usaha tetap memakai nama contohnya.
       const name = businessName.trim() || demo?.businessName || 'Usaha Saya';
       const fresh = demo ? { ...demo, businessName: name } : createCleanProductionState(name);
@@ -1693,4 +1694,9 @@ export function useKmhStore(): KmhContextValue {
   const ctx = useContext(KmhContext);
   if (!ctx) throw new Error('useKmhStore wajib dipakai di dalam KmhStoreProvider');
   return ctx;
+}
+
+/** Sama seperti useKmhStore, tapi null di luar provider (mis. layar error aplikasi). */
+export function useOptionalKmhStore(): KmhContextValue | null {
+  return useContext(KmhContext);
 }
