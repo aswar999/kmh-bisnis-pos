@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Pressable,
   StyleSheet,
   Text,
@@ -10,9 +11,10 @@ import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { KmhStoreProvider, useKmhStore } from './src/context/KmhStoreContext';
-import { A11yText, useAccessibleTheme } from './src/components/A11yPrimitives';
+import { A11yForm, A11yText, useAccessibleTheme } from './src/components/A11yPrimitives';
 import { LiveKasirScreen } from './src/screens/LiveKasirScreen';
-import { RecipesAndHppScreen } from './src/screens/RecipesAndHppScreen';
+import { MenuAndRecipeScreen } from './src/screens/MenuAndRecipeScreen';
+import { BusinessSetupScreen } from './src/screens/BusinessSetupScreen';
 import { SupplyChainScreen } from './src/screens/SupplyChainScreen';
 import { FinanceAndSakScreen } from './src/screens/FinanceAndSakScreen';
 import { PrinterAndCloudScreen } from './src/screens/PrinterAndCloudScreen';
@@ -26,18 +28,18 @@ import {
   checkForAppUpdates,
 } from './src/services/inAppUpdater';
 
-type MainRoute = 'kasir' | 'resep' | 'supply' | 'keuangan' | 'pengaturan';
+type MainRoute = 'kasir' | 'menu' | 'supply' | 'keuangan' | 'pengaturan';
 
 const NAV_ITEMS: { id: MainRoute; shortLabel: string; a11yLabel: string }[] = [
-  { id: 'kasir', shortLabel: 'Kasir Live', a11yLabel: 'Tab Kasir Live Penjualan' },
-  { id: 'resep', shortLabel: 'Resep & HPP', a11yLabel: 'Tab Daftar Resep Semua User dan HPP' },
-  { id: 'supply', shortLabel: 'Supply Chain', a11yLabel: 'Tab Manajemen Supply Chain dan Stok' },
+  { id: 'kasir', shortLabel: 'Kasir', a11yLabel: 'Tab Kasir Penjualan' },
+  { id: 'menu', shortLabel: 'Menu & Resep', a11yLabel: 'Tab Menu dan Resep' },
+  { id: 'supply', shortLabel: 'Stok Bahan', a11yLabel: 'Tab Stok Bahan dan Belanja' },
   { id: 'keuangan', shortLabel: 'Keuangan', a11yLabel: 'Tab Buku Kas, Arus Kas, dan Laba Rugi' },
-  { id: 'pengaturan', shortLabel: 'Printer & Cloud', a11yLabel: 'Tab Printer Bluetooth, Aksesibilitas, dan Google Sheets' },
+  { id: 'pengaturan', shortLabel: 'Pengaturan', a11yLabel: 'Tab Pengaturan usaha, printer, aksesibilitas, dan Google Sheets' },
 ];
 
 const MainShell: React.FC = () => {
-  const { ready, a11y, sheetsConfig } = useKmhStore();
+  const { ready, a11y, sheetsConfig, state, needsSetup } = useKmhStore();
   const { palette, scale, fontBold } = useAccessibleTheme();
   const [activeRoute, setActiveRoute] = useState<MainRoute>('kasir');
   const [livePoliteMessage, setLivePoliteMessage] = useState<string>('');
@@ -63,8 +65,20 @@ const MainShell: React.FC = () => {
     return (
       <View style={[styles.loadingWrap, { backgroundColor: palette.bgPage }]}>
         <ActivityIndicator size="large" color={palette.primary} />
-        <A11yText style={{ marginTop: 12 }}>Memuat Database Lokal KMH...</A11yText>
+        <A11yText style={{ marginTop: 12 }}>Memuat data usaha...</A11yText>
       </View>
+    );
+  }
+
+  if (needsSetup) {
+    return (
+      <SafeAreaView
+        edges={['top', 'left', 'right', 'bottom']}
+        style={[styles.safeRoot, { backgroundColor: palette.bgPage }]}
+      >
+        <StatusBar style={a11y.theme === 'kmh_light' ? 'dark' : 'light'} />
+        <BusinessSetupScreen />
+      </SafeAreaView>
     );
   }
 
@@ -95,8 +109,8 @@ const MainShell: React.FC = () => {
         ]}
       >
         <View style={styles.brandRow}>
-          <A11yText variant="subheading" isHeader>
-            KMH Bisnis Inklusif
+          <A11yText variant="subheading" isHeader style={{ flex: 1, marginRight: 8 }}>
+            {state.businessName}
           </A11yText>
           <A11yText variant="caption" color={palette.textSecondary}>
             {sheetsConfig.spreadsheetId
@@ -149,7 +163,7 @@ const MainShell: React.FC = () => {
 
         <View
           accessibilityRole="tablist"
-          accessibilityLabel="Navigasi modul utama aplikasi bisnis Komunitas Mata Hati"
+          accessibilityLabel="Navigasi modul utama"
           style={styles.navBar}
         >
           {NAV_ITEMS.map((nav) => {
@@ -192,13 +206,15 @@ const MainShell: React.FC = () => {
       </View>
 
       {/* KONTEN MODUL AKTIF */}
-      <View style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <A11yForm>
         {activeRoute === 'kasir' ? <LiveKasirScreen /> : null}
-        {activeRoute === 'resep' ? <RecipesAndHppScreen /> : null}
+        {activeRoute === 'menu' ? <MenuAndRecipeScreen /> : null}
         {activeRoute === 'supply' ? <SupplyChainScreen /> : null}
         {activeRoute === 'keuangan' ? <FinanceAndSakScreen /> : null}
         {activeRoute === 'pengaturan' ? <PrinterAndCloudScreen /> : null}
-      </View>
+        </A11yForm>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

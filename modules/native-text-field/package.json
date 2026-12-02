@@ -1,0 +1,7 @@
+{
+  "name": "native-text-field",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kolom isian EditText Android asli (Kotlin) agar keyboard & TalkBack berperilaku seperti aplikasi native.",
+  "main": "index.ts"
+}

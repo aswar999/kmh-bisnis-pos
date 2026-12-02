@@ -1,0 +1,7 @@
+{
+  "name": "escpos-bluetooth",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cetak nota ESC/POS langsung ke printer thermal Bluetooth (SPP) yang sudah di-pairing.",
+  "main": "index.ts"
+}

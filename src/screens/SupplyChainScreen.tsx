@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Linking, Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
+  A11ySheetBackdrop,
   A11yButton,
   A11yCard,
   A11yField,
@@ -9,7 +10,8 @@ import {
   useAccessibleTheme,
 } from '../components/A11yPrimitives';
 import { RawMaterial } from '../types/models';
-import { formatAngka, formatRp, formatWaktuSingkat } from '../utils/formatters';
+import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
+import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 import { announceShort } from '../services/a11yFeedback';
 
 export const SupplyChainScreen: React.FC = () => {
@@ -36,7 +38,7 @@ export const SupplyChainScreen: React.FC = () => {
   const [restockWalletId, setRestockWalletId] = useState('wal-bank');
   const [restockFifoNote, setRestockFifoNote] = useState('');
 
-  // Modal Mutasi Stok Basecamp <-> Stan Bazar
+  // Modal Mutasi Stok Basecamp <-> Toko/Stan
   const [transferTarget, setTransferTarget] = useState<RawMaterial | null>(null);
   const [transferQtyInput, setTransferQtyInput] = useState('200');
   const [transferDir, setTransferDir] = useState<'to_booth' | 'to_basecamp'>('to_booth');
@@ -63,7 +65,7 @@ export const SupplyChainScreen: React.FC = () => {
   const lowStockMaterials = useMemo(
     () =>
       state.materials.filter(
-        (m) => m.stockBasecamp + m.stockBooth <= m.minStockAlert
+        (m) => !isIntermediateMaterial(m) && m.stockBasecamp + m.stockBooth <= m.minStockAlert
       ),
     [state.materials]
   );
@@ -77,7 +79,7 @@ export const SupplyChainScreen: React.FC = () => {
 
   const handleConfirmRestock = () => {
     if (!restockTarget) return;
-    const count = Math.max(0.1, parseFloat(packCountInput) || 1);
+    const count = Math.max(0.1, parseDecimalInput(packCountInput) || 1);
     const price = Math.max(0, parseInt(packPriceInput.replace(/\D/g, '') || '0', 10));
     const sup = state.suppliers.find((s) => s.id === restockTarget.supplierId);
     restockRawMaterial({
@@ -89,7 +91,7 @@ export const SupplyChainScreen: React.FC = () => {
       walletId: restockWalletId,
       supplierName: sup?.name || 'Supplier Umum',
       fifoNote: restockFifoNote,
-      recordedBy: 'Tim Logistik KMH',
+      recordedBy: 'Logistik',
     });
     setRestockTarget(null);
     announceShort('Belanja bahan baku berhasil dicatat dan stok bertambah');
@@ -97,7 +99,7 @@ export const SupplyChainScreen: React.FC = () => {
 
   const handleConfirmTransfer = () => {
     if (!transferTarget) return;
-    const qty = Math.max(1, parseFloat(transferQtyInput) || 0);
+    const qty = Math.max(0, parseDecimalInput(transferQtyInput));
     transferStockBasecampBooth(transferTarget.id, qty, transferDir);
     setTransferTarget(null);
     announceShort('Mutasi stok lokasi berhasil disimpan');
@@ -105,8 +107,8 @@ export const SupplyChainScreen: React.FC = () => {
 
   const handleConfirmOpname = () => {
     if (!opnameTarget) return;
-    const actualBase = Math.max(0, parseFloat(opnameBaseInput) || 0);
-    const actualBooth = Math.max(0, parseFloat(opnameBoothInput) || 0);
+    const actualBase = Math.max(0, parseDecimalInput(opnameBaseInput) || 0);
+    const actualBooth = Math.max(0, parseDecimalInput(opnameBoothInput) || 0);
     recordStockOpnameAdjustment(
       opnameTarget.id,
       actualBase,
@@ -151,7 +153,7 @@ export const SupplyChainScreen: React.FC = () => {
           compact
           variant="secondary"
           selected={tab === 'stok_bahan'}
-          label="Stok Bahan & Bazar"
+          label="Stok Bahan"
           onPress={() => setTab('stok_bahan')}
           style={{ marginRight: 8, marginBottom: 8 }}
         />
@@ -184,6 +186,21 @@ export const SupplyChainScreen: React.FC = () => {
           />
 
           {state.materials.map((mat) => {
+            if (isIntermediateMaterial(mat)) {
+              // Bahan olahan tidak distok; stok yang berkurang adalah bahan dasarnya.
+              return (
+                <A11yCard key={mat.id} style={{ backgroundColor: palette.bgElevated }}>
+                  <A11yText variant="subheading" isHeader>
+                    {mat.name} (bahan olahan)
+                  </A11yText>
+                  <A11yText variant="body">{describeIntermediate(mat, state.materials)}</A11yText>
+                  <A11yText variant="caption" color={palette.textSecondary}>
+                    Modal: {formatRp(unitCostOfMaterial(mat.id, state.materials))}/{mat.recipeUnit} •
+                    Tidak distok; saat terjual, stok bahan dasarnya yang dipotong.
+                  </A11yText>
+                </A11yCard>
+              );
+            }
             const totalQty = mat.stockBasecamp + mat.stockBooth;
             const isLow = totalQty <= mat.minStockAlert;
 
@@ -208,7 +225,7 @@ export const SupplyChainScreen: React.FC = () => {
                     {isLow ? '(STOK MENIPIS)' : ''}
                   </A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
-                    Gudang Basecamp Rungkut: {formatAngka(mat.stockBasecamp)} {mat.recipeUnit} | Stan Bazar: {formatAngka(mat.stockBooth)} {mat.recipeUnit}
+                    Gudang: {formatAngka(mat.stockBasecamp)} {mat.recipeUnit} | Toko/Stan: {formatAngka(mat.stockBooth)} {mat.recipeUnit}
                   </A11yText>
                   {mat.fifoBatchInfo ? (
                     <A11yText variant="caption" color={palette.textSecondary}>
@@ -229,8 +246,8 @@ export const SupplyChainScreen: React.FC = () => {
                   <A11yButton
                     compact
                     variant="secondary"
-                    label="Kirim/Tarik Bazar"
-                    accessibilityLabel={`Mutasi stok basecamp dan bazar untuk ${mat.name}`}
+                    label="Pindah Stok"
+                    accessibilityLabel={`Pindah stok gudang dan toko untuk ${mat.name}`}
                     onPress={() => {
                       setTransferTarget(mat);
                       setTransferQtyInput(String(Math.min(100, mat.stockBasecamp || 50)));
@@ -286,7 +303,7 @@ export const SupplyChainScreen: React.FC = () => {
                   const wa = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
                   Linking.openURL(
                     `https://wa.me/${wa}?text=${encodeURIComponent(
-                      'Halo, kami dari Komunitas Mata Hati ingin memesan stok bahan usaha.'
+                      `Halo, kami dari ${state.businessName} ingin memesan stok bahan usaha.`
                     )}`
                   );
                 }}
@@ -320,8 +337,9 @@ export const SupplyChainScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setRestockTarget(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             accessibilityViewIsModal={true}
             style={[
               styles.modalSheet,
@@ -354,7 +372,7 @@ export const SupplyChainScreen: React.FC = () => {
                     compact
                     variant="secondary"
                     selected={restockDest === 'basecamp'}
-                    label="Gudang Basecamp Rungkut"
+                    label="Gudang"
                     onPress={() => setRestockDest('basecamp')}
                     style={{ marginRight: 8, marginBottom: 8 }}
                   />
@@ -362,7 +380,7 @@ export const SupplyChainScreen: React.FC = () => {
                     compact
                     variant="secondary"
                     selected={restockDest === 'booth'}
-                    label="Langsung ke Stan Bazar"
+                    label="Langsung ke Toko/Stan"
                     onPress={() => setRestockDest('booth')}
                     style={{ marginBottom: 8 }}
                   />
@@ -429,7 +447,7 @@ export const SupplyChainScreen: React.FC = () => {
               </>
             ) : null}
           </ScrollView>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
 
       {/* MODAL MUTASI BASECAMP <-> STAN BAZAR */}
@@ -439,7 +457,7 @@ export const SupplyChainScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setTransferTarget(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <View
             accessibilityViewIsModal={true}
             style={[
@@ -457,7 +475,7 @@ export const SupplyChainScreen: React.FC = () => {
                     compact
                     variant="secondary"
                     selected={transferDir === 'to_booth'}
-                    label="Basecamp -> Bawa ke Stan Bazar"
+                    label="Gudang -> Bawa ke Toko/Stan"
                     onPress={() => setTransferDir('to_booth')}
                     style={{ marginRight: 8, marginBottom: 8 }}
                   />
@@ -465,7 +483,7 @@ export const SupplyChainScreen: React.FC = () => {
                     compact
                     variant="secondary"
                     selected={transferDir === 'to_basecamp'}
-                    label="Sisa Bazar -> Kembali ke Basecamp"
+                    label="Sisa Toko/Stan -> Kembali ke Gudang"
                     onPress={() => setTransferDir('to_basecamp')}
                     style={{ marginBottom: 8 }}
                   />
@@ -493,7 +511,7 @@ export const SupplyChainScreen: React.FC = () => {
               </>
             ) : null}
           </View>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
 
       {/* MODAL STOK OPNAME & CATAT SUSUT / WASTE */}
@@ -503,7 +521,7 @@ export const SupplyChainScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setOpnameTarget(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <View
             accessibilityViewIsModal={true}
             style={[
@@ -526,13 +544,13 @@ export const SupplyChainScreen: React.FC = () => {
                   onChangeText={setOpnameBaseInput}
                 />
                 <A11yField
-                  label={`Stok Fisik Riil di Stan Bazar (${opnameTarget.recipeUnit})`}
+                  label={`Stok Fisik di Toko/Stan (${opnameTarget.recipeUnit})`}
                   keyboardType="numeric"
                   value={opnameBoothInput}
                   onChangeText={setOpnameBoothInput}
                 />
                 <A11yField
-                  label="Alasan Selisih / Susut (Misal: Tumpah latihan seduh, tester bazar)"
+                  label="Alasan Selisih / Susut (Misal: rusak, tumpah, kedaluwarsa)"
                   value={opnameReasonInput}
                   onChangeText={setOpnameReasonInput}
                 />
@@ -553,7 +571,7 @@ export const SupplyChainScreen: React.FC = () => {
               </>
             ) : null}
           </View>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
 
       {/* MODAL TAMBAH BAHAN BARU */}
@@ -563,8 +581,9 @@ export const SupplyChainScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setNewMatOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             style={[
               styles.modalSheet,
               { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong },
@@ -615,12 +634,12 @@ export const SupplyChainScreen: React.FC = () => {
                 label="Simpan Bahan"
                 onPress={() => {
                   if (!matName.trim()) return;
-                  const factor = Math.max(1, parseFloat(matFactor) || 1);
+                  const factor = Math.max(1, parseDecimalInput(matFactor) || 1);
                   const packPrice = Math.max(0, parseInt(matPackPrice.replace(/\D/g, '') || '0', 10));
                   addRawMaterial({
                     code: `BHN-0${state.materials.length + 1}`,
                     name: matName.trim(),
-                    unitId: 'kopicek',
+                    unitId: state.units[0]?.id || '',
                     category: 'bahan_utama',
                     purchaseUnit: matPurchaseUnit.trim() || 'pack',
                     recipeUnit: matRecipeUnit.trim() || 'gram',
@@ -639,7 +658,7 @@ export const SupplyChainScreen: React.FC = () => {
               />
             </View>
           </ScrollView>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
 
       {/* MODAL TAMBAH SUPPLIER BARU */}
@@ -649,7 +668,7 @@ export const SupplyChainScreen: React.FC = () => {
         transparent={true}
         onRequestClose={() => setNewSupOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <A11ySheetBackdrop>
           <View
             style={[
               styles.modalSheet,
@@ -698,7 +717,7 @@ export const SupplyChainScreen: React.FC = () => {
               />
             </View>
           </View>
-        </View>
+        </A11ySheetBackdrop>
       </Modal>
     </ScrollView>
   );

@@ -3,34 +3,11 @@ import * as Print from 'expo-print';
 import { PrinterSettings, SaleTransaction } from '../types/models';
 import { buildEscPosBase64, buildPlainReceiptText } from '../utils/escpos';
 import { makeInvoiceNo } from '../utils/formatters';
+import { EscPosBluetooth } from '../../modules/escpos-bluetooth';
 
 export interface PairedBluetoothPrinter {
   name: string;
   address: string;
-}
-
-interface NativeEscPosBridge {
-  BluetoothManager?: {
-    isBluetoothEnabled: () => Promise<boolean>;
-    enableBluetooth: () => Promise<string[]>;
-    scanDevices: () => Promise<string>;
-    connect: (address: string) => Promise<void>;
-  };
-  BluetoothEscposPrinter?: {
-    printText: (text: string, opts: Record<string, unknown>) => Promise<void>;
-  };
-}
-
-function getOptionalNativeBluetoothModule(): NativeEscPosBridge | null {
-  if (Platform.OS !== 'android') return null;
-  try {
-    // Pada APK / Expo Development Build yang menyertakan modul native ESC/POS,
-    // jembatan ini aktif otomatis tanpa merusak jalannya aplikasi di Expo Go atau Web.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require('react-native-bluetooth-escpos-printer') as NativeEscPosBridge;
-  } catch {
-    return null;
-  }
 }
 
 export async function requestAndroidBluetoothPermissions(): Promise<{
@@ -79,34 +56,30 @@ export async function scanPairedBluetoothPrinters(): Promise<{
     return { ok: false, devices: [], message: perm.message };
   }
 
-  const nativeBridge = getOptionalNativeBluetoothModule();
-  if (nativeBridge?.BluetoothManager) {
+  if (EscPosBluetooth) {
     try {
-      const enabled = await nativeBridge.BluetoothManager.isBluetoothEnabled();
+      const enabled = await EscPosBluetooth.isBluetoothEnabled();
       if (!enabled) {
-        await nativeBridge.BluetoothManager.enableBluetooth();
+        return {
+          ok: false,
+          devices: [],
+          message: 'Bluetooth HP sedang mati. Nyalakan Bluetooth dulu, lalu cari printer lagi.',
+        };
       }
-      const raw = await nativeBridge.BluetoothManager.scanDevices();
-      const parsed = JSON.parse(raw || '{}') as {
-        paired?: PairedBluetoothPrinter[];
-        found?: PairedBluetoothPrinter[];
-      };
-      const combined = [...(parsed.paired || []), ...(parsed.found || [])].filter(
-        (d) => Boolean(d.address)
-      );
+      const devices = (await EscPosBluetooth.getPairedDevices()).filter((d) => Boolean(d.address));
       return {
         ok: true,
-        devices: combined,
+        devices,
         message:
-          combined.length > 0
-            ? `Ditemukan ${combined.length} perangkat Bluetooth.`
-            : 'Belum ada printer yang di-pairing di Pengaturan Bluetooth HP.',
+          devices.length > 0
+            ? `Ditemukan ${devices.length} perangkat Bluetooth yang sudah di-pairing. Pilih printernya.`
+            : 'Belum ada perangkat yang di-pairing. Pairing printer dulu di Pengaturan Bluetooth HP.',
       };
     } catch (err) {
       return {
         ok: false,
         devices: [],
-        message: `Gagal memindai printer Bluetooth: ${String(err)}`,
+        message: `Gagal membaca daftar printer Bluetooth: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }
@@ -115,7 +88,7 @@ export async function scanPairedBluetoothPrinters(): Promise<{
     ok: true,
     devices: [],
     message:
-      'Mode Universal ESC/POS (RawBT / Sistem Android) siap digunakan. Untuk daftar pairing langsung tanpa aplikasi pendamping, gunakan APK Native Build.',
+      'Cetak langsung lewat Bluetooth hanya tersedia di aplikasi Android. Di sini nota dicetak lewat dialog cetak sistem.',
   };
 }
 
@@ -130,19 +103,21 @@ export async function printSaleReceiptBluetooth(
   printer: PrinterSettings
 ): Promise<{ ok: boolean; message: string }> {
   const plainText = buildPlainReceiptText(sale, printer);
-  const nativeBridge = getOptionalNativeBluetoothModule();
+  let directError = '';
 
-  // 1. Jalur Native Bluetooth ESC/POS langsung
-  if (nativeBridge?.BluetoothManager && nativeBridge?.BluetoothEscposPrinter && printer.printerAddress) {
+  // 1. Jalur Bluetooth langsung (modul Kotlin, profil SPP) ke printer yang dipilih
+  if (EscPosBluetooth && printer.printerAddress) {
     try {
-      await nativeBridge.BluetoothManager.connect(printer.printerAddress);
-      await nativeBridge.BluetoothEscposPrinter.printText(`${plainText}\n\n\n`, {});
+      const perm = await requestAndroidBluetoothPermissions();
+      if (!perm.granted) throw new Error(perm.message);
+      await EscPosBluetooth.printBase64(printer.printerAddress, buildEscPosBase64(sale, printer));
       return {
         ok: true,
-        message: `Nota ${sale.invoiceNumber} berhasil dicetak ke ${printer.printerName || 'Printer Bluetooth'}.`,
+        message: `Nota ${sale.invoiceNumber} dicetak ke ${printer.printerName || 'printer Bluetooth'}.`,
       };
-    } catch {
-      // Lanjut ke fallback RawBT / System Print tanpa membatalkan transaksi
+    } catch (err) {
+      // Lanjut ke RawBT / dialog cetak sistem; transaksi tetap aman tersimpan.
+      directError = err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -187,7 +162,9 @@ export async function printSaleReceiptBluetooth(
     });
     return {
       ok: true,
-      message: `Dialog cetak nota ${sale.invoiceNumber} dibuka.`,
+      message: directError
+        ? `Printer Bluetooth gagal (${directError}). Dialog cetak sistem dibuka sebagai gantinya.`
+        : `Dialog cetak nota ${sale.invoiceNumber} dibuka.`,
     };
   } catch (err) {
     return {
@@ -205,25 +182,25 @@ export async function printTestReceipt(
     invoiceNumber: makeInvoiceNo(0),
     createdAt: new Date().toISOString(),
     stockSource: 'booth',
-    eventName: 'Tes Koneksi Printer KMH',
-    cashierName: 'Pengurus KMH',
+    eventName: 'Tes Printer',
+    cashierName: 'Kasir',
     lines: [
       {
         catalogItemId: 'test-1',
-        sku: 'KPC-01',
-        name: 'Es Kopi Susu KoPiCek (Tes)',
-        shortSpokenName: 'Kopi Susu',
-        unitId: 'kopicek',
-        kind: 'racikan_resep',
-        unitLabel: 'gelas',
+        sku: 'TES-01',
+        name: 'Tes Cetak Printer',
+        shortSpokenName: 'Tes',
+        unitId: 'unit-utama',
+        kind: 'barang_jadi',
+        unitLabel: 'pcs',
         unitPrice: 15_000,
         effectiveUnitHpp: 0,
         hppKnown: false,
         quantity: 1,
-        operatorSharePercent: 20,
+        operatorSharePercent: 0,
         subtotal: 15_000,
         totalHpp: 0,
-        operatorShareAmount: 3_000,
+        operatorShareAmount: 0,
       },
     ],
     subtotal: 15_000,
@@ -231,7 +208,7 @@ export async function printTestReceipt(
     totalAmount: 15_000,
     totalHpp: 0,
     hasUnsetHppItems: true,
-    totalOperatorShare: 3_000,
+    totalOperatorShare: 0,
     paymentMethod: 'tunai',
     walletId: 'wal-tunai',
     amountPaid: 20_000,

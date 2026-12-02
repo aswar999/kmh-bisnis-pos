@@ -1,4 +1,4 @@
-name: Build Android APK & Release (KMH Bisnis)
+name: Build Android APK & Release (PeKa)
 
 on:
   push:
@@ -69,12 +69,30 @@ jobs:
       - name: Uji Tipe TypeScript
         run: npx tsc --noEmit
 
+      - name: Periksa Kode (Lint)
+        run: npx expo lint
+
+      - name: Jalankan Tes Otomatis
+        run: npm test
+
       - name: Baca Versi dari app.json
         id: appver
         run: |
           VER=$(node -p "require('./app.json').expo.version")
           echo "version=$VER" >> $GITHUB_OUTPUT
           echo "tag=v$VER" >> $GITHUB_OUTPUT
+
+      - name: Cek Apakah Versi Ini Sudah Pernah Dirilis
+        id: relcheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.appver.outputs.tag }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "::warning::Rilis ${{ steps.appver.outputs.tag }} sudah ada. APK tetap dirakit sebagai artifact, tapi rilis tidak ditimpa. Naikkan \"version\" dan \"versionCode\" di app.json untuk rilis baru."
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
 
       - name: Generate Proyek Native Android (Expo Prebuild)
         env:
@@ -111,6 +129,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+          # Dev Client memakai package id org.komunitasmatahati.bisnispos.dev (lihat plugins/withDevClientSuffix.js)
           cp app/build/outputs/apk/debug/app-debug.apk ../kmh-bisnis-dev-client.apk
 
       - name: Unggah Artifact APK di Halaman Actions
@@ -122,15 +141,15 @@ jobs:
           if-no-files-found: error
 
       - name: Terbitkan ke GitHub Releases (Untuk In-App Auto-Update)
-        if: ${{ github.event.inputs.build_target != 'dev_client_only' }}
+        if: ${{ github.event.inputs.build_target != 'dev_client_only' && steps.relcheck.outputs.exists != 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.appver.outputs.tag }}
-          name: KMH Bisnis Inklusif ${{ steps.appver.outputs.tag }}
+          name: PeKa — Kasir dan Pembukuan Usaha ${{ steps.appver.outputs.tag }}
           body: |
-            Rilis otomatis **KMH Bisnis Inklusif (${{ steps.appver.outputs.tag }})**.
+            Rilis otomatis **PeKa — Kasir dan Pembukuan Usaha (${{ steps.appver.outputs.tag }})**.
             - **Untuk Pengurus, Kasir & Anggota KMH:** Unduh `kmh-bisnis-release-v${{ steps.appver.outputs.version }}.apk` (atau tekan tombol **Cek Pembaruan** langsung dari dalam aplikasi).
-            - **Untuk Live Debugging Pengembang:** Gunakan `kmh-bisnis-dev-client.apk` bersama `npx expo start --dev-client`.
+            - **Untuk Live Debugging Pengembang:** Gunakan `kmh-bisnis-dev-client.apk` bersama `npx expo start --dev-client`. APK ini terpasang sebagai aplikasi terpisah (package `.dev`), jadi tidak menimpa APK rilis.
           files: |
             kmh-bisnis-*.apk
           prerelease: false

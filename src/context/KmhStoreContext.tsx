@@ -1,10 +1,16 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { explodeMaterialUsage, isIntermediateMaterial } from '../utils/bom';
+import { bookValue, depreciationInPeriod, isActiveSale } from '../utils/accounting';
 import {
   AccessibilitySettings,
+  BusinessUnitType,
   CartLine,
+  CatalogItemKind,
   CashCategory,
   CashFlowActivity,
+  CashLedgerEntry,
   CatalogMenuItem,
+  FixedAsset,
   GoogleSheetsDirectConfig,
   HppMode,
   KmhAppState,
@@ -14,6 +20,7 @@ import {
   RecipeSop,
   SaleLineRecord,
   SaleTransaction,
+  StockMutation,
   Supplier,
 } from '../types/models';
 import {
@@ -34,11 +41,13 @@ import {
   savePrinterSettings,
 } from '../services/localSqliteStore';
 import {
+  formatRp,
   makeInvoiceNo,
   makeUid,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
 import {
+  isGoogleTokenExpired,
   syncPullFromGoogleSheetsV4,
   syncPushToGoogleSheetsV4,
 } from '../services/googleSheetsDirectSync';
@@ -54,6 +63,8 @@ export interface SakReportSummary {
   grossProfit: number;
   operatorShareExpense: number;
   operatingExpenses: number;
+  depreciationExpense: number; // penyusutan aset tetap dalam periode
+  sharedOperatingExpenses: number; // biaya "semua unit" yang tidak dibebankan ke unit terfilter
   netProfit: number;
   // Arus Kas 3 Aktivitas
   cashInOperating: number;
@@ -69,6 +80,8 @@ export interface SakReportSummary {
   equipmentAssetValue: number;
   totalAssets: number;
   totalPayablesSupplier: number;
+  totalOperatorSharePayable: number; // bagi hasil petugas yang belum dicairkan
+  totalLiabilities: number;
   netEquity: number;
 }
 
@@ -110,13 +123,14 @@ interface KmhContextValue {
   updateSheetsConfig: (patch: Partial<GoogleSheetsDirectConfig>) => void;
   // Kasir Live & Shift
   recordCheckoutSale: (payload: CheckoutPayload) => SaleTransaction;
+  voidSale: (saleId: string, reason: string, voidedBy?: string) => { ok: boolean; message: string };
   openNewShift: (cashierName: string, eventName: string, openingCash: number, stockSource: 'booth' | 'basecamp') => void;
   closeActiveShift: (actualClosingCash: number, notes?: string) => void;
   // Supply Chain
   restockRawMaterial: (payload: RestockPayload) => void;
   transferStockBasecampBooth: (rawMaterialId: string, amountRecipeUnit: number, direction: 'to_booth' | 'to_basecamp') => void;
   recordStockOpnameAdjustment: (rawMaterialId: string, actualBasecampQty: number, actualBoothQty: number, reason: string) => void;
-  addRawMaterial: (mat: Omit<RawMaterial, 'id'>) => void;
+  addRawMaterial: (mat: Omit<RawMaterial, 'id'>) => string;
   addSupplier: (sup: Omit<Supplier, 'id'>) => void;
   // Resep & Katalog Menu (HPP Fleksibel)
   addOrUpdateRecipe: (recipe: RecipeSop) => void;
@@ -138,22 +152,69 @@ interface KmhContextValue {
     amount: number;
     description: string;
     recordedBy: string;
+    usefulLifeMonths?: number; // untuk pembelian alat: masa manfaat (bulan)
   }) => void;
   transferBetweenWallets: (fromWalletId: string, toWalletId: string, amount: number, note: string) => void;
   settleCustomerReceivable: (saleId: string, amount: number, walletId: string) => void;
   settleSupplierPayable: (payableId: string, amount: number, walletId: string) => void;
   // Laporan SAK EMKM & Google Sheets Sync
-  computeSakReport: (unitFilter: string) => SakReportSummary;
+  computeSakReport: (unitFilter: string, period?: ReportPeriod) => SakReportSummary;
   pushSyncToGoogleSheets: () => Promise<{ ok: boolean; message: string }>;
   pullSyncFromGoogleSheets: () => Promise<{ ok: boolean; message: string }>;
   resetDemoOrEmpty: (mode: 'demo' | 'clean') => void;
+  // Profil usaha umum (bukan hanya KMH)
+  needsSetup: boolean;
+  completeBusinessSetup: (businessName: string, mode: 'demo' | 'clean') => void;
+  updateBusinessName: (name: string) => void;
+  addBusinessUnit: (name: string, type: BusinessUnitType) => string;
+  renameBusinessUnit: (unitId: string, name: string) => void;
+  // Menu + komposisi bahan (resep sederhana) dalam satu langkah
+  saveMenuItem: (draft: MenuItemDraft) => string;
+  deleteMenuItem: (itemId: string) => void;
+}
+
+export interface MenuItemDraft {
+  id?: string; // kosong = menu baru
+  name: string;
+  shortSpokenName?: string;
+  unitId: string;
+  kind: CatalogItemKind;
+  sellingPrice: number;
+  unitLabel: string;
+  finishedStock: number;
+  operatorSharePercent: number;
+  manualHpp: number; // dipakai bila tidak ada komposisi bahan
+  ingredients: { rawMaterialId: string; amount: number }[];
+  active?: boolean; // tampil di kasir
 }
 
 const KmhContext = createContext<KmhContextValue | null>(null);
 
+/** Selisih uang tunai masuk - keluar pada dompet laci (jenis "tunai") sejak waktu tertentu. */
+function netDrawerCashSince(s: KmhAppState, sinceIso: string): number {
+  const drawerIds = new Set(s.wallets.filter((w) => w.type === 'tunai').map((w) => w.id));
+  return s.cashLedger
+    .filter((c) => drawerIds.has(c.walletId) && c.createdAt >= sinceIso)
+    .reduce((acc, c) => acc + (c.direction === 'in' ? c.amount : -c.amount), 0);
+}
+
+/** Rentang waktu laporan. `from`/`to` ISO; kosong = tanpa batas. */
+export interface ReportPeriod {
+  from?: string;
+  to?: string;
+}
+
+function inPeriod(iso: string, period?: ReportPeriod): boolean {
+  if (!period) return true;
+  if (period.from && iso < period.from) return false;
+  if (period.to && iso >= period.to) return false;
+  return true;
+}
+
 export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ready, setReady] = useState(false);
-  const [state, setState] = useState<KmhAppState>(() => createInitialKmhState());
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [state, setState] = useState<KmhAppState>(() => createCleanProductionState());
   const [printer, setPrinter] = useState<PrinterSettings>(DEFAULT_PRINTER_SETTINGS);
   const [a11y, setA11y] = useState<AccessibilitySettings>(DEFAULT_A11Y_SETTINGS);
   const [sheetsConfig, setSheetsConfig] = useState<GoogleSheetsDirectConfig>(
@@ -170,7 +231,11 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         loadGoogleSheetsConfig(),
       ]);
       if (!mounted) return;
-      setState(loadedState);
+      if (loadedState) {
+        setState(loadedState);
+      } else {
+        setNeedsSetup(true);
+      }
       setPrinter(loadedPrinter);
       setA11y(loadedA11y);
       setSheetsConfig(loadedSheets);
@@ -181,19 +246,42 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, []);
 
+  // Salinan state terbaru yang bisa dibaca sinkron (mis. dua ketukan "Bayar" beruntun).
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
   const commitState = useCallback(
     (updater: (prev: KmhAppState) => KmhAppState, triggerBgSync = false) => {
       setState((prev) => {
         const next = updater(prev);
+        // Langsung terbaca oleh aksi berikutnya (mis. ketukan "Bayar" beruntun)
+        stateRef.current = next;
         saveKmhState(next);
         if (
           triggerBgSync &&
           sheetsConfig.autoSyncBackground &&
           sheetsConfig.accessToken.trim() &&
           sheetsConfig.spreadsheetId.trim() &&
-          sheetsConfig.drivePermissionRole !== 'reader'
+          sheetsConfig.drivePermissionRole !== 'reader' &&
+          !isGoogleTokenExpired(sheetsConfig)
         ) {
           syncPushToGoogleSheetsV4(next, sheetsConfig).then((res) => {
+            if (!res.ok) {
+              // Gagal kirim di latar: catat sebagai antrean, jangan hilang diam-diam.
+              setSheetsConfig((cfg) => {
+                const updated = {
+                  ...cfg,
+                  pendingSyncCount: (cfg.pendingSyncCount || 0) + 1,
+                  lastSyncMessage: res.message,
+                  accessTokenExpiresAt: res.tokenExpired ? new Date(0).toISOString() : cfg.accessTokenExpiresAt,
+                };
+                saveGoogleSheetsConfig(updated);
+                return updated;
+              });
+              return;
+            }
             if (res.ok) {
               setSheetsConfig((cfg) => {
                 const updated = {
@@ -244,6 +332,26 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
+  const invoiceSeqRef = useRef<Record<string, number>>({});
+
+  /**
+   * Nomor nota unik per hari: INV-YYYYMMDD-001, -002, ...
+   * Diambil dari nomor terbesar hari itu (bukan jumlah semua nota), sehingga tidak
+   * berulang setelah reset, sinkron tarik, atau ketukan ganda.
+   */
+  const nextInvoiceNumber = useCallback((): string => {
+    const now = new Date();
+    const dayPrefix = makeInvoiceNo(0, now).replace(/-000$/, '');
+    const datePart = dayPrefix.split('-')[1];
+    const maxExisting = stateRef.current.sales.reduce((max, s) => {
+      const m = s.invoiceNumber.match(/^[A-Z]+-(\d{8})-(\d+)$/);
+      return m && m[1] === datePart ? Math.max(max, parseInt(m[2], 10)) : max;
+    }, 0);
+    const seq = Math.max(maxExisting, invoiceSeqRef.current[datePart] || 0) + 1;
+    invoiceSeqRef.current[datePart] = seq;
+    return makeInvoiceNo(seq, now);
+  }, []);
+
   const walletBalances = useMemo(() => {
     const map: Record<string, number> = {};
     state.wallets.forEach((w) => {
@@ -260,10 +368,20 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const recordCheckoutSale = useCallback(
     (payload: CheckoutPayload): SaleTransaction => {
       const nowIso = new Date().toISOString();
+      const grossSubtotal = payload.lines.reduce((acc, ln) => acc + ln.unitPrice * ln.quantity, 0);
+      const discount = Math.min(
+        grossSubtotal,
+        Math.max(0, Math.round(payload.discountAmount || 0))
+      );
       const saleLines: SaleLineRecord[] = payload.lines.map((ln) => {
         const subtotal = ln.unitPrice * ln.quantity;
         const totalHpp = ln.hppKnown ? ln.effectiveUnitHpp * ln.quantity : 0;
-        const operatorShareAmount = Math.round((subtotal * (ln.operatorSharePercent || 0)) / 100);
+        // Bagi hasil dihitung dari uang yang benar-benar diterima: diskon nota dibagi
+        // proporsional ke tiap baris sebelum persentase bagi hasil diterapkan.
+        const lineDiscount = grossSubtotal > 0 ? (discount * subtotal) / grossSubtotal : 0;
+        const operatorShareAmount = Math.round(
+          ((subtotal - lineDiscount) * (ln.operatorSharePercent || 0)) / 100
+        );
         return {
           ...ln,
           subtotal,
@@ -272,8 +390,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
       });
 
-      const subtotal = saleLines.reduce((acc, l) => acc + l.subtotal, 0);
-      const discount = Math.min(subtotal, Math.max(0, Math.round(payload.discountAmount || 0)));
+      const subtotal = grossSubtotal;
       const totalAmount = Math.max(0, subtotal - discount);
       const totalHpp = saleLines.reduce((acc, l) => acc + l.totalHpp, 0);
       const hasUnsetHppItems = saleLines.some((l) => !l.hppKnown);
@@ -286,10 +403,10 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const remainingDebt = isPoDebt ? Math.max(0, totalAmount - paidRaw) : 0;
       const paymentStatus = remainingDebt === 0 ? 'lunas' : 'belum_lunas';
 
-      const activeShift = state.shifts.find((s) => s.status === 'open');
+      const activeShift = stateRef.current.shifts.find((s) => s.status === 'open');
       const newSale: SaleTransaction = {
         id: makeUid('sal'),
-        invoiceNumber: makeInvoiceNo(state.sales.length + 1),
+        invoiceNumber: nextInvoiceNumber(),
         createdAt: nowIso,
         shiftId: activeShift?.id,
         stockSource: payload.stockSource,
@@ -304,7 +421,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         totalOperatorShare,
         paymentMethod: payload.paymentMethod,
         walletId: payload.walletId,
-        amountPaid: isPoDebt ? paidRaw : Math.max(paidRaw, totalAmount),
+        // PO: yang tercatat dibayar = uang yang benar-benar masuk (tidak melebihi tagihan)
+        amountPaid: isPoDebt ? cashReceivedNet : Math.max(paidRaw, totalAmount),
         changeAmount,
         remainingDebt,
         paymentStatus,
@@ -346,10 +464,9 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const portions = Math.max(1, recipe.yieldPortions || 1);
           recipe.ingredients.forEach((ing) => {
             const used = (ing.amount * sl.quantity) / portions;
-            materialDeductions.set(
-              ing.rawMaterialId,
-              (materialDeductions.get(ing.rawMaterialId) || 0) + used
-            );
+            // Bahan olahan (Espresso, Susu Creamer) dipecah ke bahan dasarnya:
+            // 40 ml Espresso -> 13 g Biji Kopi, dst.
+            explodeMaterialUsage(ing.rawMaterialId, used, prev.materials, materialDeductions);
           });
         });
 
@@ -388,26 +505,40 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             location: payload.stockSource,
             note: `Pemakaian resep otomatis Nota ${newSale.invoiceNumber}`,
             recordedBy: payload.cashierName,
+            referenceId: newSale.id,
           });
           return { ...mat, stockBooth: booth, stockBasecamp: base };
         });
 
         const updatedLedger = [...prev.cashLedger];
         if (cashReceivedNet > 0) {
-          const distinctUnits = Array.from(new Set(saleLines.map((l) => l.unitId)));
-          updatedLedger.unshift({
-            id: makeUid('led'),
-            createdAt: nowIso,
-            direction: 'in',
-            activity: 'operasi',
-            category: 'penjualan_kasir',
-            unitId: distinctUnits.length === 1 ? distinctUnits[0] : 'all',
-            walletId: payload.walletId,
-            amount: cashReceivedNet,
-            description: `${isPoDebt ? 'DP Pre-Order' : 'Penjualan Kasir'} ${newSale.invoiceNumber}`,
-            referenceId: newSale.id,
-            recordedBy: payload.cashierName,
-            syncedToSheets: false,
+          // Nota berisi beberapa unit usaha -> uang masuk dipecah per unit secara proporsional,
+          // agar Arus Kas per unit benar dan tidak ada entri "semua unit" yang terhitung ganda.
+          const unitTotals = new Map<string, number>();
+          saleLines.forEach((l) => unitTotals.set(l.unitId, (unitTotals.get(l.unitId) || 0) + l.subtotal));
+          const units = Array.from(unitTotals.entries());
+          let allocated = 0;
+          units.forEach(([unitId, unitSubtotal], idx) => {
+            const isLastUnit = idx === units.length - 1;
+            const share = isLastUnit
+              ? cashReceivedNet - allocated
+              : Math.round((cashReceivedNet * unitSubtotal) / Math.max(1, subtotal));
+            allocated += share;
+            if (share <= 0) return;
+            updatedLedger.unshift({
+              id: makeUid('led'),
+              createdAt: nowIso,
+              direction: 'in',
+              activity: 'operasi',
+              category: 'penjualan_kasir',
+              unitId,
+              walletId: payload.walletId,
+              amount: share,
+              description: `${isPoDebt ? 'DP Pre-Order' : 'Penjualan Kasir'} ${newSale.invoiceNumber}`,
+              referenceId: newSale.id,
+              recordedBy: payload.cashierName,
+              syncedToSheets: false,
+            });
           });
         }
 
@@ -423,7 +554,116 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       return newSale;
     },
-    [commitState, state.sales.length, state.shifts]
+    [commitState, nextInvoiceNumber]
+  );
+
+  /**
+   * Membatalkan nota (salah input / pembeli batal / refund penuh):
+   * - stok bahan & barang jadi dikembalikan ke lokasi asalnya,
+   * - setiap uang yang pernah masuk untuk nota ini dibalik dari dompet yang sama,
+   * - nota tetap tersimpan dengan tanda BATAL (jejak audit), tapi tidak dihitung di laporan.
+   */
+  const voidSale = useCallback(
+    (saleId: string, reason: string, voidedBy?: string): { ok: boolean; message: string } => {
+      const target = stateRef.current.sales.find((x) => x.id === saleId);
+      if (!target) return { ok: false, message: 'Nota tidak ditemukan' };
+      if (target.voidedAt) return { ok: false, message: `Nota ${target.invoiceNumber} sudah dibatalkan` };
+      const nowIso = new Date().toISOString();
+      const who = voidedBy?.trim() || 'Kasir';
+      const why = reason.trim() || 'Dibatalkan';
+      const refunded = stateRef.current.cashLedger
+        .filter((c) => c.referenceId === target.id && c.direction === 'in')
+        .reduce((acc, c) => acc + c.amount, 0);
+
+      commitState((prev) => {
+        const sale = prev.sales.find((x) => x.id === saleId);
+        if (!sale || sale.voidedAt) return prev;
+
+        // 1. Kembalikan stok barang jadi
+        const catalog = prev.catalog.map((cat) => {
+          if (cat.kind !== 'barang_jadi') return cat;
+          const qty = sale.lines
+            .filter((l) => l.catalogItemId === cat.id)
+            .reduce((acc, l) => acc + l.quantity, 0);
+          return qty > 0 ? { ...cat, finishedStock: cat.finishedStock + qty } : cat;
+        });
+
+        // 2. Kembalikan bahan baku yang dipotong resep (nota lama dicocokkan lewat catatan)
+        const usedMutations = prev.stockMutations.filter(
+          (m) =>
+            m.mutationType === 'pakai_kasir_resep' &&
+            (m.referenceId === sale.id ||
+              (!m.referenceId && m.note.endsWith(`Nota ${sale.invoiceNumber}`)))
+        );
+        const returnMutations: StockMutation[] = [];
+        const materials = prev.materials.map((mat) => {
+          const mine = usedMutations.filter((m) => m.rawMaterialId === mat.id);
+          if (mine.length === 0) return mat;
+          let booth = mat.stockBooth;
+          let base = mat.stockBasecamp;
+          mine.forEach((m) => {
+            const qty = Math.abs(m.quantityRecipeUnit);
+            if (m.location === 'basecamp') base += qty;
+            else booth += qty;
+            returnMutations.push({
+              id: makeUid('mut'),
+              createdAt: nowIso,
+              rawMaterialId: mat.id,
+              rawMaterialName: mat.name,
+              mutationType: 'batal_penjualan',
+              quantityRecipeUnit: qty,
+              recipeUnit: mat.recipeUnit,
+              totalCostImpact: m.totalCostImpact,
+              location: m.location,
+              note: `Stok kembali, Nota ${sale.invoiceNumber} dibatalkan`,
+              recordedBy: who,
+              referenceId: sale.id,
+            });
+          });
+          return { ...mat, stockBooth: booth, stockBasecamp: base };
+        });
+
+        // 3. Balik semua uang masuk nota ini (penjualan, DP, cicilan) dari dompet yang sama
+        const reversals: CashLedgerEntry[] = prev.cashLedger
+          .filter((c) => c.referenceId === sale.id && c.direction === 'in')
+          .map((c) => ({
+            id: makeUid('led'),
+            createdAt: nowIso,
+            direction: 'out' as const,
+            activity: c.activity,
+            category: c.category,
+            unitId: c.unitId,
+            walletId: c.walletId,
+            amount: c.amount,
+            description: `Batal/refund Nota ${sale.invoiceNumber}: ${why}`,
+            referenceId: sale.id,
+            recordedBy: who,
+            syncedToSheets: false,
+          }));
+
+        return {
+          ...prev,
+          catalog,
+          materials,
+          stockMutations: [...returnMutations, ...prev.stockMutations],
+          cashLedger: [...reversals, ...prev.cashLedger],
+          sales: prev.sales.map((x) =>
+            x.id === saleId
+              ? { ...x, voidedAt: nowIso, voidReason: why, voidedBy: who, remainingDebt: 0 }
+              : x
+          ),
+        };
+      }, true);
+
+      return {
+        ok: true,
+        message:
+          refunded > 0
+            ? `Nota ${target.invoiceNumber} dibatalkan. Kembalikan uang pembeli ${formatRp(refunded)}. Stok sudah dikembalikan.`
+            : `Nota ${target.invoiceNumber} dibatalkan. Stok sudah dikembalikan.`,
+      };
+    },
+    [commitState]
   );
 
   const openNewShift = useCallback(
@@ -439,14 +679,22 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           {
             id: makeUid('shf'),
             openedAt: new Date().toISOString(),
-            cashierName: cashierName.trim() || 'Kasir KMH',
-            eventName: eventName.trim() || 'Basecamp Rungkut',
+            cashierName: cashierName.trim() || 'Kasir',
+            eventName: eventName.trim() || 'Toko',
             stockSource,
             openingCash: Math.max(0, Math.round(openingCash || 0)),
             status: 'open',
           },
           ...prev.shifts.map((s) =>
-            s.status === 'open' ? { ...s, status: 'closed' as const, closedAt: new Date().toISOString() } : s
+            s.status === 'open'
+              ? {
+                  ...s,
+                  status: 'closed' as const,
+                  closedAt: new Date().toISOString(),
+                  expectedClosingCash: s.openingCash + netDrawerCashSince(prev, s.openedAt),
+                  notes: 'Ditutup otomatis saat shift baru dibuka (laci belum dihitung).',
+                }
+              : s
           ),
         ],
       }));
@@ -459,10 +707,10 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       commitState((prev) => {
         const active = prev.shifts.find((s) => s.status === 'open');
         if (!active) return prev;
-        const cashSalesInShift = prev.sales
-          .filter((sl) => sl.shiftId === active.id && sl.paymentMethod === 'tunai')
-          .reduce((sum, sl) => sum + sl.totalAmount, 0);
-        const expected = active.openingCash + cashSalesInShift;
+        // Uang yang seharusnya ada di laci = modal awal + semua uang tunai masuk - keluar
+        // selama shift: penjualan tunai, DP tunai, pelunasan piutang tunai, belanja/biaya
+        // yang dibayar dari laci, dan pindah saldo dari/ke laci.
+        const expected = active.openingCash + netDrawerCashSince(prev, active.openedAt);
         const actual = Math.max(0, Math.round(actualClosingCash || 0));
         return {
           ...prev,
@@ -495,13 +743,14 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const addedRecipeQty = payload.packCount * mat.conversionFactor;
         const totalPurchaseCost = Math.round(payload.packCount * payload.pricePerPack);
         const existingTotalQty = Math.max(0, mat.stockBasecamp + mat.stockBooth);
-        const newAvgUnitCost =
+        // Moving average disimpan dengan 4 desimal: Rp 15.000/kg = Rp 15/gram, garam
+        // Rp 0,4/gram tidak boleh dibulatkan jadi Rp 0.
+        const rawAvg =
           existingTotalQty + addedRecipeQty > 0
-            ? Math.round(
-                (existingTotalQty * mat.costPerRecipeUnit + totalPurchaseCost) /
-                  (existingTotalQty + addedRecipeQty)
-              )
-            : Math.round(payload.pricePerPack / Math.max(1, mat.conversionFactor));
+            ? (existingTotalQty * mat.costPerRecipeUnit + totalPurchaseCost) /
+              (existingTotalQty + addedRecipeQty)
+            : payload.pricePerPack / Math.max(1, mat.conversionFactor);
+        const newAvgUnitCost = Math.round(rawAvg * 10000) / 10000;
 
         const updatedMaterials = prev.materials.map((m) =>
           m.id !== mat.id
@@ -666,7 +915,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               totalCostImpact: costImpact,
               location: 'basecamp',
               note: reason.trim() || 'Penyesuaian fisik Stok Opname',
-              recordedBy: 'Pengurus KMH',
+              recordedBy: 'Pengurus',
             },
             ...prev.stockMutations,
           ],
@@ -677,11 +926,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const addRawMaterial = useCallback(
-    (mat: Omit<RawMaterial, 'id'>) => {
+    (mat: Omit<RawMaterial, 'id'>): string => {
+      const id = makeUid('mat');
       commitState((prev) => ({
         ...prev,
-        materials: [...prev.materials, { ...mat, id: makeUid('mat') }],
+        materials: [...prev.materials, { ...mat, id }],
       }), true);
+      return id;
     },
     [commitState]
   );
@@ -760,20 +1011,36 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       amount: number;
       description: string;
       recordedBy: string;
+      usefulLifeMonths?: number;
     }) => {
       const cleanAmount = Math.max(0, Math.round(params.amount || 0));
       if (cleanAmount <= 0) return;
+      const nowIso = new Date().toISOString();
+      const { usefulLifeMonths, ...entryParams } = params;
+      const ledgerId = makeUid('led');
+      const isAssetPurchase = params.direction === 'out' && params.category === 'pembelian_alat_aset';
       commitState((prev) => ({
         ...prev,
-        equipmentAssetValue:
-          params.direction === 'out' && params.category === 'pembelian_alat_aset'
-            ? prev.equipmentAssetValue + cleanAmount
-            : prev.equipmentAssetValue,
+        // Pembelian alat dicatat sebagai aset tetap yang disusutkan, bukan beban sekaligus.
+        fixedAssets: isAssetPurchase
+          ? [
+              ...(prev.fixedAssets || []),
+              {
+                id: makeUid('ast'),
+                name: params.description,
+                unitId: params.unitId,
+                purchasedAt: nowIso,
+                cost: cleanAmount,
+                usefulLifeMonths: Math.max(0, Math.round(usefulLifeMonths ?? 48)),
+                ledgerEntryId: ledgerId,
+              },
+            ]
+          : prev.fixedAssets,
         cashLedger: [
           {
-            id: makeUid('led'),
-            createdAt: new Date().toISOString(),
-            ...params,
+            id: ledgerId,
+            createdAt: nowIso,
+            ...entryParams,
             amount: cleanAmount,
             syncedToSheets: false,
           },
@@ -929,46 +1196,58 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const computeSakReport = useCallback(
-    (unitFilter: string): SakReportSummary => {
+    (unitFilter: string, period?: ReportPeriod): SakReportSummary => {
       const isAll = !unitFilter || unitFilter === 'all';
+      // Saat difilter per unit, hanya entri milik unit itu yang dihitung. Entri "semua unit"
+      // (biaya bersama) dilaporkan terpisah agar jumlah laporan per unit tidak melebihi total.
+      const ledgerMatchesUnit = (unitId: string) => isAll || unitId === unitFilter;
+
       let grossRevenue = 0;
       let totalDiscounts = 0;
       let soldItemsHpp = 0;
       let operatorShareExpense = 0;
       let hasEstimatedOrUnsetHpp = false;
 
-      state.sales.forEach((sale) => {
-        const matchingLines = isAll
-          ? sale.lines
-          : sale.lines.filter((l) => l.unitId === unitFilter);
-        if (matchingLines.length === 0) return;
+      state.sales
+        .filter((sale) => isActiveSale(sale) && inPeriod(sale.createdAt, period))
+        .forEach((sale) => {
+          const matchingLines = isAll
+            ? sale.lines
+            : sale.lines.filter((l) => l.unitId === unitFilter);
+          if (matchingLines.length === 0) return;
 
-        const sub = matchingLines.reduce((acc, l) => acc + l.subtotal, 0);
-        grossRevenue += sub;
-        if (sale.subtotal > 0 && sale.discountAmount > 0) {
-          totalDiscounts += Math.round((sale.discountAmount * sub) / sale.subtotal);
-        }
-        soldItemsHpp += matchingLines.reduce((acc, l) => acc + l.totalHpp, 0);
-        operatorShareExpense += matchingLines.reduce((acc, l) => acc + l.operatorShareAmount, 0);
-        if (matchingLines.some((l) => !l.hppKnown)) {
-          hasEstimatedOrUnsetHpp = true;
-        }
-      });
+          const sub = matchingLines.reduce((acc, l) => acc + l.subtotal, 0);
+          grossRevenue += sub;
+          if (sale.subtotal > 0 && sale.discountAmount > 0) {
+            totalDiscounts += Math.round((sale.discountAmount * sub) / sale.subtotal);
+          }
+          soldItemsHpp += matchingLines.reduce((acc, l) => acc + l.totalHpp, 0);
+          operatorShareExpense += matchingLines.reduce((acc, l) => acc + l.operatorShareAmount, 0);
+          if (matchingLines.some((l) => !l.hppKnown)) {
+            hasEstimatedOrUnsetHpp = true;
+          }
+        });
 
+      // Selisih stok opname: kekurangan (rusak/hilang) menambah HPP, kelebihan menguranginya.
       const wasteMaterialCost = state.stockMutations
         .filter((m) => {
-          if (m.mutationType !== 'stok_opname_waste' || m.quantityRecipeUnit >= 0) return false;
+          if (m.mutationType !== 'stok_opname_waste' || m.quantityRecipeUnit === 0) return false;
+          if (!inPeriod(m.createdAt, period)) return false;
           if (isAll) return true;
           const mat = state.materials.find((x) => x.id === m.rawMaterialId);
           return mat?.unitId === unitFilter;
         })
-        .reduce((acc, m) => acc + m.totalCostImpact, 0);
+        .reduce(
+          (acc, m) => acc + (m.quantityRecipeUnit < 0 ? m.totalCostImpact : -m.totalCostImpact),
+          0
+        );
 
       const netRevenue = Math.max(0, grossRevenue - totalDiscounts);
       const totalCogsHpp = soldItemsHpp + wasteMaterialCost;
       const grossProfit = netRevenue - totalCogsHpp;
 
-      // Beban operasional di luar HPP bahan baku, bagi hasil (sudah dihitung akrual per nota), dan pelunasan pokok utang
+      // Tidak dihitung sebagai beban: belanja bahan (sudah jadi persediaan/HPP), bagi hasil
+      // (sudah diakui per nota), pelunasan utang, beli aset, dan pindah dompet.
       const nonDoubleCountCategories = new Set<CashCategory>([
         'belanja_bahan_baku',
         'bagi_hasil_anggota',
@@ -977,22 +1256,34 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'transfer_antar_dompet',
       ]);
 
-      const operatingExpenses = state.cashLedger
-        .filter(
-          (c) =>
-            c.direction === 'out' &&
-            c.activity === 'operasi' &&
-            !c.isInternalTransfer &&
-            !nonDoubleCountCategories.has(c.category) &&
-            (isAll || c.unitId === unitFilter || c.unitId === 'all')
-        )
+      const expenseEntries = state.cashLedger.filter(
+        (c) =>
+          c.direction === 'out' &&
+          c.activity === 'operasi' &&
+          !c.isInternalTransfer &&
+          !nonDoubleCountCategories.has(c.category) &&
+          inPeriod(c.createdAt, period)
+      );
+      const operatingExpenses = expenseEntries
+        .filter((c) => ledgerMatchesUnit(c.unitId))
         .reduce((acc, c) => acc + c.amount, 0);
+      const sharedOperatingExpenses = isAll
+        ? 0
+        : expenseEntries.filter((c) => c.unitId === 'all').reduce((acc, c) => acc + c.amount, 0);
 
-      const netProfit = grossProfit - operatorShareExpense - operatingExpenses;
+      // Penyusutan aset tetap (garis lurus) dalam periode laporan.
+      const nowIso = new Date().toISOString();
+      const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
+      const fixedAssets: FixedAsset[] = state.fixedAssets || [];
+      const depreciationExpense = fixedAssets
+        .filter((a) => ledgerMatchesUnit(a.unitId))
+        .reduce((acc, a) => acc + depreciationInPeriod(a, period?.from, periodEnd), 0);
 
-      // Arus Kas 3 Aktivitas (Riil Kas Masuk/Keluar)
+      const netProfit = grossProfit - operatorShareExpense - operatingExpenses - depreciationExpense;
+
+      // Arus Kas 3 Aktivitas (uang riil masuk/keluar dalam periode)
       const filteredCash = state.cashLedger.filter(
-        (c) => !c.isInternalTransfer && (isAll || c.unitId === unitFilter || c.unitId === 'all')
+        (c) => !c.isInternalTransfer && ledgerMatchesUnit(c.unitId) && inPeriod(c.createdAt, period)
       );
 
       const sumCash = (dir: 'in' | 'out', act: CashFlowActivity) =>
@@ -1007,13 +1298,19 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const cashInFinancing = sumCash('in', 'pendanaan');
       const cashOutFinancing = sumCash('out', 'pendanaan');
 
-      // Posisi Keuangan (Neraca Sederhana)
+      // Posisi Keuangan (Neraca) = posisi saat ini, selalu gabungan semua unit.
       const totalCashAndBank = Object.values(walletBalances).reduce((a, b) => a + b, 0);
-      const totalReceivablesPo = state.sales.reduce((acc, s) => acc + s.remainingDebt, 0);
-      const rawMaterialInventory = state.materials.reduce(
-        (acc, m) => acc + Math.round((m.stockBasecamp + m.stockBooth) * m.costPerRecipeUnit),
-        0
-      );
+      const totalReceivablesPo = state.sales
+        .filter(isActiveSale)
+        .reduce((acc, s) => acc + s.remainingDebt, 0);
+      const equipmentAssetValue =
+        state.equipmentAssetValue + fixedAssets.reduce((acc, a) => acc + bookValue(a, nowIso), 0);
+      const rawMaterialInventory = state.materials
+        .filter((m) => !isIntermediateMaterial(m))
+        .reduce(
+          (acc, m) => acc + Math.round((m.stockBasecamp + m.stockBooth) * m.costPerRecipeUnit),
+          0
+        );
       const finishedGoodsInventory = state.catalog
         .filter((c) => c.kind === 'barang_jadi')
         .reduce((acc, c) => {
@@ -1029,13 +1326,22 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         totalCashAndBank +
         totalReceivablesPo +
         totalInventoryValue +
-        state.equipmentAssetValue;
+        equipmentAssetValue;
 
       const totalPayablesSupplier = state.payables.reduce(
         (acc, p) => acc + Math.max(0, p.totalAmount - p.paidAmount),
         0
       );
-      const netEquity = totalAssets - totalPayablesSupplier;
+      // Bagi hasil petugas yang sudah diakui sebagai beban tapi belum dicairkan = utang.
+      const totalShareAccrued = state.sales
+        .filter(isActiveSale)
+        .reduce((acc, s) => acc + s.totalOperatorShare, 0);
+      const totalSharePaid = state.cashLedger
+        .filter((c) => c.direction === 'out' && c.category === 'bagi_hasil_anggota')
+        .reduce((acc, c) => acc + c.amount, 0);
+      const totalOperatorSharePayable = Math.max(0, totalShareAccrued - totalSharePaid);
+      const totalLiabilities = totalPayablesSupplier + totalOperatorSharePayable;
+      const netEquity = totalAssets - totalLiabilities;
 
       return {
         grossRevenue,
@@ -1048,6 +1354,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         grossProfit,
         operatorShareExpense,
         operatingExpenses,
+        depreciationExpense,
+        sharedOperatingExpenses,
         netProfit,
         cashInOperating,
         cashOutOperating,
@@ -1058,9 +1366,11 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         totalCashAndBank,
         totalReceivablesPo,
         totalInventoryValue,
-        equipmentAssetValue: state.equipmentAssetValue,
+        equipmentAssetValue,
         totalAssets,
         totalPayablesSupplier,
+        totalOperatorSharePayable,
+        totalLiabilities,
         netEquity,
       };
     },
@@ -1076,12 +1386,21 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lastSyncMessage: res.message,
       });
     } else {
-      updateSheetsConfig({ lastSyncMessage: res.message });
+      updateSheetsConfig({
+        lastSyncMessage: res.message,
+        ...(res.tokenExpired ? { accessTokenExpiresAt: new Date(0).toISOString() } : {}),
+      });
     }
     return { ok: res.ok, message: res.message };
   }, [state, sheetsConfig, updateSheetsConfig]);
 
   const pullSyncFromGoogleSheets = useCallback(async () => {
+    if ((sheetsConfig.pendingSyncCount || 0) > 0 && sheetsConfig.drivePermissionRole !== 'reader') {
+      return {
+        ok: false,
+        message: `Masih ada ${sheetsConfig.pendingSyncCount} perubahan di HP yang belum terkirim. Kirim ke Spreadsheet dulu supaya tidak tertimpa.`,
+      };
+    }
     const res = await syncPullFromGoogleSheetsV4(sheetsConfig);
     if (res.ok && res.state) {
       setState(res.state);
@@ -1092,16 +1411,201 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lastSyncMessage: res.message,
       });
     } else {
-      updateSheetsConfig({ lastSyncMessage: res.message });
+      updateSheetsConfig({
+        lastSyncMessage: res.message,
+        ...(res.tokenExpired ? { accessTokenExpiresAt: new Date(0).toISOString() } : {}),
+      });
     }
     return { ok: res.ok, message: res.message };
   }, [sheetsConfig, updateSheetsConfig]);
 
   const resetDemoOrEmpty = useCallback((mode: 'demo' | 'clean') => {
-    const fresh = mode === 'demo' ? createInitialKmhState() : createCleanProductionState();
-    setState(fresh);
-    saveKmhState(fresh);
+    setState((prev) => {
+      const fresh =
+        mode === 'demo'
+          ? createInitialKmhState()
+          : createCleanProductionState(prev.businessName || 'Usaha Saya');
+      saveKmhState(fresh);
+      return fresh;
+    });
   }, []);
+
+  const completeBusinessSetup = useCallback(
+    (businessName: string, mode: 'demo' | 'clean') => {
+      const demo = mode === 'demo' ? createInitialKmhState() : null;
+      // Data contoh tanpa nama usaha tetap memakai nama contohnya.
+      const name = businessName.trim() || demo?.businessName || 'Usaha Saya';
+      const fresh = demo ? { ...demo, businessName: name } : createCleanProductionState(name);
+      setState(fresh);
+      saveKmhState(fresh);
+      setPrinter((prev) => {
+        const next = { ...prev, shopHeaderName: prev.shopHeaderName || name.toUpperCase() };
+        savePrinterSettings(next);
+        return next;
+      });
+      setNeedsSetup(false);
+    },
+    []
+  );
+
+  const updateBusinessName = useCallback(
+    (name: string) => {
+      commitState((prev) => ({ ...prev, businessName: name }));
+    },
+    [commitState]
+  );
+
+  const addBusinessUnit = useCallback(
+    (name: string, type: BusinessUnitType): string => {
+      const id = makeUid('unit');
+      const clean = name.trim() || 'Unit Baru';
+      commitState(
+        (prev) => ({
+          ...prev,
+          units: [
+            ...prev.units,
+            {
+              id,
+              code: clean.toUpperCase().slice(0, 12),
+              name: clean,
+              type,
+              description: '',
+              defaultSharePercent: 0,
+            },
+          ],
+        }),
+        true
+      );
+      return id;
+    },
+    [commitState]
+  );
+
+  const renameBusinessUnit = useCallback(
+    (unitId: string, name: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      commitState(
+        (prev) => ({
+          ...prev,
+          units: prev.units.map((u) =>
+            u.id === unitId ? { ...u, name: clean, code: clean.toUpperCase().slice(0, 12) } : u
+          ),
+        }),
+        true
+      );
+    },
+    [commitState]
+  );
+
+  /**
+   * Menyimpan menu jual beserta komposisi bahannya sekaligus.
+   * Komposisi disimpan sebagai RecipeSop sederhana (tanpa langkah) yang ditautkan ke menu,
+   * sehingga HPP otomatis dan potong stok bahan saat terjual tetap berjalan seperti sebelumnya.
+   */
+  const saveMenuItem = useCallback(
+    (draft: MenuItemDraft): string => {
+      const itemId = draft.id || makeUid('cat');
+      const nowIso = new Date().toISOString();
+      commitState((prev) => {
+        const existing = prev.catalog.find((c) => c.id === itemId);
+        const validIngredients = draft.ingredients.filter(
+          (ing) => ing.amount > 0 && prev.materials.some((m) => m.id === ing.rawMaterialId)
+        );
+        const usesComposition = draft.kind !== 'barang_jadi' && validIngredients.length > 0;
+
+        let recipes = prev.recipes;
+        let recipeId: string | undefined;
+        if (usesComposition) {
+          recipeId = existing?.recipeId || makeUid('rcp');
+          const prevRecipe = prev.recipes.find((r) => r.id === recipeId);
+          const recipe: RecipeSop = {
+            id: recipeId,
+            unitId: draft.unitId,
+            title: draft.name.trim(),
+            category: prevRecipe?.category || 'umum',
+            yieldPortions: 1,
+            prepMinutes: prevRecipe?.prepMinutes || 0,
+            equipment: prevRecipe?.equipment || [],
+            ingredients: validIngredients.map((ing) => {
+              const mat = prev.materials.find((m) => m.id === ing.rawMaterialId)!;
+              return {
+                rawMaterialId: mat.id,
+                rawMaterialName: mat.name,
+                amount: ing.amount,
+                recipeUnit: mat.recipeUnit,
+              };
+            }),
+            overheadPerPortion: 0,
+            steps: prevRecipe?.steps || [],
+            inclusiveTips: prevRecipe?.inclusiveTips || '',
+            updatedAt: nowIso,
+          };
+          recipes = prevRecipe
+            ? prev.recipes.map((r) => (r.id === recipeId ? recipe : r))
+            : [recipe, ...prev.recipes];
+        } else if (existing?.recipeId) {
+          // Komposisi dikosongkan: lepas tautan & hapus resep yang tidak dipakai menu lain
+          const stillUsed = prev.catalog.some(
+            (c) => c.id !== itemId && c.recipeId === existing.recipeId
+          );
+          if (!stillUsed) recipes = prev.recipes.filter((r) => r.id !== existing.recipeId);
+        }
+
+        const manualHpp = Math.max(0, Math.round(draft.manualHpp || 0));
+        const item: CatalogMenuItem = {
+          id: itemId,
+          sku: existing?.sku || `MN-${String(prev.catalog.length + 1).padStart(3, '0')}`,
+          name: draft.name.trim(),
+          shortSpokenName: (draft.shortSpokenName?.trim() || draft.name.trim()).slice(0, 24),
+          unitId: draft.unitId,
+          kind: draft.kind,
+          sellingPrice: Math.max(0, Math.round(draft.sellingPrice || 0)),
+          hppMode: usesComposition ? 'recipe_auto' : manualHpp > 0 ? 'manual' : 'unset',
+          manualHpp,
+          recipeId,
+          autoDeductBom: usesComposition,
+          finishedStock:
+            draft.kind === 'barang_jadi' ? Math.max(0, Math.round(draft.finishedStock || 0)) : 0,
+          minFinishedStock: existing?.minFinishedStock ?? 3,
+          unitLabel: draft.unitLabel.trim() || 'pcs',
+          operatorSharePercent: Math.min(100, Math.max(0, draft.operatorSharePercent || 0)),
+          active: draft.active ?? existing?.active ?? true,
+        };
+
+        return {
+          ...prev,
+          recipes,
+          catalog: existing
+            ? prev.catalog.map((c) => (c.id === itemId ? item : c))
+            : [...prev.catalog, item],
+        };
+      }, true);
+      return itemId;
+    },
+    [commitState]
+  );
+
+  const deleteMenuItem = useCallback(
+    (itemId: string) => {
+      commitState((prev) => {
+        const target = prev.catalog.find((c) => c.id === itemId);
+        if (!target) return prev;
+        const recipeStillUsed =
+          target.recipeId &&
+          prev.catalog.some((c) => c.id !== itemId && c.recipeId === target.recipeId);
+        return {
+          ...prev,
+          catalog: prev.catalog.filter((c) => c.id !== itemId),
+          recipes:
+            target.recipeId && !recipeStillUsed
+              ? prev.recipes.filter((r) => r.id !== target.recipeId)
+              : prev.recipes,
+        };
+      }, true);
+    },
+    [commitState]
+  );
 
   const value = useMemo<KmhContextValue>(
     () => ({
@@ -1115,6 +1619,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateA11y,
       updateSheetsConfig,
       recordCheckoutSale,
+      voidSale,
       openNewShift,
       closeActiveShift,
       restockRawMaterial,
@@ -1133,6 +1638,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       pushSyncToGoogleSheets,
       pullSyncFromGoogleSheets,
       resetDemoOrEmpty,
+      needsSetup,
+      completeBusinessSetup,
+      updateBusinessName,
+      addBusinessUnit,
+      renameBusinessUnit,
+      saveMenuItem,
+      deleteMenuItem,
     }),
     [
       ready,
@@ -1145,6 +1657,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateA11y,
       updateSheetsConfig,
       recordCheckoutSale,
+      voidSale,
       openNewShift,
       closeActiveShift,
       restockRawMaterial,
@@ -1163,6 +1676,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       pushSyncToGoogleSheets,
       pullSyncFromGoogleSheets,
       resetDemoOrEmpty,
+      needsSetup,
+      completeBusinessSetup,
+      updateBusinessName,
+      addBusinessUnit,
+      renameBusinessUnit,
+      saveMenuItem,
+      deleteMenuItem,
     ]
   );
 

@@ -1,0 +1,245 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useKmhStore } from '../context/KmhStoreContext';
+import {
+  A11yButton,
+  A11yCard,
+  A11yField,
+  A11yForm,
+  A11yText,
+  useAccessibleTheme,
+} from '../components/A11yPrimitives';
+import { describeComposition, MenuItemEditor } from '../components/MenuItemEditor';
+import { CatalogMenuItem, RecipeSop } from '../types/models';
+import { formatRp, formatRpLisan, resolveMenuItemHppAndRecommendation } from '../utils/formatters';
+
+const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
+  racikan_resep: 'Racikan',
+  barang_jadi: 'Produk jadi',
+  jasa_layanan: 'Jasa',
+};
+
+/**
+ * Satu tempat untuk semua yang dijual: daftar menu + komposisi bahannya (resep sederhana).
+ * Contoh tampilan: "Es Kopi Susu — 40 ml Espresso, 120 ml Susu, 15 ml Gula Aren".
+ */
+export const MenuAndRecipeScreen: React.FC = () => {
+  const { state, sheetsConfig } = useKmhStore();
+  const { palette, scale } = useAccessibleTheme();
+  const isReadOnlyViewer = sheetsConfig.drivePermissionRole === 'reader';
+
+  const [searchText, setSearchText] = useState('');
+  const [unitFilter, setUnitFilter] = useState('all');
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<CatalogMenuItem | null>(null);
+  const [recipeSeed, setRecipeSeed] = useState<RecipeSop | null>(null);
+
+  const openEditor = (item: CatalogMenuItem | null, fromRecipe: RecipeSop | null = null) => {
+    setEditingItem(item);
+    setRecipeSeed(fromRecipe);
+    setEditorOpen(true);
+  };
+
+  const filteredMenu = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return state.catalog.filter((item) => {
+      if (unitFilter !== 'all' && item.unitId !== unitFilter) return false;
+      if (!q) return true;
+      const recipe = state.recipes.find((r) => r.id === item.recipeId);
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (recipe?.ingredients || []).some((i) => i.rawMaterialName.toLowerCase().includes(q))
+      );
+    });
+  }, [state.catalog, state.recipes, unitFilter, searchText]);
+
+  // Resep lama yang belum ditautkan ke menu mana pun
+  const orphanRecipes = useMemo(
+    () =>
+      state.recipes.filter(
+        (r) =>
+          r.ingredients.length > 0 &&
+          !state.catalog.some((c) => c.recipeId === r.id) &&
+          (unitFilter === 'all' || r.unitId === unitFilter)
+      ),
+    [state.recipes, state.catalog, unitFilter]
+  );
+
+  return (
+    <A11yForm>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: palette.bgPage }}
+        contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+          <A11yText variant="title" isHeader style={{ flex: 1, marginRight: 8 }}>
+            Menu & Resep
+          </A11yText>
+          {!isReadOnlyViewer ? (
+            <A11yButton
+              compact
+              variant="primary"
+              label="+ Tambah Menu"
+              accessibilityHint="Membuat produk atau jasa baru untuk dijual di kasir"
+              onPress={() => openEditor(null)}
+            />
+          ) : null}
+        </View>
+
+        {state.catalog.length > 0 ? (
+          <A11yField
+            label="Cari menu atau bahan"
+            value={searchText}
+            onChangeText={setSearchText}
+            returnKeyType="search"
+          />
+        ) : null}
+
+        {state.units.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 10 }}
+          >
+            {[{ id: 'all', name: 'Semua' }, ...state.units].map((u) => (
+              <A11yButton
+                key={u.id}
+                compact
+                variant="outline"
+                selected={unitFilter === u.id}
+                label={u.name}
+                accessibilityLabel={`Filter ${u.name}`}
+                onPress={() => setUnitFilter(u.id)}
+                style={{ marginRight: 8 }}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {state.catalog.length === 0 ? (
+          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 6 }}>
+              Belum ada menu
+            </A11yText>
+            <A11yText variant="body" color={palette.textSecondary} style={{ marginBottom: 12 }}>
+              Tambahkan produk atau jasa yang Anda jual. Untuk racikan, isi komposisi bahannya
+              agar modal dan stok bahan terhitung otomatis.
+            </A11yText>
+            {!isReadOnlyViewer ? (
+              <A11yButton label="+ Tambah Menu Pertama" onPress={() => openEditor(null)} />
+            ) : null}
+          </A11yCard>
+        ) : null}
+
+        {filteredMenu.map((item) => {
+          const recipe = state.recipes.find((r) => r.id === item.recipeId);
+          const composition = describeComposition(recipe, state.materials);
+          const info = resolveMenuItemHppAndRecommendation(item, state.recipes, state.materials);
+          const detailLine =
+            composition ||
+            (item.kind === 'barang_jadi'
+              ? `Produk jadi, stok ${item.finishedStock} ${item.unitLabel}`
+              : item.kind === 'jasa_layanan'
+              ? 'Jasa, tanpa bahan'
+              : 'Komposisi belum diisi');
+          const profitLine = info.hppKnown
+            ? `Modal ${formatRp(info.effectiveHpp)}, untung ${formatRp(info.grossProfitPerUnit)}${
+                info.marginPercent !== null ? ` (${info.marginPercent}%)` : ''
+              }`
+            : '';
+          const spoken = [
+            `${item.name}, ${formatRpLisan(item.sellingPrice)} per ${item.unitLabel}`,
+            composition ? `Komposisi: ${composition}` : detailLine,
+            item.active ? '' : 'Tidak tampil di kasir',
+          ]
+            .filter(Boolean)
+            .join('. ');
+
+          return (
+            <Pressable
+              key={item.id}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel={spoken}
+              accessibilityHint={isReadOnlyViewer ? undefined : 'Ketuk dua kali untuk mengubah'}
+              disabled={isReadOnlyViewer}
+              onPress={() => openEditor(item)}
+              style={({ pressed }) => [
+                styles.menuCard,
+                {
+                  minHeight: Math.round(56 * scale),
+                  backgroundColor: palette.bgSurface,
+                  borderColor: palette.border,
+                  opacity: pressed ? 0.85 : item.active ? 1 : 0.6,
+                },
+              ]}
+            >
+              <View style={styles.rowBetween}>
+                <A11yText variant="subheading" style={{ flex: 1, marginRight: 8 }}>
+                  {item.name}
+                </A11yText>
+                <A11yText variant="subheading">{formatRp(item.sellingPrice)}</A11yText>
+              </View>
+              <A11yText variant="body" style={{ marginTop: 4 }}>
+                {composition ? `= ${composition}` : detailLine}
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 4 }}>
+                {[KIND_LABEL[item.kind], `per ${item.unitLabel}`, profitLine, item.active ? '' : 'nonaktif']
+                  .filter(Boolean)
+                  .join(' • ')}
+              </A11yText>
+            </Pressable>
+          );
+        })}
+
+        {orphanRecipes.length > 0 ? (
+          <>
+            <A11yText variant="section" isHeader style={{ marginTop: 12, marginBottom: 6 }}>
+              Resep belum jadi menu
+            </A11yText>
+            {orphanRecipes.map((r) => (
+              <A11yCard key={r.id}>
+                <A11yText variant="subheading">{r.title}</A11yText>
+                <A11yText variant="body" style={{ marginTop: 4 }}>
+                  = {describeComposition(r, state.materials)}
+                </A11yText>
+                {!isReadOnlyViewer ? (
+                  <A11yButton
+                    compact
+                    variant="outline"
+                    label="Jadikan Menu"
+                    accessibilityLabel={`Jadikan ${r.title} menu jual`}
+                    onPress={() => openEditor(null, r)}
+                    style={{ marginTop: 8, alignSelf: 'flex-start' }}
+                  />
+                ) : null}
+              </A11yCard>
+            ))}
+          </>
+        ) : null}
+      </ScrollView>
+
+      <MenuItemEditor
+        visible={editorOpen}
+        item={editingItem}
+        fromRecipe={recipeSeed}
+        onClose={() => setEditorOpen(false)}
+      />
+    </A11yForm>
+  );
+};
+
+const styles = StyleSheet.create({
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  menuCard: {
+    borderWidth: 1.5,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+  },
+});

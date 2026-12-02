@@ -11,10 +11,10 @@ export const DEFAULT_PRINTER_SETTINGS: PrinterSettings = {
   printerAddress: '',
   autoPrintOnCheckout: false,
   useRawBtIntentFallback: true,
-  shopHeaderName: 'KOMUNITAS MATA HATI',
-  shopSubtitle: 'KoPiCek - TePi - UMKM Inklusif',
-  shopPhone: '0851-0710-6676',
-  footerMessage: 'Terima kasih telah mendukung karya mandiri inklusif KMH #PeduliDenganLugu',
+  shopHeaderName: '',
+  shopSubtitle: '',
+  shopPhone: '',
+  footerMessage: 'Terima kasih atas kunjungan Anda',
 };
 
 export const DEFAULT_A11Y_SETTINGS: AccessibilitySettings = {
@@ -45,6 +45,7 @@ export function createInitialKmhState(): KmhAppState {
 
   return {
     schemaVersion: 1,
+    businessName: 'Komunitas Mata Hati (Contoh)',
     equipmentAssetValue: 4_850_000,
     units: [
       {
@@ -703,13 +704,36 @@ export function createInitialKmhState(): KmhAppState {
   };
 }
 
-export function createCleanProductionState(): KmhAppState {
-  const base = createInitialKmhState();
+/**
+ * Pembukuan bersih untuk usaha apa pun: tanpa menu, bahan, atau stok contoh.
+ * Hanya berisi satu unit usaha bawaan dan tiga dompet kas bersaldo Rp 0.
+ */
+export function createCleanProductionState(businessName = 'Usaha Saya'): KmhAppState {
   return {
-    ...base,
+    schemaVersion: 1,
+    businessName,
     equipmentAssetValue: 0,
-    wallets: base.wallets.map((w) => ({ ...w, openingBalance: 0 })),
+    units: [
+      {
+        id: 'unit-utama',
+        code: 'UTAMA',
+        name: 'Usaha Utama',
+        type: 'campuran',
+        description: '',
+        defaultSharePercent: 0,
+      },
+    ],
+    operators: [],
+    suppliers: [],
+    materials: [],
     stockMutations: [],
+    recipes: [],
+    catalog: [],
+    wallets: [
+      { id: 'wal-tunai', name: 'Kas Tunai', type: 'tunai', openingBalance: 0 },
+      { id: 'wal-qris', name: 'Saldo QRIS', type: 'qris', openingBalance: 0 },
+      { id: 'wal-bank', name: 'Rekening Bank', type: 'bank', openingBalance: 0 },
+    ],
     shifts: [],
     sales: [],
     cashLedger: [],
