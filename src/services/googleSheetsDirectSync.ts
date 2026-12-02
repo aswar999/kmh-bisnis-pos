@@ -5,6 +5,15 @@ import {
 import { computeRecipeHpp, resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
+
+export const TOKEN_EXPIRED_MESSAGE =
+  'Login Google sudah kedaluwarsa. Tekan Login dengan Akun Google lagi, lalu kirim ulang. Data di HP tetap aman.';
+
+/** Token dianggap habis 1 menit sebelum waktu kedaluwarsanya. */
+export function isGoogleTokenExpired(config: GoogleSheetsDirectConfig, now = Date.now()): boolean {
+  if (!config.accessTokenExpiresAt) return false; // token tempel manual: tidak diketahui
+  return new Date(config.accessTokenExpiresAt).getTime() - 60_000 <= now;
+}
 const DRIVE_BASE = 'https://www.googleapis.com/drive/v3/files';
 
 const REQUIRED_TABS = [
@@ -187,7 +196,7 @@ async function ensureTabsExist(accessToken: string, spreadsheetId: string): Prom
 export async function syncPushToGoogleSheetsV4(
   state: KmhAppState,
   config: GoogleSheetsDirectConfig
-): Promise<{ ok: boolean; message: string; syncedAt?: string }> {
+): Promise<{ ok: boolean; message: string; syncedAt?: string; tokenExpired?: boolean }> {
   const token = config.accessToken.trim();
   const spreadsheetId = extractSpreadsheetId(config.spreadsheetId);
 
@@ -196,6 +205,10 @@ export async function syncPushToGoogleSheetsV4(
       ok: false,
       message: 'Silakan isi Token Login Google dan pilih/buat Spreadsheet Google Drive terlebih dahulu.',
     };
+  }
+
+  if (isGoogleTokenExpired(config)) {
+    return { ok: false, tokenExpired: true, message: TOKEN_EXPIRED_MESSAGE };
   }
 
   try {
@@ -222,6 +235,7 @@ export async function syncPushToGoogleSheetsV4(
         'Sisa Piutang PO (Rp)',
         'Pelanggan',
         'Catatan',
+        'Dibatalkan',
       ],
       ...state.sales.map((s) => [
         s.invoiceNumber,
@@ -241,6 +255,7 @@ export async function syncPushToGoogleSheetsV4(
         s.remainingDebt,
         s.customerName || '-',
         s.notes || '-',
+        s.voidedAt ? `BATAL: ${s.voidReason || '-'}` : '-',
       ]),
     ];
 
@@ -261,6 +276,7 @@ export async function syncPushToGoogleSheetsV4(
       ],
     ];
     state.sales.forEach((s) => {
+      if (s.voidedAt) return; // nota batal tidak dihitung sebagai barang terjual
       s.lines.forEach((ln) => {
         lineRows.push([
           s.invoiceNumber,
@@ -409,15 +425,34 @@ export async function syncPushToGoogleSheetsV4(
       jsonChunks.push([String(idx), fullJson.slice(i, i + chunkSize)]);
     }
 
-    const totalOmzet = state.sales.reduce((acc, s) => acc + s.totalAmount, 0);
+    const activeSales = state.sales.filter((s) => !s.voidedAt);
+    const totalOmzet = activeSales.reduce((acc, s) => acc + s.totalAmount, 0);
     const summaryRows = [
-      ['KOMUNITAS MATA HATI — RINGKASAN SINKRONISASI CLOUD', ''],
+      [`${state.businessName || 'PeKa'} — RINGKASAN SINKRONISASI`, ''],
       ['Terakhir Disinkronkan', syncedAt],
-      ['Jumlah Transaksi Kasir', state.sales.length],
+      ['Jumlah Transaksi Kasir', activeSales.length],
+      ['Jumlah Nota Dibatalkan', state.sales.length - activeSales.length],
       ['Total Omzet Tercatat (Rp)', totalOmzet],
       ['Jumlah Bahan Supply Chain', state.materials.length],
       ['Jumlah Daftar Resep & SOP', state.recipes.length],
     ];
+
+    // Kosongkan isi lama dulu, supaya baris/potongan JSON lama tidak tertinggal
+    // saat data sekarang lebih sedikit dari kiriman sebelumnya.
+    const clearRes = await fetchWithRetry(
+      `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ranges: REQUIRED_TABS }),
+      }
+    );
+    if (clearRes.status === 401) {
+      return { ok: false, tokenExpired: true, message: TOKEN_EXPIRED_MESSAGE };
+    }
 
     const batchRes = await fetchWithRetry(
       `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
@@ -428,7 +463,7 @@ export async function syncPushToGoogleSheetsV4(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          valueInputOption: 'USER_ENTERED',
+          valueInputOption: 'RAW',
           data: [
             { range: 'Ringkasan_KMH!A1', values: summaryRows },
             { range: 'Transaksi_Penjualan!A1', values: salesRows },
@@ -443,6 +478,9 @@ export async function syncPushToGoogleSheetsV4(
       }
     );
 
+    if (batchRes.status === 401) {
+      return { ok: false, tokenExpired: true, message: TOKEN_EXPIRED_MESSAGE };
+    }
     if (!batchRes.ok) {
       const errBody = await batchRes.text();
       return {
@@ -454,7 +492,7 @@ export async function syncPushToGoogleSheetsV4(
     return {
       ok: true,
       syncedAt,
-      message: 'Berhasil menyinkronkan seluruh data ke Google Spreadsheet di Google Drive KMH!',
+      message: 'Berhasil mengirim seluruh data ke Google Spreadsheet.',
     };
   } catch (err) {
     return {
@@ -470,7 +508,7 @@ export async function syncPushToGoogleSheetsV4(
  */
 export async function syncPullFromGoogleSheetsV4(
   config: GoogleSheetsDirectConfig
-): Promise<{ ok: boolean; state?: KmhAppState; message: string }> {
+): Promise<{ ok: boolean; state?: KmhAppState; message: string; tokenExpired?: boolean }> {
   const token = config.accessToken.trim();
   const spreadsheetId = extractSpreadsheetId(config.spreadsheetId);
 
@@ -481,13 +519,20 @@ export async function syncPullFromGoogleSheetsV4(
     };
   }
 
+  if (isGoogleTokenExpired(config)) {
+    return { ok: false, tokenExpired: true, message: TOKEN_EXPIRED_MESSAGE };
+  }
+
   try {
     const res = await fetchWithRetry(
-      `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values/Backup_State_JSON!A2:B200`,
+      `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values/Backup_State_JSON!A2:B`,
       {
         headers: { Authorization: `Bearer ${token}` },
       }
     );
+    if (res.status === 401) {
+      return { ok: false, tokenExpired: true, message: TOKEN_EXPIRED_MESSAGE };
+    }
     if (!res.ok) {
       return {
         ok: false,
@@ -508,10 +553,13 @@ export async function syncPullFromGoogleSheetsV4(
       .join('');
 
     const parsed = JSON.parse(joined) as KmhAppState;
+    if (!parsed || !Array.isArray(parsed.sales) || !Array.isArray(parsed.cashLedger)) {
+      return { ok: false, message: 'Data di Spreadsheet tidak lengkap atau rusak. Data di HP tidak diubah.' };
+    }
     return {
       ok: true,
       state: parsed,
-      message: 'Berhasil memperbarui data Resep, Stok, dan Keuangan dari Google Drive KMH!',
+      message: 'Berhasil memperbarui data menu, stok, dan keuangan dari Google Spreadsheet.',
     };
   } catch (err) {
     return {

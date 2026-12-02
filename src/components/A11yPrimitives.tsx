@@ -4,6 +4,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -199,19 +200,18 @@ export interface FocusableField {
 }
 
 interface FormChainEntry {
-  id: number;
+  id: string;
   ref: React.RefObject<FocusableField | null>;
   setIsLast: (isLast: boolean) => void;
 }
 
 interface FormChainApi {
   register: (entry: FormChainEntry) => () => void;
-  focusNext: (id: number) => void;
+  focusNext: (id: string) => void;
   refresh: () => void;
 }
 
 const FormChainContext = createContext<FormChainApi | null>(null);
-let fieldIdCounter = 0;
 
 /**
  * Membungkus sekumpulan A11yField agar berperilaku seperti form Android native:
@@ -221,8 +221,8 @@ let fieldIdCounter = 0;
  * dihitung dari posisi kolom di layar (atas→bawah, kiri→kanan).
  */
 export const A11yForm: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const entries = useRef(new Map<number, FormChainEntry>());
-  const order = useRef<number[]>([]);
+  const entries = useRef(new Map<string, FormChainEntry>());
+  const order = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const measureOrder = useCallback(async () => {
@@ -230,7 +230,7 @@ export const A11yForm: React.FC<{ children: React.ReactNode }> = ({ children }) 
     const measured = await Promise.all(
       list.map(
         (entry) =>
-          new Promise<{ id: number; x: number; y: number } | null>((resolve) => {
+          new Promise<{ id: string; x: number; y: number } | null>((resolve) => {
             const node = entry.ref.current;
             if (!node || typeof node.measureInWindow !== 'function') {
               resolve(null);
@@ -241,7 +241,7 @@ export const A11yForm: React.FC<{ children: React.ReactNode }> = ({ children }) 
       )
     );
     const sorted = measured
-      .filter((m): m is { id: number; x: number; y: number } => m !== null)
+      .filter((m): m is { id: string; x: number; y: number } => m !== null)
       .sort((a, b) => (Math.abs(a.y - b.y) < 6 ? a.x - b.x : a.y - b.y))
       .map((m) => m.id);
     order.current = sorted;
@@ -321,17 +321,13 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
   useImperativeHandle(forwardedRef, () => innerRef.current as FocusableField);
 
   const chain = useContext(FormChainContext);
-  const idRef = useRef<number>(0);
-  if (idRef.current === 0) {
-    fieldIdCounter += 1;
-    idRef.current = fieldIdCounter;
-  }
+  const fieldId = useId();
   const [isLast, setIsLast] = useState(false);
 
   useEffect(() => {
     if (!chain) return undefined;
-    return chain.register({ id: idRef.current, ref: innerRef, setIsLast });
-  }, [chain]);
+    return chain.register({ id: fieldId, ref: innerRef, setIsLast });
+  }, [chain, fieldId]);
 
   const inChain = Boolean(chain) && !multiline;
   const autoReturnKey = inChain && !isLast ? 'next' : 'done';
@@ -377,7 +373,7 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
           onSubmitEditing={(e) => {
             onSubmitEditing?.(e as Parameters<NonNullable<TextInputProps['onSubmitEditing']>>[0]);
             if (inChain && !isLast && !returnKeyType) {
-              chain?.focusNext(idRef.current);
+              chain?.focusNext(fieldId);
             }
           }}
           onFocus={() => {
@@ -415,7 +411,7 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
         onSubmitEditing={(e) => {
           onSubmitEditing?.(e);
           if (inChain && !isLast && !returnKeyType) {
-            chain?.focusNext(idRef.current);
+            chain?.focusNext(fieldId);
           }
         }}
         onFocus={(e) => {

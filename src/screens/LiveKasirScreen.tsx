@@ -27,6 +27,7 @@ import {
   shareReceiptViaWhatsApp,
 } from '../services/bluetoothPrinter';
 import { MenuItemEditor } from '../components/MenuItemEditor';
+import { SalesHistorySheet } from '../components/SalesHistorySheet';
 
 export const LiveKasirScreen: React.FC = () => {
   const {
@@ -67,6 +68,7 @@ export const LiveKasirScreen: React.FC = () => {
   const [shiftCashierInput, setShiftCashierInput] = useState('Kasir');
   const [shiftEventInput, setShiftEventInput] = useState('Toko');
   const [menuEditorOpen, setMenuEditorOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Uang muka Pre-Order bisa dibayar tunai, QRIS, atau transfer -> masuk ke dompet yang sesuai
   const [poDpWalletId, setPoDpWalletId] = useState<string>('wal-tunai');
   const [shiftCashInput, setShiftCashInput] = useState('200000');
@@ -119,6 +121,20 @@ export const LiveKasirScreen: React.FC = () => {
   const handleAddOne = (item: CatalogMenuItem) => {
     const hppInfo = resolveMenuItemHppAndRecommendation(item, state.recipes, state.materials);
     const defaultOperator = state.operators.find((o) => o.unitId === item.unitId);
+
+    // Produk jadi tidak boleh terjual melebihi stok yang tercatat.
+    if (item.kind === 'barang_jadi') {
+      const inCartQty = cart.find((p) => p.catalogItemId === item.id)?.quantity || 0;
+      if (inCartQty + 1 > item.finishedStock) {
+        triggerHaptic('warning', a11y.hapticFeedback);
+        announceShort(
+          item.finishedStock <= 0
+            ? `${item.shortSpokenName} habis`
+            : `Stok ${item.shortSpokenName} tinggal ${item.finishedStock}`
+        );
+        return;
+      }
+    }
 
     setCart((prev) => {
       const existing = prev.find((p) => p.catalogItemId === item.id);
@@ -320,6 +336,14 @@ export const LiveKasirScreen: React.FC = () => {
               </A11yText>
               <A11yButton
                 compact
+                variant="outline"
+                label="Riwayat Nota"
+                accessibilityHint="Melihat, mencetak ulang, atau membatalkan nota"
+                onPress={() => setHistoryOpen(true)}
+                style={{ marginRight: 8 }}
+              />
+              <A11yButton
+                compact
                 variant="secondary"
                 label="Cetak Ulang Nota"
                 accessibilityLabel={`Cetak ulang nota terakhir ${lastRecordedSale.invoiceNumber}`}
@@ -410,8 +434,8 @@ export const LiveKasirScreen: React.FC = () => {
                 accessible={true}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.name}, harga ${formatRpLisan(item.sellingPrice)}${
-                  qty > 0 ? `, di keranjang ${qty} ${item.unitLabel}` : ''
-                }`}
+                  item.kind === 'barang_jadi' && item.finishedStock <= 0 ? ', stok habis' : ''
+                }${qty > 0 ? `, di keranjang ${qty} ${item.unitLabel}` : ''}`}
                 accessibilityHint="Ketuk dua kali untuk menambah 1 ke keranjang"
                 onPress={() => handleAddOne(item)}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
@@ -420,7 +444,11 @@ export const LiveKasirScreen: React.FC = () => {
                   <A11yText variant="subheading">{item.name}</A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
                     {formatRp(item.sellingPrice)} / {item.unitLabel}
-                    {item.kind === 'barang_jadi' ? ` • Stok: ${item.finishedStock}` : ''}
+                    {item.kind === 'barang_jadi'
+                      ? item.finishedStock <= 0
+                        ? ' • Stok habis'
+                        : ` • Stok: ${item.finishedStock}`
+                      : ''}
                     {item.kind === 'jasa_layanan' ? ' • Jasa Layanan' : ''}
                   </A11yText>
                 </View>
@@ -1006,6 +1034,11 @@ export const LiveKasirScreen: React.FC = () => {
       </Modal>
 
       <MenuItemEditor visible={menuEditorOpen} onClose={() => setMenuEditorOpen(false)} />
+      <SalesHistorySheet
+        visible={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        cashierName={activeShift?.cashierName}
+      />
     </View>
   );
 };

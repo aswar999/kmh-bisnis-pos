@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
@@ -104,8 +104,16 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [newMatComponents, setNewMatComponents] = useState<{ rawMaterialId: string; amountText: string }[]>([]);
   const [newMatYield, setNewMatYield] = useState('');
 
-  useEffect(() => {
-    if (!visible) return;
+  // Isi ulang form setiap kali lembar dibuka untuk menu/resep yang berbeda
+  // (pola "sesuaikan state saat prop berubah" dari dokumentasi React).
+  const openKey = visible ? `${item?.id ?? ''}|${fromRecipe?.id ?? ''}` : null;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  if (openKey !== loadedKey) {
+    setLoadedKey(openKey);
+    if (openKey !== null) loadForm();
+  }
+
+  function loadForm() {
     const recipe = item?.recipeId
       ? state.recipes.find((r) => r.id === item.recipeId)
       : fromRecipe || undefined;
@@ -127,9 +135,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       }))
     );
     setShowMore(false);
-    // Hanya isi ulang saat lembar dibuka, bukan setiap data berubah
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, item?.id, fromRecipe?.id]);
+  }
 
   const usesComposition = kind !== 'barang_jadi';
   const filledRows = rows.filter((r) => r.rawMaterialId);

@@ -96,6 +96,8 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [cashWalletId, setCashWalletId] = useState<string>('wal-tunai');
   const [cashAmountInput, setCashAmountInput] = useState<string>('');
   const [cashDescInput, setCashDescInput] = useState<string>('');
+  // Masa manfaat alat (bulan) untuk penyusutan; 0 = tidak disusutkan
+  const [assetLifeMonths, setAssetLifeMonths] = useState<number>(48);
 
   // Modal Transfer Antar Dompet
   const [transferOpen, setTransferOpen] = useState(false);
@@ -110,7 +112,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   );
 
   const unpaidPoSales = useMemo(
-    () => state.sales.filter((s) => s.remainingDebt > 0),
+    () => state.sales.filter((s) => !s.voidedAt && s.remainingDebt > 0),
     [state.sales]
   );
 
@@ -122,6 +124,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   const operatorSharesEarned = useMemo(() => {
     const map = new Map<string, number>();
     state.sales.forEach((s) => {
+      if (s.voidedAt) return;
       s.lines.forEach((ln) => {
         if (ln.operatorName && ln.operatorShareAmount > 0) {
           map.set(ln.operatorName, (map.get(ln.operatorName) || 0) + ln.operatorShareAmount);
@@ -160,6 +163,7 @@ export const FinanceAndSakScreen: React.FC = () => {
       amount: amt,
       description: cashDescInput.trim() || labelKategoriKas(cashCategory),
       recordedBy: 'Bendahara',
+      usefulLifeMonths: cashCategory === 'pembelian_alat_aset' ? assetLifeMonths : undefined,
     });
     setCashModalDir(null);
     announceShort(
@@ -195,6 +199,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             <tr><td><strong>Laba Kotor (Gross Profit)</strong></td><td class="num">${formatRp(report.grossProfit)}</td></tr>
             <tr><td>Dikurangi: Bagi Hasil Petugas / Mitra</td><td class="num">(${formatRp(report.operatorShareExpense)})</td></tr>
             <tr><td>Dikurangi: Beban Operasional</td><td class="num">(${formatRp(report.operatingExpenses)})</td></tr>
+            <tr><td>Dikurangi: Beban Penyusutan Peralatan</td><td class="num">(${formatRp(report.depreciationExpense)})</td></tr>
             <tr><td><strong>LABA / RUGI BERSIH USAHA</strong></td><td class="num">${formatRp(report.netProfit)}</td></tr>
           </table>
           <h2>2. Laporan Posisi Keuangan (Neraca Sederhana)</h2>
@@ -202,7 +207,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             <tr><td>Total Saldo Kas &amp; Bank</td><td class="num">${formatRp(report.totalCashAndBank)}</td></tr>
             <tr><td>Piutang Pelanggan (Pre-Order Belum Lunas)</td><td class="num">${formatRp(report.totalReceivablesPo)}</td></tr>
             <tr><td>Nilai Persediaan Bahan &amp; Barang Jadi</td><td class="num">${formatRp(report.totalInventoryValue)}</td></tr>
-            <tr><td>Nilai Peralatan Usaha</td><td class="num">${formatRp(report.equipmentAssetValue)}</td></tr>
+            <tr><td>Nilai Buku Peralatan Usaha (setelah penyusutan)</td><td class="num">${formatRp(report.equipmentAssetValue)}</td></tr>
             <tr><td><strong>TOTAL ASET</strong></td><td class="num">${formatRp(report.totalAssets)}</td></tr>
             <tr><td>Utang Supplier / Konsinyasi Anggota</td><td class="num">${formatRp(report.totalPayablesSupplier)}</td></tr>
             <tr><td>Utang Bagi Hasil Petugas</td><td class="num">${formatRp(report.totalOperatorSharePayable)}</td></tr>
@@ -360,6 +365,10 @@ export const FinanceAndSakScreen: React.FC = () => {
               value={`- ${formatRp(report.operatingExpenses)}`}
             />
             <LedgerRow
+              label="Beban Penyusutan Peralatan"
+              value={`- ${formatRp(report.depreciationExpense)}`}
+            />
+            <LedgerRow
               label="Laba / Rugi Bersih Usaha"
               value={formatRp(report.netProfit)}
               bold
@@ -392,7 +401,7 @@ export const FinanceAndSakScreen: React.FC = () => {
               value={formatRp(report.totalInventoryValue)}
             />
             <LedgerRow
-              label="Nilai Aset Peralatan Usaha"
+              label="Nilai Buku Peralatan Usaha (setelah penyusutan)"
               value={formatRp(report.equipmentAssetValue)}
             />
             <LedgerRow label="TOTAL ASET USAHA" value={formatRp(report.totalAssets)} bold />
@@ -698,6 +707,38 @@ export const FinanceAndSakScreen: React.FC = () => {
                 />
               ))}
             </View>
+
+            {cashCategory === 'pembelian_alat_aset' ? (
+              <>
+                <A11yText variant="body" bold style={{ marginTop: 6, marginBottom: 4 }}>
+                  Perkiraan umur pakai alat:
+                </A11yText>
+                <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 6 }}>
+                  Harga alat tidak langsung jadi biaya, tapi dibagi rata selama umur pakainya
+                  (penyusutan), sesuai SAK EMKM.
+                </A11yText>
+                <View style={styles.wrapRow}>
+                  {[
+                    { months: 12, label: '1 Tahun' },
+                    { months: 24, label: '2 Tahun' },
+                    { months: 48, label: '4 Tahun' },
+                    { months: 96, label: '8 Tahun' },
+                    { months: 0, label: 'Tidak Disusutkan' },
+                  ].map((o) => (
+                    <A11yButton
+                      key={o.months}
+                      compact
+                      variant="outline"
+                      selected={assetLifeMonths === o.months}
+                      label={o.label}
+                      accessibilityLabel={o.months === 0 ? 'Tidak disusutkan, mis. tanah' : `Umur pakai ${o.label}`}
+                      onPress={() => setAssetLifeMonths(o.months)}
+                      style={{ marginRight: 6, marginBottom: 6 }}
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
 
             <A11yField
               label="Nominal Rupiah"

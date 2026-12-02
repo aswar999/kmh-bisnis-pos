@@ -12,7 +12,7 @@
    - **Pengumuman Suara Ringkas:** Saat mengetuk tambah/kurang menu hanya membacakan nama pendek & jumlah (mis. `"Kopi Susu, 2"`), sedangkan total belanja dibacakan utuh saat *swipe* ke bar bawah (`"Ringkasan transaksi: 3 item, sejumlah 48 ribu rupiah"`).
    - Mendukung **Tunai** (tombol pecahan uang cepat & hitung kembalian otomatis), **QRIS**, **Transfer**, **Pre-Order / Kasbon (DP)**, serta **Buka/Tutup Shift Laci Kasir**.
 2. **Cetak Struk via Printer *Thermal* Bluetooth (ESC/POS 58mm & 80mm):**
-   - Mendukung printer saku tanpa tinta bermerek umum (*Eppos, Panda, VSC, Iware, RPP02N*), saklar **Cetak Otomatis Saat Transaksi Lunas**, **Cetak Ulang Nota Terakhir**, jalur *RawBT ESC/POS Intent*, cetak PDF sistem, dan kirim nota WhatsApp.
+   - Mendukung printer saku tanpa tinta bermerek umum (*Eppos, Panda, VSC, Iware, RPP02N*), cetak langsung lewat Bluetooth dari modul Kotlin sendiri (printer yang sudah di-pairing), saklar **Cetak Otomatis Saat Transaksi Lunas**, **Riwayat Nota** dengan cetak ulang dan **batalkan nota** (stok dan uang dikembalikan otomatis), jalur *RawBT ESC/POS Intent*, cetak PDF sistem, dan kirim nota WhatsApp.
 3. **Daftar Resep & SOP Terbuka untuk Semua User + HPP Fleksibel 3-Mode:**
    - Semua anggota dapat membuka takaran bahan standar dan **Mode Panduan Langkah-demi-Langkah Bersuara**.
    - **3 Mode HPP Fleksibel (Tidak Mengunci Harga Jual):** *(1) Belum Diisi / Rp 0*, *(2) Taksiran Manual*, atau *(3) Otomatis dari Takaran Resep & Harga Bahan Supply Chain*.

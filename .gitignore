@@ -48,3 +48,6 @@ kmh-*.apk
 
 # Build lokal modul native
 modules/*/android/build/
+
+# Hasil kompilasi tes
+.test-build/

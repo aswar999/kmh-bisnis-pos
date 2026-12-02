@@ -65,7 +65,8 @@ export type StockMutationType =
   | 'pakai_kasir_resep'
   | 'kirim_ke_bazar'
   | 'kembali_dari_bazar'
-  | 'stok_opname_waste';
+  | 'stok_opname_waste'
+  | 'batal_penjualan';
 
 export interface StockMutation {
   id: string;
@@ -79,6 +80,7 @@ export interface StockMutation {
   location: 'basecamp' | 'booth' | 'transfer';
   note: string;
   recordedBy: string;
+  referenceId?: string; // ID nota penjualan yang memotong stok ini
 }
 
 // ==================== PILAR 2: RESEP & SOP SEMUA USER + HPP ====================
@@ -202,6 +204,10 @@ export interface SaleTransaction {
   notes?: string;
   installments: DebtInstallment[];
   syncedToSheets?: boolean;
+  /** Nota dibatalkan: stok dikembalikan, uang dikembalikan, tidak dihitung di laporan. */
+  voidedAt?: string;
+  voidReason?: string;
+  voidedBy?: string;
 }
 
 export interface CashierShift {
@@ -272,6 +278,18 @@ export interface CashLedgerEntry {
   syncedToSheets?: boolean;
 }
 
+/** Aset tetap (mesin kopi, etalase, motor) yang disusutkan garis lurus. */
+export interface FixedAsset {
+  id: string;
+  name: string;
+  unitId: string;
+  purchasedAt: string;
+  cost: number;
+  usefulLifeMonths: number; // 0 = tidak disusutkan
+  residualValue?: number;
+  ledgerEntryId?: string;
+}
+
 export interface PayableRecord {
   id: string;
   createdAt: string;
@@ -300,6 +318,7 @@ export interface GoogleSheetsDirectConfig {
   oauthClientIdAndroid: string;
   oauthClientIdWeb: string;
   accessToken: string;
+  accessTokenExpiresAt?: string; // token login Google berlaku sekitar 1 jam
   spreadsheetId: string;
   spreadsheetUrl: string;
   userEmail?: string;
@@ -325,5 +344,7 @@ export interface KmhAppState {
   sales: SaleTransaction[];
   cashLedger: CashLedgerEntry[];
   payables: PayableRecord[];
+  /** Nilai peralatan lama yang dicatat sebelum fitur penyusutan (tidak disusutkan). */
   equipmentAssetValue: number;
+  fixedAssets?: FixedAsset[];
 }

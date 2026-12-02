@@ -94,7 +94,11 @@ export const PrinterAndCloudScreen: React.FC = () => {
       });
       const res = await req.promptAsync(GOOGLE_DISCOVERY);
       if (res.type === 'success' && res.authentication?.accessToken) {
-        updateSheetsConfig({ accessToken: res.authentication.accessToken });
+        const expiresIn = res.authentication.expiresIn || 3600;
+        updateSheetsConfig({
+          accessToken: res.authentication.accessToken,
+          accessTokenExpiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
+        });
         const okMsg = 'Login Google berhasil! Token akses tersimpan.';
         setSyncStatusMsg(okMsg);
         announceShort(okMsg);
@@ -415,7 +419,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
           label="Token Akses Google OAuth 2.0 (Bearer Token)"
           placeholder="ya29.a0..."
           value={sheetsConfig.accessToken}
-          onChangeText={(v) => updateSheetsConfig({ accessToken: v })}
+          onChangeText={(v) => updateSheetsConfig({ accessToken: v, accessTokenExpiresAt: undefined })}
         />
 
         <A11yField
