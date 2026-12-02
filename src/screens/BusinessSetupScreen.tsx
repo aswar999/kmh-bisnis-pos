@@ -37,10 +37,11 @@ export const BusinessSetupScreen: React.FC = () => {
           keyboardShouldPersistTaps="handled"
         >
           <A11yText variant="title" isHeader style={{ marginBottom: 8 }}>
-            Selamat datang di PerKaSa
+            Selamat datang di PeKa
           </A11yText>
           <A11yText variant="body" color={palette.textSecondary} style={{ marginBottom: 20 }}>
-            PerKaSa, Perangkat Kas Usaha: kasir, stok, dan pembukuan untuk usaha produk maupun jasa.
+            PeKa adalah kasir dan pembukuan khusus usaha, baik usaha produk maupun jasa: catat
+            penjualan, stok, modal, dan laba usaha. Uang usaha dicatat terpisah dari uang pribadi.
             Mulai dengan mengisi nama usaha Anda.
           </A11yText>
 
@@ -53,7 +54,7 @@ export const BusinessSetupScreen: React.FC = () => {
             onSubmitEditing={() => start('clean')}
           />
 
-          <A11yButton label="Mulai Pembukuan" onPress={() => start('clean')} />
+          <A11yButton label="Mulai Pembukuan Usaha" onPress={() => start('clean')} />
 
           <A11yCard style={{ marginTop: 24, backgroundColor: palette.bgElevated }}>
             <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>

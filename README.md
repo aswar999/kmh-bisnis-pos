@@ -1,8 +1,8 @@
-# PerKaSa — Perangkat Kas Usaha
+# PeKa — Kasir dan Pembukuan Usaha
 
-> *Usaha kecil, pembukuan perkasa.*
+> *Kasir yang peka, usaha yang terbaca.*
 
-Aplikasi kasir, stok bahan, resep, dan pembukuan untuk **usaha apa pun** (produk maupun jasa), dirancang inklusif sejak awal: ramah **Android TalkBack**, *low vision*, dan *OpenDyslexic*. Lahir dari ekosistem **Komunitas Mata Hati (KMH)** Surabaya, sekeluarga dengan KoPiCek, TePi, PelUK, dan PelIT.
+**PeKa** (Pembukuan Kas) adalah aplikasi khusus **kas usaha**, bukan pencatat keuangan pribadi atau rumah tangga. Isinya kasir, stok bahan, resep, dan pembukuan untuk **usaha apa pun** (produk maupun jasa), dirancang inklusif sejak awal: ramah **Android TalkBack**, *low vision*, dan *OpenDyslexic*. Lahir dari ekosistem **Komunitas Mata Hati (KMH)** Surabaya, sekeluarga dengan KoPiCek, TePi, PelUK, dan PelIT.
 
 
 ## Fitur Utama
