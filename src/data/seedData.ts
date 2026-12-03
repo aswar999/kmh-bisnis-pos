@@ -22,6 +22,7 @@ export const DEFAULT_A11Y_SETTINGS: AccessibilitySettings = {
   fontScale: 'normal',
   useDyslexicFont: false,
   hapticFeedback: true,
+  soundEffects: true,
   ttsReadRecipeSteps: false,
   activeRoleView: 'semua_akses',
 };

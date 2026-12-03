@@ -141,6 +141,8 @@ export interface CatalogMenuItem {
   unitLabel: string; // gelas, bungkus, sesi, pcs
   operatorSharePercent: number; // Bagi hasil barista / terapis / mitra (%)
   active: boolean;
+  /** Lama pengerjaan jasa dalam menit, untuk membagi biaya lain sesuai waktu kerja. */
+  durationMinutes?: number;
 }
 
 // ==================== PILAR 3: KASIR LIVE & PRINTER BLUETOOTH ====================
@@ -204,6 +206,13 @@ export interface SaleTransaction {
   notes?: string;
   installments: DebtInstallment[];
   syncedToSheets?: boolean;
+  /**
+   * Pesanan yang barang atau jasanya diserahkan nanti (mis. rias pengantin, katering).
+   * Sebelum diserahkan, uang muka adalah utang ke pelanggan: belum ada pendapatan, stok belum dipotong.
+   * Kosong = diserahkan saat transaksi.
+   */
+  fulfillment?: 'pesanan' | 'diserahkan';
+  deliveredAt?: string;
   /** Nota dibatalkan: stok dikembalikan, uang dikembalikan, tidak dihitung di laporan. */
   voidedAt?: string;
   voidReason?: string;
@@ -235,6 +244,8 @@ export interface PrinterSettings {
   shopSubtitle: string;
   shopPhone: string;
   footerMessage: string;
+  /** Logo usaha, PNG base64 tanpa awalan data:, sudah diperkecil (lebar maksimal 384 piksel). */
+  logoBase64?: string;
 }
 
 // ==================== PILAR 4, 5, 6: BUKU KAS, ARUS KAS & LABA RUGI ====================
@@ -255,9 +266,16 @@ export type CashCategory =
   | 'transport_logistik'
   | 'bagi_hasil_anggota'
   | 'listrik_internet_air'
+  | 'gaji_karyawan'
+  | 'selisih_kas'
+  | 'prive_pemilik'
   | 'kemasan_umum'
   | 'pembelian_alat_aset'
-  | 'modal_dan_hibah'
+  | 'modal_dan_hibah' // setoran modal pemilik (nama lama dipertahankan agar data lama tetap terbaca)
+  | 'hibah_bantuan'
+  | 'pinjaman_masuk'
+  | 'cicilan_pinjaman'
+  | 'bunga_pinjaman'
   | 'pembayaran_utang_supplier'
   | 'transfer_antar_dompet'
   | 'lainnya';
@@ -275,6 +293,8 @@ export interface CashLedgerEntry {
   referenceId?: string;
   recordedBy: string;
   isInternalTransfer?: boolean; // Tidak dihitung sebagai omzet/beban di Laba Rugi
+  /** Biaya yang dibayar di muka untuk beberapa bulan (mis. sewa setahun); dibebankan rata per bulan. */
+  coversMonths?: number;
   syncedToSheets?: boolean;
 }
 
@@ -310,6 +330,8 @@ export interface AccessibilitySettings {
   fontScale: FontScaleChoice;
   useDyslexicFont: boolean;
   hapticFeedback: boolean;
+  /** Suara pendek untuk hasil tindakan (berhasil, gagal, lunas). */
+  soundEffects: boolean;
   ttsReadRecipeSteps: boolean;
   activeRoleView: 'semua_akses' | 'kasir_operasional' | 'pembaca_resep';
 }
@@ -347,4 +369,15 @@ export interface KmhAppState {
   /** Nilai peralatan lama yang dicatat sebelum fitur penyusutan (tidak disusutkan). */
   equipmentAssetValue: number;
   fixedAssets?: FixedAsset[];
+  /** Jawaban pengguna di halaman Hitung Biaya Lain. */
+  overheadSettings?: OverheadSettings;
+}
+
+/** Jawaban untuk biaya yang belum tercatat; sisanya dihitung dari catatan. */
+export interface OverheadSettings {
+  /** Biaya per bulan; undefined = belum ditanyakan, 0 = memang tidak ada. */
+  extraMonthly?: { sewa?: number; utilitas?: number; gaji?: number; lainnya?: number };
+  ownerWageMonthly?: number;
+  method?: 'otomatis' | 'harga' | 'rata';
+  reviewedAt?: string;
 }

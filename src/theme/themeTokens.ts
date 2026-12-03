@@ -1,5 +1,12 @@
 import { ContrastTheme, FontScaleChoice } from '../types/models';
 
+/** Atkinson Hyperlegible Next, dimuat di App.tsx. Tiap ketebalan adalah keluarga huruf sendiri. */
+export const FONT = {
+  regular: 'AtkinsonHyperlegibleNext_400Regular',
+  semibold: 'AtkinsonHyperlegibleNext_600SemiBold',
+  bold: 'AtkinsonHyperlegibleNext_700Bold',
+} as const;
+
 export interface ThemePalette {
   bgPage: string;
   bgSurface: string;
@@ -82,7 +89,7 @@ export function getThemePalette(theme: ContrastTheme): ThemePalette {
     bgAccentSoft: '#FEF2F2',
     textPrimary: '#141413',
     textSecondary: '#383532',
-    textMuted: '#57534E',
+    textMuted: '#44403C',
     border: '#A8A29E',
     borderStrong: '#292524',
     primary: '#991B1B',
@@ -104,3 +111,6 @@ export function getScaleMultiplier(scale: FontScaleChoice): number {
   if (scale === 'xlarge') return 1.3;
   return 1.0;
 }
+
+/** Tinggi bilah tab bawah (tanpa area aman HP), dipakai juga oleh kotak pesan. */
+export const TAB_BAR_HEIGHT = 68;

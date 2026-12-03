@@ -152,7 +152,9 @@ export async function savePrinterSettings(settings: PrinterSettings): Promise<vo
 }
 
 export async function loadA11ySettings(): Promise<AccessibilitySettings> {
-  return readJsonKey<AccessibilitySettings>(KEY_A11Y, () => DEFAULT_A11Y_SETTINGS);
+  // Gabung dengan bawaan supaya pengaturan baru (mis. suara) punya nilai di data lama.
+  const saved = await readJsonKey<Partial<AccessibilitySettings>>(KEY_A11Y, () => DEFAULT_A11Y_SETTINGS);
+  return { ...DEFAULT_A11Y_SETTINGS, ...saved };
 }
 
 export async function saveA11ySettings(settings: AccessibilitySettings): Promise<void> {

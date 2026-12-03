@@ -3,7 +3,7 @@
     "name": "PeKa",
     "slug": "kmh-bisnis-pos",
     "scheme": "kmhbisnis",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "org.komunitasmatahati.bisnispos",
-      "versionCode": 4,
+      "versionCode": 5,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#991B1B",
@@ -38,7 +38,7 @@
     },
     "extra": {
       "githubRepo": "aswar999/kmh-bisnis-pos",
-      "supportApiUrl": ""
+      "supportApiUrl": "https://script.google.com/macros/s/AKfycbxl9iS10cRT7KqcZU4oBh1YWqoA2EaFfY2f7SIuvjzdNTna4kQhMYoF8FFERnMwwo0y/exec"
     },
     "plugins": [
       "expo-dev-client",
@@ -47,7 +47,23 @@
       "expo-font",
       "expo-web-browser",
       "./plugins/withBluetoothEscPosPermissions.js",
-      "./plugins/withDevClientSuffix.js"
+      "./plugins/withDevClientSuffix.js",
+      "expo-router",
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      "expo-asset"
     ]
   }
 }

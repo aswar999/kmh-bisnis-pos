@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
-import { DEMO_SCENARIOS, DemoScenario } from '../data/demoScenarios';
+import { DEMO_GROUPS, DEMO_SCENARIOS, DemoScenario } from '../data/demoScenarios';
 import {
   A11yButton,
   A11yCard,
@@ -10,7 +10,7 @@ import {
   A11yText,
   useAccessibleTheme,
 } from '../components/A11yPrimitives';
-import { announceShort } from '../services/a11yFeedback';
+import { notify } from '../services/a11yFeedback';
 
 /**
  * Layar pertama saat aplikasi baru dipasang: aplikasi dipakai untuk usaha apa pun,
@@ -20,15 +20,17 @@ export const BusinessSetupScreen: React.FC = () => {
   const { completeBusinessSetup } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const [businessName, setBusinessName] = useState('');
+  const [nameErr, setNameErr] = useState('');
 
   const start = (mode: 'demo' | 'clean', scenario?: DemoScenario) => {
     if (mode === 'clean' && !businessName.trim()) {
-      announceShort('Isi nama usaha terlebih dahulu');
+      setNameErr('Isi nama usaha terlebih dahulu');
+      notify('Isi nama usaha terlebih dahulu', 'error');
       return;
     }
     // Simulasi memakai nama contohnya sendiri, supaya jelas ini bukan data asli.
     completeBusinessSetup(mode === 'demo' ? '' : businessName, mode, scenario);
-    announceShort(mode === 'demo' ? 'Simulasi dimuat' : 'Usaha siap dipakai');
+    notify(mode === 'demo' ? 'Simulasi dimuat' : 'Usaha siap dipakai', 'success');
   };
 
   return (
@@ -51,7 +53,11 @@ export const BusinessSetupScreen: React.FC = () => {
             label="Nama usaha"
             placeholder="mis. Kedai Kopi Sejahtera"
             value={businessName}
-            onChangeText={setBusinessName}
+            error={nameErr}
+            onChangeText={(v) => {
+              setBusinessName(v);
+              setNameErr('');
+            }}
             autoCapitalize="words"
             onSubmitEditing={() => start('clean')}
           />
@@ -66,17 +72,24 @@ export const BusinessSetupScreen: React.FC = () => {
               Pilih simulasi yang paling mirip usaha Anda. Isinya menu, stok, dan transaksi beberapa
               hari terakhir. Bisa dikosongkan kapan saja dari menu Pengaturan.
             </A11yText>
-            {DEMO_SCENARIOS.map((sc) => (
-              <View key={sc.id} style={{ marginBottom: 10 }}>
-                <A11yButton
-                  variant="outline"
-                  label={`Simulasi ${sc.label}`}
-                  accessibilityHint={sc.description}
-                  onPress={() => start('demo', sc.id)}
-                />
-                <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 4 }}>
-                  {sc.description}
+            {DEMO_GROUPS.map((group) => (
+              <View key={group} style={{ marginBottom: 6 }}>
+                <A11yText variant="subheading" isHeader style={{ marginTop: 8, marginBottom: 6 }}>
+                  {group}
                 </A11yText>
+                {DEMO_SCENARIOS.filter((sc) => sc.group === group).map((sc) => (
+                  <View key={sc.id} style={{ marginBottom: 10 }}>
+                    <A11yButton
+                      variant="outline"
+                      label={`Simulasi ${sc.label}`}
+                      accessibilityHint={sc.description}
+                      onPress={() => start('demo', sc.id)}
+                    />
+                    <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 4 }}>
+                      {sc.description}
+                    </A11yText>
+                  </View>
+                ))}
               </View>
             ))}
           </A11yCard>

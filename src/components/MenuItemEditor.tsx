@@ -17,7 +17,9 @@ import {
   parseDecimalInput,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
-import { announceShort, confirmAction } from '../services/a11yFeedback';
+import { computeOverhead, estimateOverheadForItem } from '../utils/overhead';
+import { useRouter } from 'expo-router';
+import { announceShort, notify, confirmAction } from '../services/a11yFeedback';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 
 interface IngredientRow {
@@ -75,11 +77,15 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   fromRecipe,
   onClose,
 }) => {
+  const router = useRouter();
   const { state, saveMenuItem, deleteMenuItem, addRawMaterial } = useKmhStore();
   const { palette } = useAccessibleTheme();
 
   const [name, setName] = useState('');
+
+  const [fieldErr, setFieldErr] = useState<{ name?: string; newMat?: string }>({});
   const [priceText, setPriceText] = useState('');
+  const [durationText, setDurationText] = useState('');
   const [kind, setKind] = useState<CatalogItemKind>('racikan_resep');
   const [unitId, setUnitId] = useState('');
   const [unitLabel, setUnitLabel] = useState('porsi');
@@ -126,6 +132,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setManualHppText(item && item.manualHpp > 0 ? String(item.manualHpp) : '');
     setShortName(item?.shortSpokenName || '');
     setShareText(String(item?.operatorSharePercent ?? 0));
+    setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
     setActive(item?.active ?? true);
     setRows(
       (recipe?.ingredients || []).map((ing) => ({
@@ -172,6 +179,19 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     return resolveMenuItemHppAndRecommendation(pseudo, [], []);
   }, [priceText, usesComposition, filledRows.length, compositionCost, manualHppText, name, unitId, kind, unitLabel, shareText]);
 
+  const overheadResult = useMemo(() => computeOverhead(state), [state]);
+  const fullCost = useMemo(() => {
+    const price = parseDecimalInput(priceText);
+    const overhead = estimateOverheadForItem(overheadResult, {
+      sellingPrice: price,
+      kind,
+      durationMinutes: parseDecimalInput(durationText) || undefined,
+    });
+    const share = Math.round((price * parseDecimalInput(shareText)) / 100);
+    const total = (previewInfo.hppKnown ? previewInfo.effectiveHpp : 0) + overhead + share;
+    return { overhead, share, total, net: price - total };
+  }, [overheadResult, priceText, kind, durationText, shareText, previewInfo]);
+
   const pickerMaterials = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();
     return state.materials.filter((m) => !q || m.name.toLowerCase().includes(q));
@@ -203,7 +223,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const createMaterialFromPicker = () => {
     const matName = newMatName.trim();
     if (!matName) {
-      announceShort('Nama bahan wajib diisi');
+      setFieldErr((e) => ({ ...e, newMat: 'Nama bahan wajib diisi' }));
+      notify('Nama bahan wajib diisi', 'error');
       return;
     }
     const unit = newMatUnit.trim() || 'pcs';
@@ -213,7 +234,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
         .filter((c) => c.amount > 0);
       const batchYield = parseDecimalInput(newMatYield);
       if (components.length === 0 || batchYield <= 0) {
-        announceShort('Pilih bahan dasar, isi jumlahnya, dan isi hasil jadinya');
+        notify('Pilih bahan dasar, isi jumlahnya, dan isi hasil jadinya', 'error');
         return;
       }
       const id = addRawMaterial({
@@ -241,7 +262,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       setNewMatIsIntermediate(false);
       setNewMatOpen(false);
       setPickerRowKey(null);
-      announceShort(`Bahan olahan ${matName} ditambahkan. Isi jumlahnya dalam ${unit}`);
+      notify(`Bahan olahan ${matName} ditambahkan. Isi jumlahnya dalam ${unit}`, 'success');
       return;
     }
     const price = parseDecimalInput(newMatPrice);
@@ -270,12 +291,13 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setNewMatContent('');
     setNewMatOpen(false);
     setPickerRowKey(null);
-    announceShort(`Bahan ${matName} ditambahkan. Isi jumlahnya dalam ${unit}`);
+    notify(`Bahan ${matName} ditambahkan. Isi jumlahnya dalam ${unit}`, 'success');
   };
 
   const handleSave = () => {
     if (!name.trim()) {
-      announceShort('Nama menu wajib diisi');
+      setFieldErr((e) => ({ ...e, name: 'Nama menu wajib diisi' }));
+      notify('Nama menu wajib diisi', 'error');
       return;
     }
     saveMenuItem({
@@ -296,8 +318,9 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           }))
         : [],
       active,
+      durationMinutes: kind === 'jasa_layanan' ? parseDecimalInput(durationText) || undefined : undefined,
     });
-    announceShort(item ? `Menu ${name.trim()} diperbarui` : `Menu ${name.trim()} ditambahkan ke kasir`);
+    notify(item ? `Menu ${name.trim()} diperbarui` : `Menu ${name.trim()} ditambahkan ke kasir`, 'success');
     onClose();
   };
 
@@ -310,7 +333,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     );
     if (!ok) return;
     deleteMenuItem(item.id);
-    announceShort(`Menu ${item.name} dihapus`);
+    notify(`Menu ${item.name} dihapus`, 'success');
     onClose();
   };
 
@@ -333,7 +356,11 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
             label="Nama menu"
             placeholder="mis. Es Kopi Susu"
             value={name}
-            onChangeText={setName}
+            error={fieldErr.name}
+            onChangeText={(v) => {
+              setName(v);
+              if (fieldErr.name) setFieldErr((e) => ({ ...e, name: undefined }));
+            }}
             autoCapitalize="words"
           />
           <A11yField
@@ -352,6 +379,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                 key={opt.id}
                 compact
                 variant="secondary"
+                role="radio"
                 selected={kind === opt.id}
                 label={opt.label}
                 accessibilityLabel={`${opt.label}. ${opt.hint}`}
@@ -378,6 +406,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                     key={u.id}
                     compact
                     variant="outline"
+                    role="radio"
                     selected={unitId === u.id}
                     label={u.name}
                     onPress={() => setUnitId(u.id)}
@@ -401,6 +430,16 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               keyboardType="number-pad"
               value={stockText}
               onChangeText={setStockText}
+            />
+          ) : null}
+
+          {kind === 'jasa_layanan' ? (
+            <A11yField
+              label="Lama pengerjaan (menit, opsional)"
+              helperText="Dipakai untuk membagi biaya lain sesuai waktu kerja, mis. pijat 60 menit menanggung dua kali pijat 30 menit."
+              keyboardType="number-pad"
+              value={durationText}
+              onChangeText={setDurationText}
             />
           ) : null}
 
@@ -443,7 +482,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                         accessibilityLabel={`Hapus bahan ${mat.name}`}
                         onPress={() => {
                           setRows((prev) => prev.filter((r) => r.key !== row.key));
-                          announceShort(`${mat.name} dihapus dari komposisi`);
+                          notify(`${mat.name} dihapus dari komposisi`, 'success');
                         }}
                       />
                     </View>
@@ -485,6 +524,46 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
             </A11yText>
           ) : null}
 
+          {parseDecimalInput(priceText) > 0 ? (
+            <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+              <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
+                Modal penuh per {unitLabel || 'porsi'}
+              </A11yText>
+              {state.overheadSettings?.reviewedAt ? (
+                <View accessible>
+                  <A11yText variant="caption">
+                    Modal bahan: {previewInfo.hppKnown ? formatRp(previewInfo.effectiveHpp) : 'belum diisi'}
+                  </A11yText>
+                  <A11yText variant="caption">Biaya lain (perkiraan): {formatRp(fullCost.overhead)}</A11yText>
+                  {fullCost.share > 0 ? <A11yText variant="caption">Bagi hasil petugas: {formatRp(fullCost.share)}</A11yText> : null}
+                  {previewInfo.hppKnown ? (
+                    <A11yText bold color={fullCost.net < 0 ? palette.dangerText : palette.successText}>
+                      Modal penuh {formatRp(fullCost.total)},{' '}
+                      {fullCost.net < 0 ? `rugi ${formatRp(-fullCost.net)}` : `untung bersih ${formatRp(fullCost.net)}`}
+                    </A11yText>
+                  ) : null}
+                </View>
+              ) : (
+                <>
+                  <A11yText variant="body" style={{ marginBottom: 8 }}>
+                    Tahukah Anda? Modal menu bukan hanya bahan. Ada juga bagian sewa, listrik, gaji, dan alat. Tanpa
+                    itu, harga bisa terlihat untung padahal rugi.
+                  </A11yText>
+                  <A11yButton
+                    compact
+                    variant="outline"
+                    label="Hitung Biaya Lain Saya"
+                    accessibilityHint="Menutup editor ini lalu membuka halaman Hitung Biaya Lain"
+                    onPress={() => {
+                      onClose();
+                      router.push('/biaya-lain');
+                    }}
+                  />
+                </>
+              )}
+            </A11yCard>
+          ) : null}
+
           <A11yButton
             compact
             variant="outline"
@@ -511,7 +590,9 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               <A11yButton
                 compact
                 variant="secondary"
+                role="switch"
                 selected={active}
+                accessibilityLabel="Tampil di kasir"
                 label={active ? 'Tampil di Kasir: Ya' : 'Tampil di Kasir: Tidak'}
                 onPress={() => setActive((v) => !v)}
                 style={{ marginBottom: 12 }}
@@ -571,13 +652,18 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                   label="Nama bahan"
                   placeholder="mis. Susu UHT"
                   value={newMatName}
-                  onChangeText={setNewMatName}
+                  error={fieldErr.newMat}
+                  onChangeText={(v) => {
+                    setNewMatName(v);
+                    if (fieldErr.newMat) setFieldErr((e) => ({ ...e, newMat: undefined }));
+                  }}
                   autoCapitalize="words"
                 />
                 <View style={styles.wrapRow}>
                   <A11yButton
                     compact
                     variant="secondary"
+                    role="radio"
                     selected={!newMatIsIntermediate}
                     label="Bahan Dibeli"
                     accessibilityLabel="Bahan dibeli, mis. biji kopi, susu UHT"
@@ -587,6 +673,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                   <A11yButton
                     compact
                     variant="secondary"
+                    role="radio"
                     selected={newMatIsIntermediate}
                     label="Bahan Olahan"
                     accessibilityLabel="Bahan olahan, dibuat dari bahan lain, mis. espresso dari biji kopi"
@@ -603,6 +690,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                       key={u}
                       compact
                       variant="secondary"
+                      role="radio"
                       selected={newMatUnit === u}
                       label={u}
                       onPress={() => setNewMatUnit(u)}
@@ -635,6 +723,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                               key={m.id}
                               compact
                               variant="outline"
+                              role="checkbox"
                               selected={picked}
                               label={m.name}
                               onPress={() =>

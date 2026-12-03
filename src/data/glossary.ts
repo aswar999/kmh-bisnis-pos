@@ -1,0 +1,180 @@
+/**
+ * Istilah pembukuan yang muncul di PeKa, dijelaskan dengan bahasa sehari-hari.
+ * Judul di layar memakai kata sehari-hari; istilah resmi dijelaskan di sini.
+ */
+export interface GlossaryEntry {
+  term: string;
+  aka?: string;
+  meaning: string;
+  example?: string;
+}
+
+export const GLOSSARY: GlossaryEntry[] = [
+  {
+    term: 'Arus kas',
+    aka: 'Arus uang masuk dan keluar',
+    meaning:
+      'Catatan dari mana uang usaha datang dan ke mana uang itu pergi. Dibagi tiga: kegiatan jualan sehari-hari (operasi), membeli alat (investasi), dan modal atau pinjaman (pendanaan).',
+  },
+  {
+    term: 'Biaya lain',
+    aka: 'Overhead, biaya tidak langsung',
+    meaning:
+      'Biaya yang tidak menempel ke satu menu tapi tetap harus dibayar dari penjualan: sewa, listrik, air, internet, gaji, upah pemilik, dan penyusutan alat. PeKa menghitungnya dari catatan Anda di halaman Hitung Biaya Lain.',
+    example: 'Sewa Rp1,5 juta, listrik Rp500 ribu, dan gaji Rp2,5 juta sebulan berarti biaya lain Rp4,5 juta.',
+  },
+  {
+    term: 'Biaya tetap dan biaya berubah',
+    meaning:
+      'Biaya tetap besarnya sama walau penjualan naik turun, misalnya sewa dan gaji. Biaya berubah ikut naik saat penjualan naik, misalnya bahan dan bagi hasil petugas.',
+  },
+  {
+    term: 'Biaya dibayar di muka',
+    meaning:
+      'Biaya yang dibayar sekaligus untuk beberapa bulan, misalnya sewa setahun. PeKa membebankannya rata per bulan. Sisa yang belum terpakai tercatat sebagai harta di neraca.',
+    example: 'Sewa Rp12 juta untuk setahun menjadi beban Rp1 juta setiap bulan.',
+  },
+  {
+    term: 'Bagi hasil petugas',
+    meaning:
+      'Bagian dari harga jual yang menjadi hak orang yang mengerjakan jasa, misalnya terapis pijat. Dicatat terpisah supaya laba usaha tidak terlihat lebih besar dari sebenarnya.',
+    example: 'Pijat Rp100.000 dengan bagi hasil 60%: Rp60.000 untuk terapis, Rp40.000 untuk usaha.',
+  },
+  {
+    term: 'Bahan olahan',
+    meaning:
+      'Bahan yang dibuat dari bahan lain dan tidak disimpan sebagai stok sendiri. Saat menu terjual, yang dipotong adalah stok bahan dasarnya.',
+    example: 'Espresso dibuat dari biji kopi. Saat Kopi Susu terjual, stok biji kopi yang berkurang.',
+  },
+  {
+    term: 'Dompet',
+    meaning:
+      'Tempat uang usaha disimpan, misalnya laci tunai, rekening bank, atau QRIS. Saldo tiap dompet dihitung terpisah.',
+  },
+  {
+    term: 'Gudang dan toko',
+    meaning:
+      'Dua lokasi stok. Gudang adalah tempat menyimpan persediaan, toko atau stan adalah tempat berjualan. Stok bisa dipindah di antara keduanya.',
+  },
+  {
+    term: 'Hibah',
+    aka: 'Bantuan yang tidak dikembalikan',
+    meaning:
+      'Uang bantuan untuk usaha yang tidak perlu dikembalikan, misalnya dari pemerintah, CSR perusahaan, atau hadiah lomba usaha. Dicatat sebagai pendapatan di luar usaha, terpisah dari laba jualan, supaya tidak terlihat seolah usaha untung. Bila bantuan punya syarat, misalnya wajib dibelikan alat, sebaiknya disimpan dulu dan baru dipakai setelah syaratnya jelas bisa dipenuhi, karena bantuan bersyarat bisa diminta kembali.',
+    example: 'Bantuan Rp2 juta dari Dinas Koperasi menambah laba bersih bulan ini, tetapi laba dari kegiatan usaha tetap sama.',
+  },
+  {
+    term: 'Hitung ulang stok',
+    aka: 'Stok opname',
+    meaning:
+      'Menghitung stok yang benar-benar ada, lalu mencocokkannya dengan catatan. Selisihnya, misalnya karena rusak atau susut, dicatat sebagai biaya.',
+  },
+  {
+    term: 'Kas laci',
+    aka: 'Total tunai aktual',
+    meaning:
+      'Uang tunai yang dihitung di laci kasir saat menutup shift. Aplikasi membandingkannya dengan catatan penjualan untuk mencari selisih.',
+  },
+  {
+    term: 'Kasbon',
+    aka: 'Bayar nanti',
+    meaning: 'Penjualan yang belum dibayar penuh. Sisa yang belum dibayar menjadi piutang.',
+  },
+  {
+    term: 'Laba rugi',
+    aka: 'Untung rugi',
+    meaning:
+      'Hasil penjualan dikurangi modal barang terjual dan semua biaya. Hasilnya positif berarti untung, negatif berarti rugi.',
+  },
+  {
+    term: 'Modal penuh',
+    meaning:
+      'Modal bahan ditambah bagian biaya lain dan bagi hasil petugas untuk satu porsi. Harga jual di bawah modal penuh berarti setiap penjualan sebenarnya rugi, walau terlihat untung dari modal bahannya saja.',
+    example: 'Bahan Rp6.000 ditambah biaya lain Rp2.500, jadi modal penuh Rp8.500 untuk kopi seharga Rp18.000.',
+  },
+  {
+    term: 'Modal barang terjual',
+    aka: 'HPP (Harga Pokok Penjualan)',
+    meaning:
+      'Biaya bahan atau barang untuk setiap menu yang terjual. Harga jual dikurangi modal ini adalah untung kotor.',
+    example: 'Kopi susu dijual Rp18.000, bahannya Rp6.000. Modalnya Rp6.000, untung kotornya Rp12.000.',
+  },
+  {
+    term: 'Neraca',
+    aka: 'Harta, utang, dan modal',
+    meaning:
+      'Gambaran keadaan usaha pada satu saat: apa yang dimiliki (uang, stok, alat), apa yang masih harus dibayar (utang), dan sisanya milik pemilik (modal).',
+  },
+  {
+    term: 'Penitip',
+    aka: 'Konsinyasi',
+    meaning:
+      'Orang yang menitipkan barangnya untuk dijual di usaha Anda. Uang hasil jualannya masih menjadi utang sampai diserahkan ke penitip.',
+  },
+  {
+    term: 'Penyusutan',
+    meaning:
+      'Nilai alat usaha yang berkurang setiap bulan karena dipakai. Dicatat sebagai biaya bulanan supaya pembelian alat besar tidak membuat satu bulan terlihat rugi besar.',
+  },
+  {
+    term: 'Pinjaman',
+    aka: 'KUR, pinjaman koperasi atau keluarga',
+    meaning:
+      'Uang yang wajib dikembalikan. Dicatat sebagai utang, bukan modal dan bukan pendapatan. Setiap cicilan dipisah: pokok mengurangi utang, bunga menjadi beban yang mengurangi laba.',
+    example: 'Cicilan Rp1.639.000 terdiri dari pokok Rp1.389.000 dan bunga Rp250.000. Hanya Rp250.000 yang mengurangi laba.',
+  },
+  {
+    term: 'Prive',
+    aka: 'Ambil uang untuk pribadi',
+    meaning:
+      'Uang usaha yang diambil pemilik untuk keperluan pribadi atau keluarga. Prive bukan biaya usaha, jadi tidak mengurangi laba, tetapi mengurangi modal usaha.',
+  },
+  {
+    term: 'Piutang',
+    meaning: 'Uang yang masih harus dibayar pelanggan ke usaha Anda.',
+  },
+  {
+    term: 'Selisih kas laci',
+    meaning:
+      'Beda antara uang yang dihitung di laci dan catatan saat tutup shift. Kekurangan dicatat sebagai beban, kelebihan sebagai pendapatan lain, supaya saldo laci di aplikasi sama dengan uang sebenarnya.',
+  },
+  {
+    term: 'Setoran modal',
+    aka: 'Modal pemilik',
+    meaning:
+      'Uang pribadi pemilik yang dimasukkan ke usaha. Menambah modal usaha, tetapi bukan laba, karena tidak berasal dari jualan.',
+  },
+  {
+    term: 'SAK EMKM',
+    meaning:
+      'Standar Akuntansi Keuangan untuk Entitas Mikro, Kecil, dan Menengah dari Ikatan Akuntan Indonesia. Laporan PeKa disusun mengikuti standar ini, jadi bisa dibaca bank atau pendamping usaha.',
+  },
+  {
+    term: 'Shift',
+    meaning:
+      'Satu masa kerja kasir, dari membuka laci dengan modal kembalian sampai menutupnya dan menghitung uang.',
+  },
+  {
+    term: 'Titik impas',
+    aka: 'Break even point',
+    meaning:
+      'Omzet sebulan yang pas menutup semua biaya, tidak untung dan tidak rugi. Penjualan di atas titik impas barulah menjadi untung.',
+    example: 'Bila titik impas 380 gelas sebulan, gelas ke-381 dan seterusnya yang menghasilkan untung.',
+  },
+  {
+    term: 'Uang muka pesanan',
+    aka: 'Pendapatan diterima di muka',
+    meaning:
+      'Uang yang dibayar pelanggan untuk barang atau jasa yang baru diserahkan nanti. Selama belum diserahkan, uang itu masih titipan pelanggan, jadi dicatat sebagai utang, bukan penjualan. Penjualan baru dihitung saat pesanan ditandai sudah diserahkan.',
+    example: 'Rias pengantin Rp3,5 juta dengan uang muka Rp1 juta untuk acara bulan depan: bulan ini tercatat utang Rp1 juta, bulan depan tercatat penjualan Rp3,5 juta.',
+  },
+  {
+    term: 'Upah pemilik',
+    meaning:
+      'Bayaran yang pantas untuk tenaga pemilik sendiri. Sering lupa dihitung, sehingga usaha terlihat untung padahal pemiliknya bekerja dengan upah di bawah wajar.',
+  },
+  {
+    term: 'Utang',
+    meaning: 'Uang yang masih harus dibayar usaha Anda, misalnya ke pemasok atau penitip.',
+  },
+];

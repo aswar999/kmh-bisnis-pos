@@ -77,3 +77,22 @@ test('simulasi campuran punya dua unit dan bagi hasil terapis', () => {
   assert.ok(s.sales.some((x) => x.totalOperatorShare > 0));
   assert.ok(s.sales.some((x) => new Set(x.lines.map((l) => l.unitId)).size === 2), 'nota gabungan dua unit');
 });
+
+test('setiap jenis usaha punya skala kecil dan skala besar', () => {
+  for (const group of ['Usaha Produk', 'Usaha Jasa', 'Produk dan Jasa']) {
+    const inGroup = DEMO_SCENARIOS.filter((s) => s.group === group);
+    assert.equal(inGroup.length, 2, group);
+    const [kecil, besar] = inGroup.map((s) => createDemoState(s.id, NOW));
+    assert.ok(besar.sales.length >= 100, `${group}: skala besar punya ratusan nota (${besar.sales.length})`);
+    assert.ok(besar.sales.length > kecil.sales.length * 5, `${group}: besar jauh lebih ramai`);
+    assert.ok(besar.catalog.length > kecil.catalog.length, `${group}: menu skala besar lebih banyak`);
+  }
+});
+
+test('simulasi besar menyertakan piutang dan utang pemasok', () => {
+  for (const id of ['produk_besar', 'jasa_besar', 'campuran_besar'] as const) {
+    const s = createDemoState(id, NOW);
+    assert.ok(s.sales.some((x) => x.remainingDebt > 0), `${id} punya piutang`);
+    assert.ok(s.payables.length > 0, `${id} punya utang`);
+  }
+});

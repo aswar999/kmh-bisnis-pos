@@ -1,4 +1,4 @@
-import { FixedAsset, SaleTransaction } from '../types/models';
+import { CashLedgerEntry, FixedAsset, SaleTransaction } from '../types/models';
 
 /** Nota yang dibatalkan tidak dihitung di omzet, HPP, bagi hasil, maupun piutang. */
 export function isActiveSale(sale: SaleTransaction): boolean {
@@ -34,4 +34,27 @@ export function depreciationInPeriod(asset: FixedAsset, fromIso: string | undefi
 /** Nilai buku aset (harga beli - akumulasi penyusutan). */
 export function bookValue(asset: FixedAsset, atIso: string): number {
   return Math.max(0, asset.cost - accumulatedDepreciation(asset, atIso));
+}
+
+/**
+ * Bagian biaya yang menjadi beban dalam satu periode. Biaya biasa dibebankan pada tanggalnya.
+ * Biaya dibayar di muka (coversMonths > 1, mis. sewa setahun) dibebankan rata per hari
+ * selama masanya, dan hanya sampai `toIso` (bulan yang belum berjalan belum menjadi beban).
+ */
+export function expenseInPeriod(entry: CashLedgerEntry, fromIso: string | undefined, toIso: string): number {
+  const at = new Date(entry.createdAt).getTime();
+  const to = new Date(toIso).getTime();
+  const from = fromIso ? new Date(fromIso).getTime() : -Infinity;
+  const months = entry.coversMonths || 0;
+  if (months <= 1) return at >= from && at <= to ? entry.amount : 0;
+  const end = at + months * AVG_DAYS_PER_MONTH * DAY_MS;
+  const overlap = Math.max(0, Math.min(end, to) - Math.max(at, from));
+  return Math.round((entry.amount * overlap) / (end - at));
+}
+
+/** Sisa biaya dibayar di muka yang belum menjadi beban (aset "beban dibayar di muka"). */
+export function prepaidRemaining(entry: CashLedgerEntry, atIso: string): number {
+  if (!entry.coversMonths || entry.coversMonths <= 1) return 0;
+  if (new Date(entry.createdAt).getTime() > new Date(atIso).getTime()) return entry.amount;
+  return Math.max(0, entry.amount - expenseInPeriod(entry, undefined, atIso));
 }

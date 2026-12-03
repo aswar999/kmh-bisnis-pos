@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -14,6 +14,7 @@ import {
   A11yField,
   A11yText,
   useAccessibleTheme,
+  A11ySwitchRow,
 } from '../components/A11yPrimitives';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
@@ -21,10 +22,17 @@ import {
   formatRpLisan,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
-import { announceShort, triggerHaptic } from '../services/a11yFeedback';
+import { suggestCashAmounts } from '../utils/cash';
+import { cue } from '../services/sounds';
+import { actionProps, useActionSheet } from '../components/actions';
+import { captureRef } from 'react-native-view-shot';
+import { ReceiptSnapshot, ReceiptSnapshotHandle } from '../components/ReceiptSnapshot';
+import { announceShort, notify, triggerHaptic } from '../services/a11yFeedback';
 import {
   printSaleReceiptBluetooth,
   shareReceiptViaWhatsApp,
+  shareReceiptImage,
+  canShareReceiptImage,
 } from '../services/bluetoothPrinter';
 import { MenuItemEditor } from '../components/MenuItemEditor';
 import { SalesHistorySheet } from '../components/SalesHistorySheet';
@@ -55,6 +63,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
   const [discountInput, setDiscountInput] = useState<string>('0');
   const [paidInput, setPaidInput] = useState<string>('');
+  const [paidErr, setPaidErr] = useState('');
+  const [isPreorder, setIsPreorder] = useState(false);
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [saleNotes, setSaleNotes] = useState<string>('');
@@ -72,6 +82,8 @@ export const LiveKasirScreen: React.FC = () => {
   // Uang muka Pre-Order bisa dibayar tunai, QRIS, atau transfer -> masuk ke dompet yang sesuai
   const [poDpWalletId, setPoDpWalletId] = useState<string>('wal-tunai');
   const [shiftCashInput, setShiftCashInput] = useState('200000');
+  const receiptShotRef = useRef<ReceiptSnapshotHandle>(null);
+  const actionSheet = useActionSheet();
   const [shiftStockSource, setShiftStockSource] = useState<'booth' | 'basecamp'>('booth');
 
   const activeShift = useMemo(
@@ -126,11 +138,11 @@ export const LiveKasirScreen: React.FC = () => {
     if (item.kind === 'barang_jadi') {
       const inCartQty = cart.find((p) => p.catalogItemId === item.id)?.quantity || 0;
       if (inCartQty + 1 > item.finishedStock) {
-        triggerHaptic('warning', a11y.hapticFeedback);
-        announceShort(
+        notify(
           item.finishedStock <= 0
             ? `${item.shortSpokenName} habis`
-            : `Stok ${item.shortSpokenName} tinggal ${item.finishedStock}`
+            : `Stok ${item.shortSpokenName} tinggal ${item.finishedStock}`,
+          'warning'
         );
         return;
       }
@@ -140,7 +152,7 @@ export const LiveKasirScreen: React.FC = () => {
       const existing = prev.find((p) => p.catalogItemId === item.id);
       const nextQty = existing ? existing.quantity + 1 : 1;
 
-      triggerHaptic('tap', a11y.hapticFeedback);
+      cue('add');
       announceShort(`${item.shortSpokenName}, ${nextQty}`);
 
       if (existing) {
@@ -175,10 +187,10 @@ export const LiveKasirScreen: React.FC = () => {
       const existing = prev.find((p) => p.catalogItemId === item.id);
       if (!existing) return prev;
       const nextQty = existing.quantity - 1;
-      triggerHaptic('tap', a11y.hapticFeedback);
+      cue('remove');
 
       if (nextQty <= 0) {
-        announceShort(`${item.shortSpokenName}, 0, dihapus`);
+        announceShort(`${item.shortSpokenName} dihapus dari pesanan`);
         return prev.filter((p) => p.catalogItemId !== item.id);
       }
       announceShort(`${item.shortSpokenName}, ${nextQty}`);
@@ -210,13 +222,12 @@ export const LiveKasirScreen: React.FC = () => {
       )
     );
     setEditingCartItemId(null);
-    announceShort('Detail item disimpan');
+    notify('Detail item disimpan', 'success');
   };
 
   const openCheckoutSheet = () => {
     if (cart.length === 0) {
-      triggerHaptic('warning', a11y.hapticFeedback);
-      announceShort('Keranjang masih kosong');
+      notify('Keranjang masih kosong', 'error');
       return;
     }
     setPaymentMethod('tunai');
@@ -225,8 +236,15 @@ export const LiveKasirScreen: React.FC = () => {
     setCheckoutOpen(true);
   };
 
+  const handleRemoveLine = (item: CatalogMenuItem) => {
+    cue('remove');
+    setCart((prev) => prev.filter((p) => p.catalogItemId !== item.id));
+    announceShort(`${item.shortSpokenName} dihapus dari pesanan`);
+  };
+
   const handleQuickCashSelect = (amount: number) => {
     setPaidInput(String(amount));
+    setPaidErr('');
     triggerHaptic('tap', a11y.hapticFeedback);
     const change = Math.max(0, amount - finalBillTotal);
     announceShort(`Kembalian ${formatRpLisan(change)}`);
@@ -239,8 +257,8 @@ export const LiveKasirScreen: React.FC = () => {
 
   const handleCompleteSale = async () => {
     if (isCashUnderpaid) {
-      triggerHaptic('warning', a11y.hapticFeedback);
-      announceShort('Uang tunai diterima kurang dari total tagihan');
+      setPaidErr('Uang tunai diterima kurang dari total tagihan');
+      notify('Uang tunai diterima kurang dari total tagihan', 'error');
       return;
     }
 
@@ -265,10 +283,11 @@ export const LiveKasirScreen: React.FC = () => {
       cashierName: activeShift?.cashierName || 'Kasir',
       eventName: activeShift?.eventName || 'Toko',
       stockSource: activeShift?.stockSource || 'booth',
+      isPreorder: paymentMethod === 'piutang_po' && isPreorder,
     });
 
-    triggerHaptic('success', a11y.hapticFeedback);
     setCart([]);
+    setIsPreorder(false);
     setCustomerName('');
     setCustomerPhone('');
     setSaleNotes('');
@@ -276,15 +295,15 @@ export const LiveKasirScreen: React.FC = () => {
     setCompletedSale(sale);
 
     if (sale.paymentMethod === 'tunai' && sale.changeAmount > 0) {
-      announceShort(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}`);
+      notify(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}`, 'success', 'paid');
     } else {
-      announceShort('Transaksi berhasil disimpan');
+      notify('Transaksi berhasil disimpan', 'success', 'paid');
     }
 
     if (printer.autoPrintOnCheckout) {
       const res = await printSaleReceiptBluetooth(sale, printer);
       setPrintStatusBanner(res.message);
-      announceShort(res.message);
+      notify(res.message, res.ok ? 'success' : 'error');
     } else {
       setPrintStatusBanner('');
     }
@@ -331,16 +350,17 @@ export const LiveKasirScreen: React.FC = () => {
 
           {lastRecordedSale ? (
             <View style={[styles.reprintBar, { borderTopColor: palette.border }]}>
-              <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }}>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
                 Nota terakhir: {lastRecordedSale.invoiceNumber} ({formatRp(lastRecordedSale.totalAmount)})
               </A11yText>
+              <View style={styles.reprintButtons}>
               <A11yButton
                 compact
                 variant="outline"
                 label="Riwayat Nota"
                 accessibilityHint="Melihat, mencetak ulang, atau membatalkan nota"
                 onPress={() => setHistoryOpen(true)}
-                style={{ marginRight: 8 }}
+                style={{ flex: 1, marginRight: 8 }}
               />
               <A11yButton
                 compact
@@ -349,9 +369,11 @@ export const LiveKasirScreen: React.FC = () => {
                 accessibilityLabel={`Cetak ulang nota terakhir ${lastRecordedSale.invoiceNumber}`}
                 onPress={async () => {
                   const res = await printSaleReceiptBluetooth(lastRecordedSale, printer);
-                  announceShort(res.message);
+                  notify(res.message, res.ok ? 'success' : 'error');
                 }}
+                style={{ flex: 1 }}
               />
+              </View>
             </View>
           ) : null}
         </A11yCard>
@@ -373,6 +395,7 @@ export const LiveKasirScreen: React.FC = () => {
               key={tab.id}
               compact
               variant="secondary"
+              role="tab"
               selected={unitFilter === tab.id}
               label={tab.label}
               accessibilityLabel={`Filter ${tab.label}`}
@@ -436,8 +459,23 @@ export const LiveKasirScreen: React.FC = () => {
                 accessibilityLabel={`${item.name}, harga ${formatRpLisan(item.sellingPrice)}${
                   item.kind === 'barang_jadi' && item.finishedStock <= 0 ? ', stok habis' : ''
                 }${qty > 0 ? `, di keranjang ${qty} ${item.unitLabel}` : ''}`}
-                accessibilityHint="Ketuk dua kali untuk menambah 1 ke keranjang"
+                accessibilityHint={
+                  inCart
+                    ? 'Ketuk dua kali untuk menambah 1. Kurangi, hapus, atau atur petugas ada di menu Tindakan'
+                    : 'Ketuk dua kali untuk menambah 1 ke pesanan'
+                }
                 onPress={() => handleAddOne(item)}
+                {...actionProps(
+                  actionSheet,
+                  item.name,
+                  inCart
+                    ? [
+                        { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
+                        { key: 'petugas', label: 'Atur petugas dan catatan', onPress: () => openLineDetailModal(inCart) },
+                        { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
+                      ]
+                    : []
+                )}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
               >
                 <View style={{ flex: 1, paddingRight: 10 }}>
@@ -474,7 +512,12 @@ export const LiveKasirScreen: React.FC = () => {
 
               {/* Kontrol Kurangi / Tambah / Pilih Petugas hanya muncul saat item ada di keranjang */}
               {inCart ? (
-                <View style={[styles.cartInlineControls, { borderTopColor: palette.border }]}>
+                // Tombol untuk pengguna awas. TalkBack memakai menu Tindakan pada kartu, supaya satu kartu satu fokus.
+                <View
+                  importantForAccessibility="no-hide-descendants" aria-hidden
+                  accessibilityElementsHidden
+                  style={[styles.cartInlineControls, { borderTopColor: palette.border }]}
+                >
                   <View style={styles.stepperRow}>
                     <A11yButton
                       compact
@@ -567,7 +610,7 @@ export const LiveKasirScreen: React.FC = () => {
               accessibilityLabel="Kosongkan seluruh keranjang"
               onPress={() => {
                 setCart([]);
-                announceShort('Keranjang dikosongkan');
+                notify('Keranjang dikosongkan', 'success');
               }}
               style={{ marginLeft: 8, minHeight: Math.round(58 * scale) }}
             />
@@ -603,6 +646,7 @@ export const LiveKasirScreen: React.FC = () => {
                   key={op.id}
                   compact
                   variant="secondary"
+                  role="radio"
                   selected={itemOperatorIdDraft === op.id}
                   label={op.name}
                   onPress={() => setItemOperatorIdDraft(op.id)}
@@ -682,12 +726,13 @@ export const LiveKasirScreen: React.FC = () => {
                 { id: 'tunai', label: 'Tunai' },
                 { id: 'qris', label: 'QRIS' },
                 { id: 'transfer', label: 'Transfer Bank' },
-                { id: 'piutang_po', label: 'Pre-Order / Kasbon' },
+                { id: 'piutang_po', label: 'Bayar Nanti (Kasbon)' },
               ] as { id: PaymentMethod; label: string }[]
             ).map((m) => (
               <A11yButton
                 key={m.id}
                 variant="secondary"
+                role="radio"
                 selected={paymentMethod === m.id}
                 label={m.label}
                 onPress={() => {
@@ -719,13 +764,8 @@ export const LiveKasirScreen: React.FC = () => {
               <View style={styles.wrapRow}>
                 {[
                   { label: `Uang Pas (${formatRp(finalBillTotal)})`, val: finalBillTotal },
-                  { label: 'Rp 20.000', val: 20_000 },
-                  { label: 'Rp 50.000', val: 50_000 },
-                  { label: 'Rp 100.000', val: 100_000 },
-                  { label: 'Rp 150.000', val: 150_000 },
-                ]
-                  .filter((opt, idx) => idx === 0 || opt.val >= finalBillTotal)
-                  .map((opt) => (
+                  ...suggestCashAmounts(finalBillTotal).map((v) => ({ label: formatRp(v), val: v })),
+                ].map((opt) => (
                     <A11yButton
                       key={opt.label}
                       compact
@@ -742,7 +782,11 @@ export const LiveKasirScreen: React.FC = () => {
                 label="Atau Ketik Uang Tunai Diterima (Rp)"
                 keyboardType="numeric"
                 value={paidInput}
-                onChangeText={setPaidInput}
+                error={paidErr}
+                onChangeText={(v) => {
+                  setPaidInput(v);
+                  setPaidErr('');
+                }}
               />
 
               <A11yCard
@@ -770,8 +814,14 @@ export const LiveKasirScreen: React.FC = () => {
 
           {paymentMethod === 'piutang_po' ? (
             <View>
+              <A11ySwitchRow
+                label="Diserahkan nanti (pesanan)"
+                description="Nyalakan bila barang atau jasa belum diserahkan hari ini, mis. rias pengantin atau pesanan kue. Uang muka dicatat sebagai titipan pelanggan, dan penjualan baru dihitung saat diserahkan."
+                value={isPreorder}
+                onValueChange={setIsPreorder}
+              />
               <A11yField
-                label="Nama Pemesan Pre-Order / Kasbon (Wajib untuk Piutang)"
+                label="Nama Pelanggan (wajib untuk bayar nanti)"
                 placeholder="Misal: Pak Budi / Ibu Rina"
                 value={customerName}
                 onChangeText={setCustomerName}
@@ -800,6 +850,7 @@ export const LiveKasirScreen: React.FC = () => {
                         key={w.id}
                         compact
                         variant="secondary"
+                        role="radio"
                         selected={poDpWalletId === w.id}
                         label={w.name}
                         accessibilityLabel={`DP masuk ke ${w.name}`}
@@ -837,7 +888,7 @@ export const LiveKasirScreen: React.FC = () => {
             variant="primary"
             disabled={isCashUnderpaid}
             label={`Selesaikan Transaksi (${formatRp(finalBillTotal)})`}
-            accessibilityHint="Menyimpan penjualan ke SQLite, memotong stok, dan mencetak struk bila cetak otomatis aktif"
+            accessibilityHint="Menyimpan penjualan, memotong stok, dan mencetak struk bila cetak otomatis aktif"
             onPress={handleCompleteSale}
             style={{ marginTop: 10 }}
           />
@@ -894,19 +945,39 @@ export const LiveKasirScreen: React.FC = () => {
                   onPress={async () => {
                     const res = await printSaleReceiptBluetooth(completedSale, printer);
                     setPrintStatusBanner(res.message);
-                    announceShort(res.message);
+                    notify(res.message, res.ok ? 'success' : 'error');
                   }}
                   style={{ marginBottom: 10 }}
                 />
 
                 <A11yButton
                   variant="outline"
-                  label="Kirim Nota via WhatsApp"
-                  onPress={() =>
-                    shareReceiptViaWhatsApp(completedSale, printer, completedSale.customerPhone)
+                  label="Kirim Struk via WhatsApp"
+                  accessibilityHint={
+                    canShareReceiptImage()
+                      ? 'Mengirim gambar struk beserta teksnya yang bisa dibaca pembaca layar'
+                      : 'Mengirim struk dalam bentuk teks'
                   }
+                  onPress={async () => {
+                    if (canShareReceiptImage() && receiptShotRef.current) {
+                      try {
+                        const uri = await captureRef(receiptShotRef, { format: 'png', quality: 1, result: 'tmpfile' });
+                        const res = await shareReceiptImage(uri, completedSale, printer, completedSale.customerPhone);
+                        notify(res.message, res.ok ? 'success' : 'error');
+                        return;
+                      } catch {
+                        notify('Gambar struk gagal dibuat, struk dikirim sebagai teks', 'error');
+                      }
+                    }
+                    await shareReceiptViaWhatsApp(completedSale, printer, completedSale.customerPhone);
+                  }}
                   style={{ marginBottom: 12 }}
                 />
+
+                {/* Struk untuk dijadikan gambar, di luar layar */}
+                <View pointerEvents="none" style={styles.offscreen}>
+                  <ReceiptSnapshot ref={receiptShotRef} sale={completedSale} printer={printer} />
+                </View>
 
                 <A11yButton
                   variant="primary"
@@ -935,7 +1006,7 @@ export const LiveKasirScreen: React.FC = () => {
             ]}
           >
             <A11yText variant="section" isHeader style={{ marginBottom: 12 }}>
-              {activeShift ? 'Rekonsiliasi Tutup Shift Kasir' : 'Buka Shift Kasir Baru'}
+              {activeShift ? 'Tutup Shift dan Hitung Uang' : 'Buka Shift Kasir Baru'}
             </A11yText>
 
             {activeShift ? (
@@ -944,7 +1015,8 @@ export const LiveKasirScreen: React.FC = () => {
                   Lokasi: {activeShift.eventName} | Modal Awal Laci: {formatRp(activeShift.openingCash)}
                 </A11yText>
                 <A11yField
-                  label="Hitung Uang Tunai Fisik Aktual di Laci Saat Ini (Rp)"
+                  label="Total Tunai Aktual di Laci (Rp)"
+                  accessibilityHint="Hitung semua uang tunai di laci kasir, lalu ketik jumlahnya. Aplikasi akan membandingkannya dengan catatan penjualan."
                   keyboardType="numeric"
                   value={shiftCashInput}
                   onChangeText={setShiftCashInput}
@@ -958,12 +1030,12 @@ export const LiveKasirScreen: React.FC = () => {
                   />
                   <A11yButton
                     variant="primary"
-                    label="Tutup Shift & Rekonsiliasi"
+                    label="Tutup Shift"
                     onPress={() => {
                       const actual = parseInt(shiftCashInput.replace(/\D/g, '') || '0', 10);
                       closeActiveShift(actual);
                       setShiftModalOpen(false);
-                      announceShort('Shift kasir berhasil ditutup');
+                      notify('Shift kasir berhasil ditutup', 'success');
                     }}
                     style={{ flex: 1 }}
                   />
@@ -994,6 +1066,7 @@ export const LiveKasirScreen: React.FC = () => {
                   <A11yButton
                     compact
                     variant="secondary"
+                    role="radio"
                     selected={shiftStockSource === 'booth'}
                     label="Stok Toko/Stan"
                     onPress={() => setShiftStockSource('booth')}
@@ -1002,6 +1075,7 @@ export const LiveKasirScreen: React.FC = () => {
                   <A11yButton
                     compact
                     variant="secondary"
+                    role="radio"
                     selected={shiftStockSource === 'basecamp'}
                     label="Gudang"
                     onPress={() => setShiftStockSource('basecamp')}
@@ -1022,7 +1096,7 @@ export const LiveKasirScreen: React.FC = () => {
                       const modalAwal = parseInt(shiftCashInput.replace(/\D/g, '') || '0', 10);
                       openNewShift(shiftCashierInput, shiftEventInput, modalAwal, shiftStockSource);
                       setShiftModalOpen(false);
-                      announceShort('Shift kasir baru dibuka');
+                      notify('Shift kasir baru dibuka', 'success');
                     }}
                     style={{ flex: 1 }}
                   />
@@ -1056,9 +1130,14 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 10,
     borderTopWidth: 1,
+  },
+  offscreen: {
+    position: 'absolute',
+    left: -10000,
+    top: 0,
+  },
+  reprintButtons: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   filterRow: {
     paddingVertical: 6,

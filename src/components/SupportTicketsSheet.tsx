@@ -31,7 +31,7 @@ import {
   replyTicket,
 } from '../services/supportApi';
 import { clearRecentErrors, getRecentErrors } from '../services/errorLog';
-import { announceShort, triggerHaptic } from '../services/a11yFeedback';
+import { notify, triggerHaptic } from '../services/a11yFeedback';
 import { formatWaktuSingkat } from '../utils/formatters';
 
 type View_ = 'list' | 'new' | 'detail';
@@ -67,6 +67,7 @@ export const SupportTicketsSheet: React.FC<{
   const [itemId, setItemId] = useState<number | null>(null);
   const [priority, setPriority] = useState('medium');
   const [title, setTitle] = useState('');
+  const [fieldErr, setFieldErr] = useState<Record<string, string | undefined>>({});
   const [description, setDescription] = useState('');
   const [contact, setContact] = useState('');
   const [oath, setOath] = useState(false);
@@ -169,14 +170,16 @@ export const SupportTicketsSheet: React.FC<{
     const invalid = validateNewTicket(input);
     if (invalid) {
       setError(invalid.message);
-      announceShort(invalid.message);
+      setFieldErr({ [invalid.field]: invalid.message });
+      notify(invalid.message, 'error');
       return;
     }
     const [context, errors] = await Promise.all([collectReportContext(), getRecentErrors()]);
     const diag = buildDiagnostics(context, errors, includeErrors);
     setError('');
     setReview({ input: { ...input, diagnostics: diag }, diag });
-    announceShort('Periksa isi tiket, lalu tekan Kirim Tiket');
+    setFieldErr({});
+    notify('Periksa isi tiket, lalu tekan Kirim Tiket', 'info');
   };
 
   const submit = async () => {
@@ -187,7 +190,7 @@ export const SupportTicketsSheet: React.FC<{
       const r = await createTicket(review.input);
       if (review.diag.errors.length > 0) await clearRecentErrors();
       triggerHaptic('success', true);
-      announceShort(r.message);
+      notify(r.message, 'success', 'sent');
       setTitle('');
       setDescription('');
       setContact('');
@@ -196,7 +199,7 @@ export const SupportTicketsSheet: React.FC<{
       setInfo(r.message);
     } catch (e) {
       setError(errText(e));
-      announceShort(errText(e));
+      notify(errText(e), 'error');
     } finally {
       setBusy(false);
     }
@@ -209,14 +212,14 @@ export const SupportTicketsSheet: React.FC<{
     setInfo('');
     try {
       const r = await fn();
-      announceShort(r.message);
+      notify(r.message, 'success', 'sent');
       after();
       const fresh = await fetchTicket(ticket.id);
       setTicket(fresh);
       setInfo(r.message);
     } catch (e) {
       setError(errText(e));
-      announceShort(errText(e));
+      notify(errText(e), 'error');
     } finally {
       setBusy(false);
     }
@@ -336,6 +339,7 @@ export const SupportTicketsSheet: React.FC<{
                       key={c.value}
                       compact
                       variant="secondary"
+                      role="radio"
                       selected={category === c.value}
                       label={c.label}
                       onPress={() => {
@@ -360,6 +364,7 @@ export const SupportTicketsSheet: React.FC<{
                             key={it.id}
                             compact
                             variant="outline"
+                            role="radio"
                             selected={itemId === it.id}
                             label={it.name}
                             onPress={() => setItemId(it.id)}
@@ -379,6 +384,7 @@ export const SupportTicketsSheet: React.FC<{
                       key={p.value}
                       compact
                       variant="outline"
+                      role="radio"
                       selected={priority === p.value}
                       label={p.label}
                       accessibilityLabel={`Prioritas ${p.label}`}
@@ -392,6 +398,7 @@ export const SupportTicketsSheet: React.FC<{
                   label="Judul"
                   placeholder="mis. Aplikasi tertutup saat bayar"
                   value={title}
+                  error={fieldErr.title}
                   onChangeText={setTitle}
                   maxLength={LIMITS.title}
                 />
@@ -400,6 +407,7 @@ export const SupportTicketsSheet: React.FC<{
                   helperText="Ceritakan apa yang terjadi dan langkah sebelum masalah muncul. Paling sedikit 10 karakter."
                   multiline
                   value={description}
+                  error={fieldErr.description}
                   onChangeText={setDescription}
                   maxLength={LIMITS.description}
                 />
@@ -416,7 +424,9 @@ export const SupportTicketsSheet: React.FC<{
                     <A11yButton
                       compact
                       variant="outline"
+                      role="switch"
                       selected={includeErrors}
+                      accessibilityLabel={`Lampirkan ${errorCount} catatan error`}
                       label={`Lampirkan ${errorCount} catatan error: ${includeErrors ? 'ya' : 'tidak'}`}
                       onPress={() => setIncludeErrors((v) => !v)}
                     />
@@ -428,7 +438,9 @@ export const SupportTicketsSheet: React.FC<{
                 </A11yText>
                 <A11yButton
                   variant="outline"
+                  role="checkbox"
                   selected={oath}
+                  accessibilityLabel={opts.oath}
                   label={`${oath ? 'Dicentang' : 'Belum dicentang'}: ${opts.oath}`}
                   onPress={() => setOath((v) => !v)}
                   style={{ marginBottom: 12 }}
@@ -571,6 +583,7 @@ export const SupportTicketsSheet: React.FC<{
                           key={n}
                           compact
                           variant="outline"
+                          role="radio"
                           selected={rating === n}
                           label={String(n)}
                           accessibilityLabel={`Nilai ${n} dari 5`}

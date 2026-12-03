@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
   A11yButton,
   A11yCard,
+  A11ySwitchRow,
   A11yField,
   A11yText,
   useAccessibleTheme,
@@ -20,11 +21,13 @@ import {
   createKmhSpreadsheetDirect,
   extractSpreadsheetId,
 } from '../services/googleSheetsDirectSync';
-import { announceShort, confirmAction } from '../services/a11yFeedback';
+import { announceShort, notify, confirmAction } from '../services/a11yFeedback';
 import { BusinessUnitType } from '../types/models';
 import { formatWaktuSingkat } from '../utils/formatters';
 import { SupportTicketsSheet } from '../components/SupportTicketsSheet';
-import { DEMO_SCENARIOS } from '../data/demoScenarios';
+import { DEMO_GROUPS, DEMO_SCENARIOS } from '../data/demoScenarios';
+import { pickBusinessLogo } from '../services/businessLogo';
+import { cue } from '../services/sounds';
 import {
   applyInAppUpdate,
   AppUpdateInfo,
@@ -39,7 +42,14 @@ const GOOGLE_DISCOVERY = {
   tokenEndpoint: 'https://oauth2.googleapis.com/token',
 };
 
-export const PrinterAndCloudScreen: React.FC = () => {
+export type SettingsSection = 'usaha' | 'bantuan' | 'tampilan' | 'suara' | 'struk' | 'sinkron' | 'pembaruan' | 'data';
+
+/**
+ * Isi halaman Pengaturan. Tiap kelompok dibuka sebagai halaman sendiri dari daftar Pengaturan
+ * (src/app/pengaturan/[bagian].tsx). Tanpa section, semua kelompok tampil (cadangan).
+ */
+export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({ section }) => {
+  const show = (k: SettingsSection) => !section || section === k;
   const {
     printer,
     a11y,
@@ -58,6 +68,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
   const { palette } = useAccessibleTheme();
   const [businessNameDraft, setBusinessNameDraft] = useState(state.businessName);
   const [newUnitName, setNewUnitName] = useState('');
+  const [unitErr, setUnitErr] = useState('');
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const [newUnitType, setNewUnitType] = useState<BusinessUnitType>('campuran');
 
@@ -78,9 +89,9 @@ export const PrinterAndCloudScreen: React.FC = () => {
       sheetsConfig.oauthClientIdAndroid.trim() || sheetsConfig.oauthClientIdWeb.trim();
     if (!clientId) {
       const msg =
-        'Masukkan Google OAuth Client ID terlebih dahulu, atau tempel Access Token Google langsung di kolom bawah.';
+        'Masuk dengan Google belum disiapkan. Isi Client ID Google atau token akses di kolom pengembang.';
       setSyncStatusMsg(msg);
-      announceShort(msg);
+      notify(msg, 'error');
       return;
     }
 
@@ -104,7 +115,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
         });
         const okMsg = 'Login Google berhasil! Token akses tersimpan.';
         setSyncStatusMsg(okMsg);
-        announceShort(okMsg);
+        notify(okMsg, 'success');
       }
     } catch (err) {
       setSyncStatusMsg(`Login Google gagal: ${String(err)}`);
@@ -117,15 +128,16 @@ export const PrinterAndCloudScreen: React.FC = () => {
       contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
       keyboardShouldPersistTaps="handled"
     >
-      <A11yText variant="title" isHeader style={{ marginBottom: 10 }}>
-        Pengaturan
-      </A11yText>
 
       {/* BAGIAN 0: PROFIL USAHA (UNTUK SEMUA JENIS USAHA) */}
+      {show('usaha') ? (
       <A11yCard>
-        <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
           Profil Usaha
-        </A11yText>
+          </A11yText>
+        ) : null}
         <A11yField
           label="Nama usaha"
           value={businessNameDraft}
@@ -134,7 +146,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
             const clean = businessNameDraft.trim();
             if (clean && clean !== state.businessName) {
               updateBusinessName(clean);
-              announceShort('Nama usaha disimpan');
+              notify('Nama usaha disimpan', 'success');
             }
           }}
         />
@@ -163,7 +175,11 @@ export const PrinterAndCloudScreen: React.FC = () => {
           label="Tambah unit baru"
           placeholder="mis. Cabang Kampus"
           value={newUnitName}
-          onChangeText={setNewUnitName}
+          error={unitErr}
+          onChangeText={(v) => {
+            setNewUnitName(v);
+            setUnitErr('');
+          }}
         />
         <View style={styles.wrapRow}>
           {(
@@ -177,6 +193,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
               key={t.id}
               compact
               variant="secondary"
+              role="radio"
               selected={newUnitType === t.id}
               label={t.label}
               accessibilityLabel={`Jenis unit baru: ${t.label}`}
@@ -191,20 +208,26 @@ export const PrinterAndCloudScreen: React.FC = () => {
           label="+ Tambah Unit"
           onPress={() => {
             if (!newUnitName.trim()) {
-              announceShort('Isi nama unit terlebih dahulu');
+              setUnitErr('Isi nama unit terlebih dahulu');
+              notify('Isi nama unit terlebih dahulu', 'error');
               return;
             }
             addBusinessUnit(newUnitName, newUnitType);
-            announceShort(`Unit ${newUnitName.trim()} ditambahkan`);
+            notify(`Unit ${newUnitName.trim()} ditambahkan`, 'success');
             setNewUnitName('');
           }}
         />
       </A11yCard>
+      ) : null}
 
+      {show('bantuan') ? (
       <A11yCard>
-        <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
           Bantuan
-        </A11yText>
+          </A11yText>
+        ) : null}
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
           Ada yang salah, aplikasi tertutup sendiri, atau punya saran? Buat tiket, lalu tim membalas di sini.
         </A11yText>
@@ -215,25 +238,31 @@ export const PrinterAndCloudScreen: React.FC = () => {
           onPress={() => setBugReportOpen(true)}
         />
       </A11yCard>
+      ) : null}
 
+      {show('tampilan') ? (
       <A11yCard>
-        <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-          1. Tampilan & Aksesibilitas (TalkBack & Low Vision)
-        </A11yText>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
+          Tema dan Ukuran
+          </A11yText>
+        ) : null}
 
         <A11yText variant="body" bold style={{ marginBottom: 6 }}>
-          Tema Kontras Layar:
+          Tema warna
         </A11yText>
         <View style={styles.wrapRow}>
           {[
-            { id: 'kmh_light', label: 'Terang (AA+)' },
-            { id: 'high_dark', label: 'Gelap Kontras' },
-            { id: 'yellow_black', label: 'Kuning-Hitam (Low Vision AAA)' },
+            { id: 'kmh_light', label: 'Terang' },
+            { id: 'high_dark', label: 'Gelap' },
+            { id: 'yellow_black', label: 'Kuning di atas hitam' },
           ].map((t) => (
             <A11yButton
               key={t.id}
               compact
               variant="secondary"
+              role="radio"
               selected={a11y.theme === t.id}
               label={t.label}
               onPress={() => {
@@ -246,18 +275,19 @@ export const PrinterAndCloudScreen: React.FC = () => {
         </View>
 
         <A11yText variant="body" bold style={{ marginBottom: 6 }}>
-          Ukuran Teks & Tombol:
+          Ukuran teks dan tombol
         </A11yText>
         <View style={styles.wrapRow}>
           {[
-            { id: 'normal', label: 'Normal (100%)' },
-            { id: 'large', label: 'Besar (115%)' },
-            { id: 'xlarge', label: 'Ekstra Besar (130%)' },
+            { id: 'normal', label: 'Normal' },
+            { id: 'large', label: 'Besar' },
+            { id: 'xlarge', label: 'Sangat besar' },
           ].map((s) => (
             <A11yButton
               key={s.id}
               compact
               variant="secondary"
+              role="radio"
               selected={a11y.fontScale === s.id}
               label={s.label}
               onPress={() => {
@@ -269,35 +299,50 @@ export const PrinterAndCloudScreen: React.FC = () => {
           ))}
         </View>
 
-        <View style={styles.wrapRow}>
-          <A11yButton
-            compact
-            variant="outline"
-            selected={a11y.useDyslexicFont}
-            label={`Font OpenDyslexic: ${a11y.useDyslexicFont ? 'Aktif' : 'Nonaktif'}`}
-            onPress={() => {
-              const next = !a11y.useDyslexicFont;
-              updateA11y({ useDyslexicFont: next });
-              announceShort(`Font OpenDyslexic ${next ? 'diaktifkan' : 'dimatikan'}`);
-            }}
-            style={{ marginRight: 8, marginBottom: 8 }}
-          />
-          <A11yButton
-            compact
-            variant="outline"
-            selected={a11y.hapticFeedback}
-            label={`Getar Haptic Kasir: ${a11y.hapticFeedback ? 'Aktif' : 'Nonaktif'}`}
-            onPress={() => updateA11y({ hapticFeedback: !a11y.hapticFeedback })}
-            style={{ marginBottom: 8 }}
-          />
-        </View>
+        <A11ySwitchRow
+          label="Huruf OpenDyslexic"
+          description="Huruf khusus yang membantu sebagian pembaca disleksia."
+          value={a11y.useDyslexicFont}
+          onValueChange={(next) => updateA11y({ useDyslexicFont: next })}
+        />
       </A11yCard>
+      ) : null}
+
+      {show('suara') ? (
+      <A11yCard>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
+          Suara dan Getar
+          </A11yText>
+        ) : null}
+        <A11ySwitchRow
+          label="Suara hasil tindakan"
+          description="Bunyi pendek saat berhasil, gagal, atau transaksi lunas. Ikut mode senyap HP."
+          value={a11y.soundEffects !== false}
+          onValueChange={(next) => {
+            updateA11y({ soundEffects: next });
+            if (next) cue('success');
+          }}
+        />
+        <A11ySwitchRow
+          label="Getar"
+          description="Getar pendek padanan setiap suara, juga saat suara dimatikan."
+          value={a11y.hapticFeedback}
+          onValueChange={(next) => updateA11y({ hapticFeedback: next })}
+        />
+      </A11yCard>
+      ) : null}
 
       {/* BAGIAN 2: PRINTER THERMAL BLUETOOTH ESC/POS (58mm & 80mm ALA KASIR PINTAR) */}
+      {show('struk') ? (
       <A11yCard>
-        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
-          2. Printer Kasir Thermal Bluetooth (ESC/POS)
-        </A11yText>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          Printer Bluetooth
+          </A11yText>
+        ) : null}
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
           Mendukung printer thermal tanpa tinta 58mm (32 karakter) & 80mm (48 karakter) seperti Eppos, Panda, VSC, Iware, RPP02N.
         </A11yText>
@@ -311,6 +356,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
               key={w}
               compact
               variant="secondary"
+              role="radio"
               selected={printer.paperWidth === w}
               label={`${w} mm (${w === 58 ? '32 karakter - Saku' : '48 karakter - Meja'})`}
               onPress={() => updatePrinter({ paperWidth: w as 58 | 80 })}
@@ -323,7 +369,9 @@ export const PrinterAndCloudScreen: React.FC = () => {
           <A11yButton
             compact
             variant="outline"
+            role="switch"
             selected={printer.autoPrintOnCheckout}
+            accessibilityLabel="Cetak otomatis saat bayar lunas"
             label={`Cetak Otomatis Saat Bayar Lunas: ${printer.autoPrintOnCheckout ? 'YA' : 'TIDAK'}`}
             onPress={() =>
               updatePrinter({ autoPrintOnCheckout: !printer.autoPrintOnCheckout })
@@ -341,7 +389,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
               const res = await scanPairedBluetoothPrinters();
               setScannedDevices(res.devices);
               setPrinterMsg(res.message);
-              announceShort(res.message);
+              notify(res.message, res.ok ? 'success' : 'error');
             }}
             style={{ marginRight: 8, marginBottom: 8 }}
           />
@@ -352,7 +400,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
             onPress={async () => {
               const res = await printTestReceipt(printer);
               setPrinterMsg(res.message);
-              announceShort(res.message);
+              notify(res.message, res.ok ? 'success' : 'error');
             }}
             style={{ marginBottom: 8 }}
           />
@@ -368,6 +416,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
                 key={d.address}
                 compact
                 variant="outline"
+                role="radio"
                 selected={printer.printerAddress === d.address}
                 label={`${d.name || 'Printer Bluetooth'} (${d.address})`}
                 onPress={() => {
@@ -385,6 +434,57 @@ export const PrinterAndCloudScreen: React.FC = () => {
             Info Printer: {printerMsg}
           </A11yText>
         ) : null}
+
+        <A11yText variant="subheading" isHeader style={{ marginBottom: 6 }}>
+          Logo Usaha
+        </A11yText>
+        <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+          {printer.logoBase64
+            ? 'Logo sudah dipasang. Logo tampil di struk gambar WhatsApp dan di struk cetak.'
+            : 'Belum ada logo. Pilih gambar logo dari galeri supaya tampil di struk.'}
+        </A11yText>
+        {printer.logoBase64 ? (
+          <Image
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel="Logo usaha yang terpasang"
+            source={{ uri: `data:image/png;base64,${printer.logoBase64}` }}
+            style={styles.logoPreview}
+            resizeMode="contain"
+          />
+        ) : null}
+        <View style={styles.wrapRow}>
+          <A11yButton
+            compact
+            variant="outline"
+            label={printer.logoBase64 ? 'Ganti Logo' : 'Pilih Logo dari Galeri'}
+            onPress={async () => {
+              try {
+                const logo = await pickBusinessLogo();
+                if (!logo) return;
+                updatePrinter({ logoBase64: logo });
+                notify('Logo usaha dipasang', 'success');
+              } catch (err) {
+                notify(`Logo gagal dipasang: ${err instanceof Error ? err.message : String(err)}`, 'error');
+              }
+            }}
+            style={{ marginRight: 8, marginBottom: 8 }}
+          />
+          {printer.logoBase64 ? (
+            <A11yButton
+              compact
+              variant="outline"
+              label="Hapus Logo"
+              onPress={async () => {
+                const ok = await confirmAction('Hapus logo?', 'Struk akan dicetak tanpa logo.', 'Hapus Logo');
+                if (!ok) return;
+                updatePrinter({ logoBase64: undefined });
+                notify('Logo dihapus', 'success');
+              }}
+              style={{ marginBottom: 8 }}
+            />
+          ) : null}
+        </View>
 
         <A11yField
           label="Judul Header Struk"
@@ -407,18 +507,23 @@ export const PrinterAndCloudScreen: React.FC = () => {
           onChangeText={(v) => updatePrinter({ footerMessage: v })}
         />
       </A11yCard>
+      ) : null}
 
       {/* BAGIAN 3: SINKRONISASI LANGSUNG GOOGLE SHEETS REST API v4 (TANPA GOOGLE SCRIPT) */}
+      {show('sinkron') ? (
       <A11yCard>
-        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
-          3. Sinkronisasi Cepat Google Drive via Spreadsheet (REST API v4)
-        </A11yText>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          Cadangan ke Google Sheets
+          </A11yText>
+        ) : null}
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
           Terhubung langsung ke sheets.googleapis.com tanpa Google Apps Script (bebas cold-start). Mendukung deteksi hak akses Pengamat (Viewer) vs Pengurus (Editor) otomatis dari Google Drive.
         </A11yText>
 
         <A11yField
-          label="Google OAuth Client ID (Android / Web)"
+          label="Client ID Google (untuk pengembang)"
           helperText="Opsional untuk tombol Login Google satu ketuk"
           placeholder="xxxx.apps.googleusercontent.com"
           value={sheetsConfig.oauthClientIdAndroid}
@@ -428,13 +533,13 @@ export const PrinterAndCloudScreen: React.FC = () => {
         <A11yButton
           compact
           variant="secondary"
-          label="Login dengan Akun Google (OAuth 2.0)"
+          label="Masuk dengan Akun Google"
           onPress={handleGoogleOAuthLogin}
           style={{ marginBottom: 12 }}
         />
 
         <A11yField
-          label="Token Akses Google OAuth 2.0 (Bearer Token)"
+          label="Token Akses Google (untuk pengembang)"
           placeholder="ya29.a0..."
           value={sheetsConfig.accessToken}
           onChangeText={(v) => updateSheetsConfig({ accessToken: v, accessTokenExpiresAt: undefined })}
@@ -467,7 +572,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
                 });
               }
               setSyncStatusMsg(res.message);
-              announceShort(res.message);
+              notify(res.message, res.ok ? 'success' : 'error');
               setSyncBusy(false);
             }}
             style={{ marginRight: 8, marginBottom: 8 }}
@@ -491,7 +596,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
                 });
               }
               setSyncStatusMsg(res.message);
-              announceShort(res.message);
+              notify(res.message, res.ok ? 'success' : 'error');
               setSyncBusy(false);
             }}
             style={{ marginBottom: 8 }}
@@ -507,7 +612,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
               setSyncBusy(true);
               const res = await pushSyncToGoogleSheets();
               setSyncStatusMsg(res.message);
-              announceShort(res.message);
+              notify(res.message, res.ok ? 'success' : 'error');
               setSyncBusy(false);
             }}
             style={{ flex: 1, marginRight: 8, marginBottom: 8 }}
@@ -520,7 +625,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
               setSyncBusy(true);
               const res = await pullSyncFromGoogleSheets();
               setSyncStatusMsg(res.message);
-              announceShort(res.message);
+              notify(res.message, res.ok ? 'success' : 'error');
               setSyncBusy(false);
             }}
             style={{ flex: 1, marginBottom: 8 }}
@@ -550,12 +655,17 @@ export const PrinterAndCloudScreen: React.FC = () => {
           </A11yText>
         ) : null}
       </A11yCard>
+      ) : null}
 
       {/* BAGIAN 4: PEMBARUAN APLIKASI LANGSUNG DARI DALAM APLIKASI (GITHUB & OTA) */}
+      {show('pembaruan') ? (
       <A11yCard>
-        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
-          4. Pembaruan Aplikasi Otomatis (Via GitHub)
-        </A11yText>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          Pembaruan Aplikasi
+          </A11yText>
+        ) : null}
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
           Versi terpasang saat ini: v{getInstalledAppVersion()}. Aplikasi dapat memperbarui dirinya langsung dari dalam layar ini tanpa perlu membuka browser atau mengunduh ulang secara manual.
         </A11yText>
@@ -571,7 +681,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
               const info = await checkForAppUpdates();
               setUpdateCheckInfo(info.hasUpdate ? info : null);
               setUpdateStatusMsg(info.message);
-              announceShort(info.message);
+              notify(info.message, info.hasUpdate ? 'info' : 'success', info.hasUpdate ? 'notify' : false);
             }}
             style={{ marginRight: 8, marginBottom: 8 }}
           />
@@ -593,7 +703,7 @@ export const PrinterAndCloudScreen: React.FC = () => {
                 );
                 setDownloadPct(null);
                 setUpdateStatusMsg(res.message);
-                announceShort(res.message);
+                notify(res.message, res.ok ? 'success' : 'error');
               }}
               style={{ marginBottom: 8 }}
             />
@@ -606,37 +716,52 @@ export const PrinterAndCloudScreen: React.FC = () => {
           </A11yText>
         ) : null}
       </A11yCard>
+      ) : null}
 
       {/* BAGIAN 5: DATA CONTOH VS MULAI PEMBUKUAN BERSIH */}
+      {show('data') ? (
       <A11yCard>
-        <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
-          5. Mode Data Pembukuan
-        </A11yText>
+        {/* Judul kartu hanya di tampilan gabungan; halaman sendiri sudah punya judul di kepala */}
+        {!section ? (
+          <A11yText variant="section" isHeader style={{ marginBottom: 6 }}>
+          Data Simulasi dan Pengosongan
+          </A11yText>
+        ) : null}
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
           Simulasi usaha produk, jasa, atau keduanya berguna untuk belajar memakai fitur kasir dan
           laporan. Semua tombol di bawah MENGHAPUS semua data yang ada sekarang.
         </A11yText>
+        {DEMO_GROUPS.map((group) => (
+          <View key={group} style={{ marginBottom: 4 }}>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 6 }}>
+              {group}
+            </A11yText>
+            <View style={styles.wrapRow}>
+              {DEMO_SCENARIOS.filter((sc) => sc.group === group).map((sc) => (
+                <A11yButton
+                  key={sc.id}
+                  compact
+                  variant="outline"
+                  label={sc.label.includes('Besar') ? 'Skala Besar' : 'Skala Kecil'}
+                  accessibilityLabel={`Simulasi ${sc.label}`}
+                  accessibilityHint={sc.description}
+                  onPress={async () => {
+                    const ok = await confirmAction(
+                      `Ganti dengan simulasi ${sc.label}?`,
+                      `${sc.description} Semua menu, stok, dan transaksi saat ini akan dihapus dan diganti data simulasi. Tindakan ini tidak bisa dibatalkan.`,
+                      'Hapus & Muat Simulasi'
+                    );
+                    if (!ok) return;
+                    resetDemoOrEmpty('demo', sc.id);
+                    notify(`Simulasi ${sc.label} dimuat`, 'success');
+                  }}
+                  style={{ marginRight: 8, marginBottom: 8 }}
+                />
+              ))}
+            </View>
+          </View>
+        ))}
         <View style={styles.wrapRow}>
-          {DEMO_SCENARIOS.map((sc) => (
-            <A11yButton
-              key={sc.id}
-              compact
-              variant="outline"
-              label={`Simulasi ${sc.label}`}
-              accessibilityHint={sc.description}
-              onPress={async () => {
-                const ok = await confirmAction(
-                  `Ganti dengan simulasi ${sc.label}?`,
-                  'Semua menu, stok, dan transaksi saat ini akan dihapus dan diganti data simulasi. Tindakan ini tidak bisa dibatalkan.',
-                  'Hapus & Muat Simulasi'
-                );
-                if (!ok) return;
-                resetDemoOrEmpty('demo', sc.id);
-                announceShort(`Simulasi ${sc.label} dimuat`);
-              }}
-              style={{ marginRight: 8, marginBottom: 8 }}
-            />
-          ))}
           <A11yButton
             compact
             variant="danger"
@@ -649,12 +774,13 @@ export const PrinterAndCloudScreen: React.FC = () => {
               );
               if (!ok) return;
               resetDemoOrEmpty('clean');
-              announceShort('Semua data dikosongkan, siap untuk pembukuan nyata');
+              notify('Semua data dikosongkan, siap untuk pembukuan nyata', 'success');
             }}
             style={{ marginBottom: 8 }}
           />
         </View>
       </A11yCard>
+      ) : null}
 
       <SupportTicketsSheet visible={bugReportOpen} onClose={() => setBugReportOpen(false)} />
     </ScrollView>
@@ -662,6 +788,13 @@ export const PrinterAndCloudScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  logoPreview: {
+    width: 140,
+    height: 90,
+    marginBottom: 8,
+    backgroundColor: '#ffffff',
+    borderRadius: 8,
+  },
   wrapRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

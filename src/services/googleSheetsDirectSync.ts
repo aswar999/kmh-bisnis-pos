@@ -110,7 +110,7 @@ export async function checkDrivePermissionRole(
  */
 export async function createKmhSpreadsheetDirect(
   accessToken: string,
-  title = 'Database Kasir, Supply Chain & Keuangan KMH'
+  title = 'Database Kasir dan Pembukuan PeKa'
 ): Promise<{
   ok: boolean;
   spreadsheetId?: string;
