@@ -5,8 +5,10 @@ import {
   FixedAsset,
   KmhAppState,
   MemberOperator,
+  CashierShift,
   OverheadSettings,
   PaymentMethod,
+  PlannedEvent,
   PayableRecord,
   RawMaterial,
   RecipeSop,
@@ -19,6 +21,7 @@ import {
 import { explodeMaterialUsage, isIntermediateMaterial } from '../utils/bom';
 import { splitByUnit } from '../utils/ledgerOps';
 import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
+import { computeEventProfit, DEFAULT_EVENT_SETTINGS } from '../utils/eventShare';
 
 /**
  * Data simulasi untuk mencoba aplikasi: tiga jenis usaha, masing-masing skala kecil dan besar.
@@ -27,7 +30,9 @@ import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
  * - campuran / campuran_besar  : pijat dan toko herbal; bengkel motor dan suku cadang
  *
  * Setiap simulasi berisi kegiatan 30 hari terakhir, kapan pun dibuka: penjualan harian,
- * belanja ulang stok, sewa, listrik, gaji, dan pencairan bagi hasil. Kedai kopi, toko herbal,
+ * belanja ulang stok, sewa, listrik, gaji, dan pencairan bagi hasil. Semua juga punya lokasi tetap,
+ * satu acara (bazar atau pameran) dengan biaya, sisa barang, dan bagi hasil acara, pembelian karyawan
+ * (harga karyawan atau jatah gratis), perbaikan alat, dan provinsi untuk Hitung Gaji. Kedai kopi, toko herbal,
  * toko sembako, dan salon untung; laundry kecil dan bengkel besar masih rugi.
  *
  * Penjualan dibuat dengan aturan yang sama seperti kasir:
@@ -48,37 +53,37 @@ export const DEMO_SCENARIOS: { id: DemoScenario; group: DemoGroup; label: string
     id: 'produk',
     group: 'Usaha Produk',
     label: 'Produk Skala Kecil',
-    description: 'Kedai kopi dengan satu barista yang sudah untung: menu racikan dengan resep, bahan olahan seperti espresso, camilan titipan, dan bantuan usaha dari pemerintah.',
+    description: 'Kedai kopi dengan satu barista yang sudah untung: menu racikan dengan resep, bahan olahan seperti espresso, camilan titipan, dan bantuan usaha dari pemerintah. Ikut bazar tiga hari yang untung, dengan jatah kopi untuk barista.',
   },
   {
     id: 'produk_besar',
     group: 'Usaha Produk',
     label: 'Produk Skala Besar',
-    description: 'Toko sembako dengan unit eceran dan grosir, tiga kasir, ratusan nota, warung langganan yang berutang, dan tagihan pemasok.',
+    description: 'Toko sembako dengan unit eceran dan grosir, tiga kasir, ratusan nota, warung langganan yang berutang, dan tagihan pemasok. Ikut pasar murah kelurahan; ada contoh pencairan bagi hasil yang dibatalkan.',
   },
   {
     id: 'jasa',
     group: 'Usaha Jasa',
     label: 'Jasa Skala Kecil',
-    description: 'Laundry kiloan yang baru buka empat bulan: pelanggan belum banyak, sewa ruko dan listrik mesin besar, sehingga masih rugi. Banyak pelanggan membayar saat mengambil cucian.',
+    description: 'Laundry kiloan yang baru buka empat bulan: pelanggan belum banyak, sewa ruko dan listrik mesin besar, sehingga masih rugi. Banyak pelanggan membayar saat mengambil cucian. Promosi di Car Free Day justru rugi.',
   },
   {
     id: 'jasa_besar',
     group: 'Usaha Jasa',
     label: 'Jasa Skala Besar',
-    description: 'Salon dan spa dengan tiga unit dan enam terapis: bagi hasil per terapis, bahan perawatan, dan uang muka rias pengantin.',
+    description: 'Salon dan spa dengan tiga unit dan enam terapis: bagi hasil per terapis, bahan perawatan, dan uang muka rias pengantin. Punya gerai kedua di mal dan acara rias wisuda di kampus.',
   },
   {
     id: 'campuran',
     group: 'Produk dan Jasa',
     label: 'Produk dan Jasa Skala Kecil',
-    description: 'Jasa pijat dan toko herbal: dua unit usaha, bagi hasil untuk terapis, dan produk yang dijual di tempat.',
+    description: 'Jasa pijat dan toko herbal: dua unit usaha, bagi hasil untuk terapis, dan produk yang dijual di tempat. Ikut pameran kesehatan dua hari, dengan jatah jamu untuk karyawan.',
   },
   {
     id: 'campuran_besar',
     group: 'Produk dan Jasa',
     label: 'Produk dan Jasa Skala Besar',
-    description: 'Bengkel motor dan toko suku cadang yang baru pindah ke jalan raya: sewa mahal dan pelanggan belum kembali ramai, sehingga masih rugi. Empat mekanik dengan bagi hasil.',
+    description: 'Bengkel motor dan toko suku cadang yang baru pindah ke jalan raya: sewa mahal dan pelanggan belum kembali ramai, sehingga masih rugi. Empat mekanik dengan bagi hasil. Booth di pameran otomotif juga rugi karena sewanya mahal.',
   },
 ];
 
@@ -100,6 +105,12 @@ interface Draft {
   cashLedger: CashLedgerEntry[];
   stockMutations: StockMutation[];
   sales: SaleTransaction[];
+  /** Tempat penjualan saat ini: lokasi tetap utama, atau nama acara saat ada bazar. */
+  place: string;
+  /** Daftar tempat (lokasi tetap dan acara) dan shift yang sudah ditutup. */
+  events: PlannedEvent[];
+  shifts: CashierShift[];
+  businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
 }
 
 /** Waktu kejadian simulasi beberapa hari lalu, tidak pernah melewati jam sekarang. */
@@ -222,8 +233,17 @@ function sell(
   d: Draft,
   seq: { n: number },
   createdAt: string,
-  lines: { itemId: string; qty: number; operatorId?: string }[],
-  payment: { method: PaymentMethod; walletId: string; paid?: number; discount?: number; customer?: string; preorder?: boolean },
+  lines: Line[],
+  payment: {
+    method: PaymentMethod;
+    walletId: string;
+    paid?: number;
+    discount?: number;
+    customer?: string;
+    preorder?: boolean;
+    /** Pembeli karyawan: harga karyawan dan jatah gratis. */
+    staff?: { id: string; name: string };
+  },
   cashierName: string
 ): void {
   const saleId = `sal-demo-${seq.n}`;
@@ -232,13 +252,15 @@ function sell(
   const invoiceNumber = `INV-${date}-${String(seq.n).padStart(3, '0')}`;
   seq.n += 1;
 
-  const gross = lines.reduce((acc, l) => acc + (d.catalog.find((c) => c.id === l.itemId)?.sellingPrice || 0) * l.qty, 0);
+  const priceOf = (l: Line) => (l.staffFree ? 0 : l.unitPrice ?? (d.catalog.find((c) => c.id === l.itemId)?.sellingPrice || 0));
+  const gross = lines.reduce((acc, l) => acc + priceOf(l) * l.qty, 0);
   const discount = Math.min(gross, payment.discount || 0);
   const saleLines: SaleLineRecord[] = lines.map((l) => {
     const cat = d.catalog.find((c) => c.id === l.itemId) as CatalogMenuItem;
     const hpp = resolveMenuItemHppAndRecommendation(cat, d.recipes, d.materials);
     const op = d.operators.find((o) => o.id === l.operatorId);
-    const subtotal = cat.sellingPrice * l.qty;
+    const unitPrice = priceOf(l);
+    const subtotal = unitPrice * l.qty;
     const lineDiscount = gross > 0 ? (discount * subtotal) / gross : 0;
     return {
       catalogItemId: cat.id,
@@ -248,7 +270,9 @@ function sell(
       unitId: cat.unitId,
       kind: cat.kind,
       unitLabel: cat.unitLabel,
-      unitPrice: cat.sellingPrice,
+      unitPrice,
+      listPrice: unitPrice < cat.sellingPrice ? cat.sellingPrice : undefined,
+      staffFree: l.staffFree || undefined,
       effectiveUnitHpp: hpp.effectiveHpp,
       hppKnown: hpp.hppKnown,
       quantity: l.qty,
@@ -270,7 +294,7 @@ function sell(
     invoiceNumber,
     createdAt,
     stockSource: 'booth',
-    eventName: 'Toko',
+    eventName: d.place,
     cashierName,
     lines: saleLines,
     subtotal: gross,
@@ -286,6 +310,8 @@ function sell(
     remainingDebt: isPo ? total - cashIn : 0,
     paymentStatus: isPo && total - cashIn > 0 ? 'belum_lunas' : 'lunas',
     customerName: payment.customer,
+    staffOperatorId: payment.staff?.id,
+    staffName: payment.staff?.name,
     fulfillment: payment.preorder ? 'pesanan' : undefined,
     installments: isPo && cashIn > 0 ? [{ id: `inst-${saleId}`, paidAt: createdAt, amount: cashIn, walletId: payment.walletId, note: 'Uang muka' }] : [],
     syncedToSheets: false,
@@ -422,7 +448,7 @@ function renumberInvoices(d: Draft): void {
   d.stockMutations.forEach((m) => (m.note = fix(m.note)));
 }
 
-function finish(d: Draft, now: number, cashierName: string, openingCash: number, overhead?: OverheadSettings): KmhAppState {
+function finish(d: Draft, now: number, cashierName: string, openingCash: number, overhead?: OverheadSettings, mainPlace = d.place): KmhAppState {
   renumberInvoices(d);
   d.cashLedger.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   d.stockMutations.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -443,12 +469,15 @@ function finish(d: Draft, now: number, cashierName: string, openingCash: number,
         id: 'shf-demo',
         openedAt: at(0, 8, now),
         cashierName,
-        eventName: 'Toko',
+        eventName: mainPlace,
         stockSource: 'booth',
         openingCash,
         status: 'open',
       },
+      ...d.shifts.sort((a, b) => b.openedAt.localeCompare(a.openedAt)),
     ],
+    events: d.events,
+    businessLocation: d.businessLocation,
     sales: d.sales,
     cashLedger: d.cashLedger,
     payables: d.payables,
@@ -478,6 +507,9 @@ function emptyDraft(businessName: string): Draft {
     cashLedger: [],
     stockMutations: [],
     sales: [],
+    place: 'Toko',
+    events: [],
+    shifts: [],
   };
 }
 
@@ -501,7 +533,7 @@ function rng(seed: number): () => number {
   };
 }
 
-type Line = { itemId: string; qty: number; operatorId?: string };
+type Line = { itemId: string; qty: number; operatorId?: string; unitPrice?: number; staffFree?: boolean };
 
 function walletFor(method: PaymentMethod): string {
   return method === 'tunai' ? 'wal-tunai' : method === 'qris' ? 'wal-qris' : method === 'transfer' ? 'wal-bank' : 'wal-tunai';
@@ -748,6 +780,139 @@ function randomPayment(sim: Sim, cash: number, qris: number): { method: PaymentM
   return { method, walletId: walletFor(method) };
 }
 
+
+// ==================== Fitur tempat, acara, karyawan ====================
+
+/** Lokasi tetap utama usaha (outlet). Penjualan biasa tercatat di sini. */
+function mainLocation(d: Draft, name: string, now: number): void {
+  d.place = name;
+  d.events.push({ id: `evt-${d.events.length + 1}`, name, kind: 'lokasi', createdAt: past(SIM_DAYS + 30, now) });
+}
+
+/** Acara dengan tanggal mulai dan lama hari. daysAgo negatif = acara yang akan datang. */
+function planEvent(d: Draft, name: string, startDaysAgo: number, days: number, now: number): void {
+  const start = new Date(now - startDaysAgo * DAY);
+  start.setHours(12, 0, 0, 0);
+  const end = new Date(start.getTime() + (days - 1) * DAY);
+  d.events.push({
+    id: `evt-${d.events.length + 1}`,
+    name,
+    kind: 'acara',
+    date: start.toISOString(),
+    endDate: end.toISOString(),
+    createdAt: past(Math.max(startDaysAgo + 14, 1), now),
+  });
+}
+
+/** Satu hari acara: shift dibuka dengan nama acara, lalu ditutup. Penjualan di dalam `run` tercatat untuk acara itu. */
+function eventDay(sim: Sim, daysAgo: number, name: string, cashier: string, open: number, close: number, run: () => void): void {
+  const t0 = when(sim, daysAgo, open);
+  const t1 = when(sim, daysAgo, close);
+  if (!t0 || !t1) return;
+  const prev = sim.d.place;
+  sim.d.place = name;
+  run();
+  sim.d.place = prev;
+  sim.d.shifts.push({
+    id: uid(sim, 'shf'),
+    openedAt: t0,
+    closedAt: t1,
+    cashierName: cashier,
+    eventName: name,
+    stockSource: 'booth',
+    openingCash: 200_000,
+    status: 'closed',
+  });
+}
+
+/** Tagihan yang ditandai untuk satu tempat atau acara; oneOff untuk biaya sekali bayar. */
+function billFor(
+  sim: Sim,
+  daysAgo: number,
+  hour: number,
+  category: CashLedgerEntry['category'],
+  amount: number,
+  description: string,
+  opts: { eventName?: string; oneOff?: boolean; unitId?: string } = {}
+): void {
+  const before = sim.d.cashLedger.length;
+  bill(sim, daysAgo, hour, category, opts.unitId || 'all', amount, description);
+  if (sim.d.cashLedger.length === before) return;
+  const e = sim.d.cashLedger[0];
+  if (opts.eventName) e.eventName = opts.eventName;
+  if (opts.oneOff) e.oneOff = true;
+}
+
+/** Sisa barang jadi atau bahan yang rusak atau dibuang, sama seperti lembar Sisa Barang di aplikasi. */
+function wasteAt(sim: Sim, daysAgo: number, kind: 'item' | 'material', id: string, qty: number, reason: string, eventName?: string): void {
+  const t = when(sim, daysAgo, 21);
+  if (!t) return;
+  const { d } = sim;
+  if (kind === 'item') {
+    const c = d.catalog.find((x) => x.id === id) as CatalogMenuItem;
+    const q = Math.min(qty, c.finishedStock);
+    if (q <= 0) return;
+    c.finishedStock -= q;
+    d.stockMutations.unshift({
+      id: uid(sim, 'mut'), createdAt: t, rawMaterialId: c.id, rawMaterialName: c.name, catalogItemId: c.id,
+      mutationType: 'stok_opname_waste', quantityRecipeUnit: -q, recipeUnit: c.unitLabel, totalCostImpact: Math.round(q * c.manualHpp),
+      location: 'booth', note: `${reason}${eventName ? `, acara ${eventName}` : ''}`, recordedBy: 'Pemilik', eventName,
+    });
+    return;
+  }
+  const m = d.materials.find((x) => x.id === id) as RawMaterial;
+  const q = Math.min(qty, m.stockBooth + m.stockBasecamp);
+  if (q <= 0) return;
+  const fromBooth = Math.min(q, m.stockBooth);
+  m.stockBooth -= fromBooth;
+  m.stockBasecamp -= q - fromBooth;
+  d.stockMutations.unshift({
+    id: uid(sim, 'mut'), createdAt: t, rawMaterialId: m.id, rawMaterialName: m.name,
+    mutationType: 'stok_opname_waste', quantityRecipeUnit: -q, recipeUnit: m.recipeUnit, totalCostImpact: Math.round(q * m.costPerRecipeUnit),
+    location: 'booth', note: `${reason}${eventName ? `, acara ${eventName}` : ''}`, recordedBy: 'Pemilik', eventName,
+  });
+}
+
+/**
+ * Pencairan bagi hasil acara, dengan aturan yang sama seperti Bagi Hasil Acara: laba acara dihitung dulu,
+ * 30 persen untuk kas usaha, sisanya dibagi menurut bobot beban kerja. Acara rugi tidak dibagi.
+ */
+function payEvent(sim: Sim, daysAgo: number, eventName: string, weights: [string, number][], cancelFirst = false): void {
+  const t = when(sim, daysAgo, 20);
+  if (!t) return;
+  const profit = computeEventProfit(sim.d as unknown as KmhAppState, eventName).profit;
+  const pool = Math.floor((profit * (1 - DEFAULT_EVENT_SETTINGS.kasPercent / 100)) / 500) * 500;
+  if (pool <= 0) return;
+  const total = weights.reduce((a, [, w]) => a + w, 0);
+  const rows = weights.map(([name, w]) => [name, Math.floor((pool * w) / total / 500) * 500] as [string, number]);
+  rows.forEach(([name, amount], i) => {
+    const wallet = fund(sim, t, amount, 'bagi hasil acara', ['wal-tunai', 'wal-bank', 'wal-qris']);
+    const id = uid(sim, 'led');
+    sim.d.cashLedger.unshift({
+      id, createdAt: t, direction: 'out', activity: 'operasi', category: 'bagi_hasil_acara', unitId: 'all', walletId: wallet, amount,
+      description: `Bagi hasil acara ${eventName} untuk ${name}`, recordedBy: 'Pemilik', eventName, syncedToSheets: false,
+    });
+    // Contoh salah catat yang dibatalkan, lalu dicatat ulang dengan jumlah yang benar.
+    if (cancelFirst && i === 0) {
+      const t2 = when(sim, daysAgo, 21) || t;
+      sim.d.cashLedger.unshift({
+        id: uid(sim, 'led'), createdAt: t2, direction: 'in', activity: 'operasi', category: 'bagi_hasil_acara', unitId: 'all', walletId: wallet,
+        amount, description: `Batal: Bagi hasil acara ${eventName} untuk ${name}`, referenceId: id, recordedBy: 'Pemilik', eventName, syncedToSheets: false,
+      });
+      const fixed = Math.round(amount * 0.9 / 500) * 500;
+      sim.d.cashLedger.unshift({
+        id: uid(sim, 'led'), createdAt: t2, direction: 'out', activity: 'operasi', category: 'bagi_hasil_acara', unitId: 'all', walletId: wallet,
+        amount: fixed, description: `Bagi hasil acara ${eventName} untuk ${name}`, recordedBy: 'Pemilik', eventName, syncedToSheets: false,
+      });
+    }
+  });
+}
+
+/** Karyawan mengambil jatah gratis (dan kadang membeli dengan harga karyawan). */
+function staffTake(sim: Sim, daysAgo: number, hour: number, staff: { id: string; name: string }, lines: Line[], cashier: string): void {
+  sellAt(sim, daysAgo, [hour, 15], lines, { method: 'tunai', walletId: 'wal-tunai', staff }, cashier);
+}
+
 // ==================== 1. Usaha Produk: Kedai Kopi (untung) ====================
 
 function buildProduk(now: number): KmhAppState {
@@ -797,9 +962,39 @@ function buildProduk(now: number): KmhAppState {
     { id: 'pay-keripik', createdAt: at(6, 9, now), creditorName: 'Bu Ani (titip keripik)', unitId: U, description: '40 bungkus keripik pisang @ Rp 8.000', totalAmount: 320_000, paidAmount: 0, status: 'belum_lunas' },
   ];
 
+  // Fitur tempat dan acara: kedai tetap, bazar tiga hari yang sudah lewat, festival yang akan datang
+  mainLocation(d, 'Kedai Jalan Melati', now);
+  const BAZAR = 'Bazar UMKM Alun-Alun';
+  planEvent(d, BAZAR, 11, 3, now);
+  planEvent(d, 'Festival Kopi Kota', -12, 2, now);
+  d.businessLocation = { provinceId: 'jawa-timur', area: 'kota' };
+  // Harga karyawan dan jatah: satu Kopsuren gratis per shift, Americano harga karyawan
+  const kop = d.catalog.find((c) => c.id === 'cat-kopsuren') as CatalogMenuItem;
+  kop.staffFreePerShift = 1;
+  kop.staffPrice = 10_000;
+  (d.catalog.find((c) => c.id === 'cat-americano') as CatalogMenuItem).staffPrice = 8_000;
+  const dina = { id: 'op-dina', name: 'Dina' };
+  const pelanggan = ['Mas Bayu', 'Kak Rani', 'Pak Gun', 'Mbak Sasa'];
+
   const sim = newSim(d, now, 3);
   for (let day = SIM_DAYS - 1; day >= 0; day--) {
     if (day === 26) bill(sim, day, 10, 'sewa_dan_bazar', U, 1_500_000, 'Sewa tempat bulan ini');
+    if (day === 15) billFor(sim, day, 10, 'sewa_dan_bazar', 350_000, `Sewa stand ${BAZAR} tiga hari`, { eventName: BAZAR });
+    if (day === 11) billFor(sim, day, 9, 'transport_logistik', 120_000, 'Sewa pikap angkut meja dan mesin ke alun-alun', { eventName: BAZAR });
+    if (day === 10) billFor(sim, day, 16, 'perbaikan_alat', 85_000, 'Ganti kabel power sealer cup yang putus di stand', { eventName: BAZAR, oneOff: true });
+    if (day === 17) billFor(sim, day, 14, 'perbaikan_alat', 250_000, 'Servis grinder kopi', { oneOff: true });
+    if ([11, 10, 9].includes(day)) {
+      eventDay(sim, day, BAZAR, 'Dina', 15, 22, () => {
+        hoursOfDay(sim, dailyCount(sim, day, 30, 1.2), 15, 22).forEach((hm) => {
+          const id = weighted(sim.r, [['cat-kopsuren', 55], ['cat-americano', 15], ['cat-esteh', 30]]);
+          sellAt(sim, day, hm, [{ itemId: id, qty: sim.r() < 0.3 ? 2 : 1, operatorId: 'op-dina' }], randomPayment(sim, 0.4, 0.6), 'Dina');
+        });
+      });
+    }
+    if (day === 9) wasteAt(sim, day, 'material', 'mat-uht', 2000, 'Susu UHT sisa bazar sudah dibuka dan basi', BAZAR);
+    if (day === 8) payEvent(sim, day, BAZAR, [['Dina', 2], ['Raka (teman bantu jaga)', 1]]);
+    staffTake(sim, day, 7, dina, [{ itemId: 'cat-kopsuren', qty: 1, staffFree: true }], 'Dina');
+    if (day % 6 === 0) staffTake(sim, day, 16, dina, [{ itemId: 'cat-americano', qty: 1, unitPrice: 8_000 }], 'Dina');
     if (day === 20) bill(sim, day, 11, 'listrik_internet_air', U, 450_000, 'Listrik, air, dan internet');
     if (day === 12) {
       const t = when(sim, day, 10);
@@ -816,7 +1011,8 @@ function buildProduk(now: number): KmhAppState {
         const qty = id === 'cat-bubuk' ? 1 : sim.r() < 0.3 ? 2 : 1;
         if (inStock(d, id, qty, cart)) cart.push({ itemId: id, qty, operatorId: 'op-dina' });
       }
-      sellAt(sim, day, hm, cart, randomPayment(sim, 0.45, 0.5), 'Dina');
+      const pay = randomPayment(sim, 0.45, 0.5);
+      sellAt(sim, day, hm, cart, sim.r() < 0.1 ? { ...pay, customer: choose(sim.r, pelanggan) } : pay, 'Dina');
     });
     depositCash(sim, day, 300_000);
   }
@@ -858,6 +1054,14 @@ function buildJasa(now: number): KmhAppState {
     { id: 'ast-mesincuci', name: 'Mesin Cuci dan Pengering', unitId: U, purchasedAt: past(120, now), cost: 9_600_000, usefulLifeMonths: 60 },
   ];
 
+  // Laundry tetap di ruko, ikut satu acara promosi yang ternyata rugi
+  mainLocation(d, 'Ruko Laundry Perumahan', now);
+  const CFD = 'Stand Promo Car Free Day';
+  planEvent(d, CFD, 13, 1, now);
+  d.businessLocation = { provinceId: 'jawa-barat', area: 'kota' };
+  (d.catalog.find((c) => c.id === 'cat-cks') as CatalogMenuItem).staffPrice = 5_000;
+  const rudi = { id: 'op-rudi', name: 'Rudi' };
+
   const sim = newSim(d, now, 5);
   const customers = ['Pak Hendra', 'Bu Lina', 'Mbak Tari', 'Mas Yoga', 'Bu Endang', 'Kos Melati'];
   for (let day = SIM_DAYS - 1; day >= 0; day--) {
@@ -869,6 +1073,18 @@ function buildJasa(now: number): KmhAppState {
       if (t) income(d, 'led-modal', t, 'modal_dan_hibah', U, 'wal-bank', 2_000_000, 'Tambahan modal pemilik untuk menutup sewa dan gaji');
     }
     if (day === 1) bill(sim, day, 20, 'gaji_karyawan', U, 1_800_000, 'Gaji Rudi bulan ini');
+    if (day === 16) billFor(sim, day, 10, 'sewa_dan_bazar', 200_000, `Sewa lapak ${CFD}`, { eventName: CFD });
+    if (day === 14) billFor(sim, day, 15, 'kemasan_umum', 175_000, 'Cetak brosur dan banner promo', { eventName: CFD });
+    if (day === 21) billFor(sim, day, 13, 'perbaikan_alat', 175_000, 'Ganti selang pembuangan mesin cuci yang bocor', { oneOff: true });
+    if (day === 13) {
+      eventDay(sim, day, CFD, 'Rudi', 6, 10, () => {
+        // Promo: cuci bedcover diskon, pelanggan baru sedikit
+        hoursOfDay(sim, 4, 6, 10).forEach((hm) =>
+          sellAt(sim, day, hm, [{ itemId: 'cat-bedcover', qty: 1 }], { ...randomPayment(sim, 0.7, 0.3), discount: 5_000, customer: choose(sim.r, customers) }, 'Rudi')
+        );
+      });
+    }
+    if (day === 8) staffTake(sim, day, 19, rudi, [{ itemId: 'cat-cks', qty: 3, unitPrice: 5_000 }], 'Rudi');
     restock(sim, day, 'Rudi');
     hoursOfDay(sim, dailyCount(sim, day, 5, 1.3), 7, 20).forEach((hm) => {
       const id = weighted(sim.r, [['cat-ckl', 45], ['cat-cks', 35], ['cat-setrika', 8], ['cat-bedcover', 12]]);
@@ -943,6 +1159,16 @@ function buildCampuran(now: number): KmhAppState {
     { id: 'pay-koyo', createdAt: at(5, 9, now), creditorName: 'Pemasok Herbal', unitId: P, description: '30 pak koyo herbal, bayar akhir bulan', totalAmount: 270_000, paidAmount: 0, status: 'belum_lunas' },
   ];
 
+  // Rumah pijat tetap, ikut pameran kesehatan dua hari
+  mainLocation(d, 'Rumah Sehat Jalan Kenanga', now);
+  const PAMERAN = 'Pameran Kesehatan Balai Kota';
+  planEvent(d, PAMERAN, 6, 2, now);
+  d.businessLocation = { provinceId: 'jawa-tengah', area: 'kota' };
+  const jamu = d.catalog.find((c) => c.id === 'cat-jamu') as CatalogMenuItem;
+  jamu.staffFreePerShift = 1;
+  (d.catalog.find((c) => c.id === 'cat-koyo') as CatalogMenuItem).staffPrice = 11_000;
+  const staffs = [{ id: 'op-arif', name: 'Arif' }, { id: 'op-sinta', name: 'Sinta' }, { id: 'op-wati', name: 'Bu Wati' }];
+
   const sim = newSim(d, now, 7);
   const therapists = ['op-arif', 'op-sinta'];
   const herbal = (): Line => {
@@ -954,6 +1180,21 @@ function buildCampuran(now: number): KmhAppState {
     if (day === 19) bill(sim, day, 11, 'listrik_internet_air', 'all', 350_000, 'Listrik dan air');
     if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 1_500_000, 'Ambil uang untuk kebutuhan rumah', 'pendanaan');
     if (day === 1) bill(sim, day, 20, 'gaji_karyawan', P, 1_500_000, 'Gaji Bu Wati bulan ini');
+    if (day === 9) billFor(sim, day, 10, 'sewa_dan_bazar', 300_000, `Sewa stand ${PAMERAN} dua hari`, { eventName: PAMERAN });
+    if (day === 6) billFor(sim, day, 8, 'transport_logistik', 80_000, 'Angkut kursi refleksi ke balai kota', { eventName: PAMERAN });
+    if (day === 22) billFor(sim, day, 11, 'perbaikan_alat', 350_000, 'Servis AC ruang pijat', { oneOff: true });
+    if (day === 6 || day === 5) {
+      eventDay(sim, day, PAMERAN, 'Bu Wati', 9, 16, () => {
+        hoursOfDay(sim, 15, 9, 16).forEach((hm) => {
+          const cart: Line[] = [{ itemId: weighted(sim.r, [['cat-refleksi', 60], ['cat-pijat30', 40]]), qty: 1, operatorId: choose(sim.r, therapists) }];
+          if (sim.r() < 0.5) cart.push({ itemId: 'cat-jamu', qty: 1 + Math.floor(sim.r() * 2) });
+          sellAt(sim, day, hm, cart, randomPayment(sim, 0.6, 0.4), 'Bu Wati');
+        });
+      });
+    }
+    if (day === 5) wasteAt(sim, day, 'material', 'mat-kunyit', 400, 'Sari kunyit tidak habis di pameran, dibuang', PAMERAN);
+    if (day === 4) payEvent(sim, day, PAMERAN, [['Arif', 4], ['Sinta', 4], ['Bu Wati', 3]]);
+    staffTake(sim, day, 12, staffs[day % 3], [{ itemId: 'cat-jamu', qty: 1, staffFree: true }], 'Bu Wati');
     restock(sim, day, 'Bu Wati');
     hoursOfDay(sim, dailyCount(sim, day, 6, 1.4), 9, 20).forEach((hm) => {
       const cart: Line[] = [{ itemId: weighted(sim.r, [['cat-pijat60', 35], ['cat-pijat30', 35], ['cat-refleksi', 30]]), qty: 1, operatorId: choose(sim.r, therapists) }];
@@ -1030,6 +1271,17 @@ function buildProdukBesar(now: number): KmhAppState {
   ];
   income(d, 'led-kur', past(40, now), 'pinjaman_masuk', 'all', 'wal-bank', 50_000_000, 'Pinjaman KUR Bank untuk tambah stok, 36 bulan');
 
+  // Toko tetap, pasar murah kelurahan satu hari, dan bazar Ramadan seminggu yang akan datang
+  mainLocation(d, 'Toko Jalan Raya Pasar', now);
+  const PASAR = 'Pasar Murah Kelurahan';
+  planEvent(d, PASAR, 12, 1, now);
+  planEvent(d, 'Bazar Ramadan Masjid Raya', -20, 7, now);
+  d.businessLocation = { provinceId: 'jawa-timur', area: 'kota' };
+  const air = d.catalog.find((c) => c.id === 'cat-air') as CatalogMenuItem;
+  air.staffFreePerShift = 2;
+  (d.catalog.find((c) => c.id === 'cat-beras5') as CatalogMenuItem).staffPrice = 71_000;
+  const crew = [{ id: 'op-rina', name: 'Rina' }, { id: 'op-doni', name: 'Doni' }, { id: 'op-udin', name: 'Pak Udin' }];
+
   const sim = newSim(d, now, 11);
   const eceran = d.catalog.filter((c) => c.unitId === R).map((c) => c.id);
   const grosir = d.catalog.filter((c) => c.unitId === G).map((c) => c.id);
@@ -1045,6 +1297,23 @@ function buildProdukBesar(now: number): KmhAppState {
       bill(sim, day, 20, 'prive_pemilik', 'all', 5_000_000, 'Ambil uang untuk kebutuhan keluarga', 'pendanaan');
     }
     if (day === 1) bill(sim, day, 17, 'gaji_karyawan', 'all', 7_500_000, 'Gaji tiga karyawan bulan ini');
+    if (day === 14) billFor(sim, day, 10, 'sewa_dan_bazar', 150_000, `Sewa tenda ${PASAR}`, { eventName: PASAR });
+    if (day === 12) billFor(sim, day, 7, 'transport_logistik', 120_000, 'Bensin pikap dan uang makan angkut barang', { eventName: PASAR });
+    if (day === 19) billFor(sim, day, 9, 'perbaikan_alat', 650_000, 'Ganti ban dan servis rem mobil pikap', { oneOff: true });
+    if (day === 12) {
+      eventDay(sim, day, PASAR, 'Rina', 7, 13, () => {
+        hoursOfDay(sim, 75, 7, 13).forEach((hm) => {
+          const id = weighted(sim.r, [['cat-beras5', 40], ['cat-minyak1', 30], ['cat-gula1', 20], ['cat-telur', 10]]);
+          const qty = 1 + Math.floor(sim.r() * 3);
+          const cart: Line[] = inStock(d, id, qty, []) ? [{ itemId: id, qty }] : [];
+          sellAt(sim, day, hm, cart, randomPayment(sim, 0.75, 0.25), 'Rina');
+        });
+      });
+    }
+    if (day === 12) wasteAt(sim, day, 'item', 'cat-telur', 3, 'Telur pecah saat diangkut', PASAR);
+    if (day === 11) payEvent(sim, day, PASAR, [['Doni', 3], ['Rina', 3], ['Pak Udin', 4]], true);
+    staffTake(sim, day, 12, crew[day % 3], [{ itemId: 'cat-air', qty: 2, staffFree: true }], 'Rina');
+    if (day % 10 === 4) staffTake(sim, day, 18, crew[(day + 1) % 3], [{ itemId: 'cat-beras5', qty: 1, unitPrice: 71_000 }], 'Rina');
     restock(sim, day, 'Pak Udin');
     const cashier = (k: number) => (k % 2 ? 'Rina' : 'Doni');
     hoursOfDay(sim, dailyCount(sim, day, 45, 1.2), 7, 21).forEach((hm, k) => {
@@ -1154,6 +1423,16 @@ function buildJasaBesar(now: number): KmhAppState {
     { id: 'pay-salon', createdAt: at(5, 10, now), creditorName: 'Toko Perlengkapan Salon', unitId: S, description: 'Cat rambut dan krim smoothing, tempo 30 hari', totalAmount: 2_200_000, paidAmount: 0, status: 'belum_lunas' },
   ];
 
+  // Dua lokasi tetap (salon pusat dan gerai mal) dan satu acara rias wisuda di kampus
+  mainLocation(d, 'Salon Pusat', now);
+  const MAL = 'Gerai Mal Kota';
+  d.events.push({ id: 'evt-mal', name: MAL, kind: 'lokasi', createdAt: past(90, now) });
+  const WISUDA = 'Rias Wisuda Kampus Negeri';
+  planEvent(d, WISUDA, 8, 1, now);
+  d.businessLocation = { provinceId: 'dki-jakarta', area: 'kota' };
+  (d.catalog.find((c) => c.id === 'cat-creambath') as CatalogMenuItem).staffPrice = 40_000;
+  (d.catalog.find((c) => c.id === 'cat-potongW') as CatalogMenuItem).staffPrice = 25_000;
+
   const sim = newSim(d, now, 23);
   const byUnit: Record<string, string[]> = {
     [S]: ['cat-potongW', 'cat-potongW', 'cat-potongP', 'cat-potongP', 'cat-creambath', 'cat-cat', 'cat-smoothing'],
@@ -1165,6 +1444,27 @@ function buildJasaBesar(now: number): KmhAppState {
     if (day === 19) bill(sim, day, 11, 'listrik_internet_air', 'all', 1_300_000, 'Listrik, AC, air, dan internet');
     if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 4_000_000, 'Ambil uang untuk kebutuhan keluarga', 'pendanaan');
     if (day === 1) bill(sim, day, 19, 'gaji_karyawan', 'all', 6_600_000, 'Gaji dua resepsionis dan satu petugas kebersihan');
+    if (day === 25) billFor(sim, day, 10, 'sewa_dan_bazar', 3_500_000, `Sewa ${MAL} bulan ini`, { eventName: MAL });
+    if (day === 10) billFor(sim, day, 9, 'transport_logistik', 250_000, 'Taksi online bawa perlengkapan rias ke kampus', { eventName: WISUDA });
+    if (day === 23) billFor(sim, day, 12, 'perbaikan_alat', 450_000, 'Servis hair dryer dan steamer wajah', { oneOff: true });
+    // Gerai mal: potong rambut dan creambath, buka setiap hari
+    {
+      const prev = d.place;
+      d.place = MAL;
+      hoursOfDay(sim, dailyCount(sim, day, 4, 1.5), 10, 21).forEach((hm) =>
+        sellAt(sim, day, hm, [{ itemId: choose(sim.r, ['cat-potongW', 'cat-potongP', 'cat-creambath']), qty: 1, operatorId: 'op-ayu' }], randomPayment(sim, 0.2, 0.7), 'Kasir Mal')
+      );
+      d.place = prev;
+    }
+    if (day === 8) {
+      eventDay(sim, day, WISUDA, 'Bu Ratna', 5, 11, () => {
+        hoursOfDay(sim, 9, 5, 11).forEach((hm) =>
+          sellAt(sim, day, hm, [{ itemId: 'cat-wisuda', qty: 1, operatorId: choose(sim.r, ['op-ratna', 'op-maya']) }], randomPayment(sim, 0.3, 0.7), 'Bu Ratna')
+        );
+      });
+    }
+    if (day === 7) payEvent(sim, day, WISUDA, [['Bu Ratna', 3], ['Maya', 2]]);
+    if (day % 9 === 3) staffTake(sim, day, 18, { id: 'op-dewi', name: 'Dewi' }, [{ itemId: 'cat-creambath', qty: 1, unitPrice: 40_000, operatorId: 'op-lisa' }], 'Kasir Salon');
     restock(sim, day, 'Kasir Salon');
     hoursOfDay(sim, dailyCount(sim, day, 11, 1.4), 9, 20).forEach((hm) => {
       const unit = sim.r() < 0.65 ? S : K;
@@ -1254,6 +1554,13 @@ function buildCampuranBesar(now: number): KmhAppState {
     { id: 'pay-part', createdAt: at(6, 9, now), creditorName: 'Distributor Suku Cadang Motor', unitId: P, description: 'Ban, aki, dan kampas rem, tempo 30 hari', totalAmount: 7_800_000, paidAmount: 3_000_000, status: 'belum_lunas' },
   ];
 
+  // Bengkel tetap, ikut pameran otomotif dua hari yang ternyata rugi
+  mainLocation(d, 'Bengkel Jalan Raya', now);
+  const OTO = 'Pameran Otomotif Lapangan Kota';
+  planEvent(d, OTO, 15, 2, now);
+  d.businessLocation = { provinceId: 'jawa-timur', area: 'kota' };
+  (d.catalog.find((c) => c.id === 'cat-olibotol') as CatalogMenuItem).staffPrice = 50_000;
+
   const sim = newSim(d, now, 37);
   const services: [string, number][] = [['cat-ringan', 25], ['cat-oli', 38], ['cat-tambal', 12], ['cat-injeksi', 15], ['cat-besar', 10]];
   const parts = d.catalog.filter((c) => c.unitId === P).map((c) => c.id);
@@ -1268,6 +1575,19 @@ function buildCampuranBesar(now: number): KmhAppState {
       if (ad) ad.oneOff = true;
     }
     if (day === 5) bill(sim, day, 9, 'pembayaran_utang_supplier', P, 3_000_000, 'Cicilan utang suku cadang');
+    if (day === 18) billFor(sim, day, 10, 'sewa_dan_bazar', 1_000_000, `Sewa booth ${OTO} dua hari`, { eventName: OTO });
+    if (day === 15) billFor(sim, day, 8, 'transport_logistik', 300_000, 'Angkut kompresor dan rak contoh ke lapangan', { eventName: OTO });
+    if (day === 20) billFor(sim, day, 14, 'perbaikan_alat', 900_000, 'Perbaikan kompresor bocor', { oneOff: true });
+    if (day === 15 || day === 14) {
+      eventDay(sim, day, OTO, 'Sari', 9, 17, () => {
+        hoursOfDay(sim, 5, 9, 17).forEach((hm) => {
+          const cart: Line[] = [{ itemId: 'cat-oli', qty: 1, operatorId: choose(sim.r, mekanik) }];
+          if (sim.r() < 0.4 && inStock(d, 'cat-olibotol', 1, cart)) cart.push({ itemId: 'cat-olibotol', qty: 1 });
+          sellAt(sim, day, hm, cart, randomPayment(sim, 0.5, 0.5), 'Sari');
+        });
+      });
+    }
+    if (day % 8 === 2) staffTake(sim, day, 16, { id: 'op-budi', name: 'Budi' }, [{ itemId: 'cat-olibotol', qty: 1, unitPrice: 50_000 }], 'Sari');
     if (day === 1) {
       bill(sim, day, 17, 'gaji_karyawan', P, 2_800_000, 'Gaji Sari, kasir toko suku cadang');
       bill(sim, day, 17, 'gaji_karyawan', 'all', 2_500_000, 'Gaji admin dan tukang parkir');

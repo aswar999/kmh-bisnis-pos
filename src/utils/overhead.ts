@@ -2,6 +2,7 @@ import { CashCategory, CatalogMenuItem, KmhAppState, OverheadSettings } from '..
 import { depreciationInPeriod, expenseInPeriod, isActiveSale } from './accounting';
 import { formatRp, labelKategoriKas, resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
+import { placeKind } from './eventShare';
 
 /**
  * Biaya lain (overhead): biaya yang tidak menempel ke satu menu, misalnya sewa, listrik,
@@ -104,7 +105,14 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   const byCat = new Map<CashCategory, number>();
   // Sewa setahun yang dibayar di muka hanya dihitung bagian 30 hari ini.
   state.cashLedger
-    .filter((l) => l.direction === 'out' && !l.oneOff && OVERHEAD_CATEGORIES.includes(l.category))
+    // Biaya yang ditandai untuk acara ditanggung acara itu (lihat Bagi Hasil Acara), bukan biaya bulanan.
+    .filter(
+      (l) =>
+        l.direction === 'out' &&
+        !l.oneOff &&
+        OVERHEAD_CATEGORIES.includes(l.category) &&
+        !(l.eventName && placeKind(state, l.eventName) === 'acara')
+    )
     .forEach((l) => {
       const part = expenseInPeriod(l, fromIso, toIso);
       if (part > 0) byCat.set(l.category, (byCat.get(l.category) || 0) + part);

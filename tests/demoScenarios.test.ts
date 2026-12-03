@@ -96,8 +96,8 @@ for (const sc of DEMO_SCENARIOS) {
       const o = computeOverhead(s, t);
       assert.ok(o.daysOfData >= 28, `data ${o.daysOfData} hari`);
       assert.equal(o.provisional, false);
-      // Sewa, listrik, dan gaji tercatat sekali dalam 30 hari
-      assert.equal(s.cashLedger.filter((l) => l.category === 'sewa_dan_bazar').length, 1);
+      // Sewa tempat utama tercatat sekali dalam 30 hari (sewa stand acara dan gerai lain ditandai tempatnya)
+      assert.equal(s.cashLedger.filter((l) => l.category === 'sewa_dan_bazar' && !l.eventName).length, 1);
     }
   });
 }
@@ -133,3 +133,23 @@ test('simulasi besar menyertakan piutang dan utang pemasok', () => {
     assert.ok(s.payables.length > 0, `${id} punya utang`);
   }
 });
+
+import { computeEventProfit, listEvents, listPlaces, profitByPlace } from '../src/utils/eventShare';
+
+for (const sc of DEMO_SCENARIOS) {
+  test(`simulasi ${sc.label}: fitur tempat, acara, karyawan, dan perbaikan alat bisa dicoba`, () => {
+    const s = createDemoState(sc.id, NOW);
+    assert.ok(listPlaces(s).some((p) => p.kind === 'lokasi'), 'ada lokasi tetap');
+    const events = listEvents(s);
+    assert.ok(events.length >= 1, 'ada acara');
+    const past = events.map((e) => computeEventProfit(s, e)).filter((p) => p.salesCount > 0);
+    assert.ok(past.length >= 1, 'ada acara yang sudah berjalan dengan penjualan');
+    assert.ok(past.some((p) => p.costTotal > 0), 'biaya acara ditandai');
+    assert.ok(s.cashLedger.some((l) => l.category === 'perbaikan_alat' && l.oneOff), 'perbaikan alat sekali bayar');
+    assert.ok(s.sales.some((x) => x.staffOperatorId), 'ada pembelian karyawan');
+    assert.ok(s.businessLocation, 'provinsi tersimpan');
+    assert.ok(profitByPlace(s).rows.length >= 2, 'laba per tempat punya lebih dari satu tempat');
+    // Acara yang untung punya pencairan bagi hasil; yang rugi tidak
+    past.forEach((p) => assert.equal(p.paidOut > 0, p.profit > 0, `acara laba ${p.profit}, dicairkan ${p.paidOut}`));
+  });
+}

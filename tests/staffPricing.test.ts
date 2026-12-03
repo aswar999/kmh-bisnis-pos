@@ -76,8 +76,8 @@ test('laporan: jatah gratis bukan penjualan, harga karyawan dicatat sebagai poto
   } as SaleTransaction;
   const r = computeSakReportFor({ ...s, sales: [sale, ...s.sales] }, {}, 'all');
   assert.equal(r.grossRevenue - base.grossRevenue, 30000);
-  assert.equal(r.staffPriceDiscounts, 10000);
+  assert.equal(r.staffPriceDiscounts - base.staffPriceDiscounts, 10000);
   assert.equal(r.netRevenue - base.netRevenue, 20000);
-  assert.equal(r.staffAllowanceCost, 5000);
+  assert.equal(r.staffAllowanceCost - base.staffAllowanceCost, 5000);
   assert.equal(r.soldItemsHpp - base.soldItemsHpp, 10000);
 });

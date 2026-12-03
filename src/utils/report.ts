@@ -181,7 +181,10 @@ export function computeSakReportFor(
     cancelledPayouts;
   const sharedOperatingExpenses = isAll
     ? 0
-    : expenseEntries.filter((c) => c.unitId === 'all').reduce((acc, c) => acc + expenseOf(c), 0);
+    : expenseEntries.filter((c) => c.unitId === 'all').reduce((acc, c) => acc + expenseOf(c), 0) -
+      state.cashLedger
+        .filter((c) => c.direction === 'in' && c.category === 'bagi_hasil_acara' && c.unitId === 'all' && inPeriod(c.createdAt, period))
+        .reduce((acc, c) => acc + c.amount, 0);
 
   // 3. Pendapatan lain (di luar kasir), mis. bunga bank, jasa titip, kelebihan kas laci
   const otherIncome = state.cashLedger

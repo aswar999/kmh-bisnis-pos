@@ -138,6 +138,7 @@ test('lokasi tetap tidak masuk daftar acara; Toko dianggap lokasi', () => {
   const st = {
     ...s,
     events: [
+      ...(s.events || []),
       { id: 'a', name: 'Outlet Rungkut', kind: 'lokasi' as const, createdAt: '2026-12-01T00:00:00.000Z' },
       { id: 'b', name: 'Bazar Desember', kind: 'acara' as const, createdAt: '2026-12-02T00:00:00.000Z' },
     ],
@@ -146,7 +147,8 @@ test('lokasi tetap tidak masuk daftar acara; Toko dianggap lokasi', () => {
   assert.ok(events.includes('Bazar Desember'));
   assert.ok(!events.includes('Outlet Rungkut'));
   assert.ok(!events.includes('Toko'));
-  assert.equal(listPlaces(st).find((p) => p.name === 'Toko')?.kind, 'lokasi');
+  assert.equal(listPlaces(st).find((p) => p.name === 'Kedai Jalan Melati')?.kind, 'lokasi');
+  assert.equal(listPlaces({ ...st, events: [], shifts: [{ ...st.shifts[0], eventName: 'Toko' }] })[0].kind, 'lokasi');
 });
 
 test('acara beruntun: disarankan selama rentang tanggal', () => {
