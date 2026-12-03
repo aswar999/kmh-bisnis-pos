@@ -17,7 +17,7 @@ import {
   useAccessibleTheme,
   A11ySwitchRow, A11yGroup, A11yChoice } from '../components/A11yPrimitives';
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
-import { listEvents } from '../utils/eventShare';
+import { eventRunningToday, listPlaces } from '../utils/eventShare';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
   formatRp,
@@ -49,6 +49,7 @@ export const LiveKasirScreen: React.FC = () => {
     recordCheckoutSale,
     openNewShift,
     closeActiveShift,
+    addPlannedEvent,
   } = useKmhStore();
   const router = useRouter();
   const { palette, scale, fontBold } = useAccessibleTheme();
@@ -99,7 +100,11 @@ export const LiveKasirScreen: React.FC = () => {
     () => state.shifts.find((s) => s.status === 'open'),
     [state.shifts]
   );
-  const pastEvents = useMemo(() => listEvents(state).slice(0, 6), [state]);
+  const pastPlaces = useMemo(() => listPlaces(state).slice(0, 8), [state]);
+  const [newPlaceKind, setNewPlaceKind] = useState<'acara' | 'lokasi'>('acara');
+  const typedPlaceIsNew =
+    shiftEventInput.trim().length > 0 && !pastPlaces.some((p) => p.name.toLowerCase() === shiftEventInput.trim().toLowerCase()) &&
+    !listPlaces(state).some((p) => p.name.toLowerCase() === shiftEventInput.trim().toLowerCase());
 
   const filteredMenu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -393,7 +398,14 @@ export const LiveKasirScreen: React.FC = () => {
               variant="outline"
               label={activeShift ? 'Tutup/Atur Shift' : 'Buka Shift'}
               accessibilityHint="Mengatur modal kembalian awal atau rekonsiliasi tutup laci kasir"
-              onPress={() => setShiftModalOpen(true)}
+              onPress={() => {
+                // Acara beruntun yang sedang berlangsung hari ini langsung disarankan.
+                if (!activeShift) {
+                  const running = eventRunningToday(state);
+                  if (running) setShiftEventInput(running);
+                }
+                setShiftModalOpen(true);
+              }}
             />
           </View>
 
@@ -1169,12 +1181,26 @@ export const LiveKasirScreen: React.FC = () => {
                   value={shiftEventInput}
                   onChangeText={setShiftEventInput}
                 />
-                {pastEvents.length > 0 ? (
+                {pastPlaces.length > 0 ? (
                   <A11yChoice<string>
-                    label="Atau pilih acara yang pernah dipakai"
-                    value={pastEvents.includes(shiftEventInput.trim()) ? shiftEventInput.trim() : null}
+                    label="Atau pilih tempat yang pernah dipakai"
+                    value={pastPlaces.some((p) => p.name === shiftEventInput.trim()) ? shiftEventInput.trim() : null}
                     onChange={setShiftEventInput}
-                    options={pastEvents.map((n) => ({ value: n, label: n }))}
+                    options={pastPlaces.map((p) => ({
+                      value: p.name,
+                      label: `${p.name}, ${p.kind === 'lokasi' ? 'lokasi tetap' : 'acara'}`,
+                    }))}
+                  />
+                ) : null}
+                {typedPlaceIsNew ? (
+                  <A11yChoice<'acara' | 'lokasi'>
+                    label={`${shiftEventInput.trim()} itu tempat apa?`}
+                    value={newPlaceKind}
+                    onChange={setNewPlaceKind}
+                    options={[
+                      { value: 'acara', label: 'Acara', description: 'Bazar, pernikahan, pameran. Muncul di Bagi Hasil Acara.' },
+                      { value: 'lokasi', label: 'Lokasi tetap', description: 'Outlet, toko, atau lapak harian.' },
+                    ]}
                   />
                 ) : null}
                 <A11yField
@@ -1218,7 +1244,8 @@ export const LiveKasirScreen: React.FC = () => {
                     label="Mulai Buka Kasir"
                     onPress={() => {
                       const modalAwal = parseInt(shiftCashInput.replace(/\D/g, '') || '0', 10);
-                      openNewShift(shiftCashierInput, shiftEventInput, modalAwal, shiftStockSource);
+                      if (typedPlaceIsNew) addPlannedEvent(shiftEventInput.trim(), { kind: newPlaceKind });
+                      openNewShift(shiftCashierInput, shiftEventInput.trim() || 'Toko', modalAwal, shiftStockSource);
                       setShiftModalOpen(false);
                       notify('Shift kasir baru dibuka', 'success');
                     }}

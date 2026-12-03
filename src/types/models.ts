@@ -405,8 +405,12 @@ export interface KmhAppState {
 export interface PlannedEvent {
   id: string;
   name: string;
-  /** Tanggal acara (ISO), boleh kosong. */
+  /** Lokasi tetap (outlet, toko) atau acara (bazar, pernikahan). Kosong = acara. */
+  kind?: 'acara' | 'lokasi';
+  /** Tanggal mulai acara (ISO), boleh kosong. */
   date?: string;
+  /** Tanggal selesai acara beruntun (ISO), boleh kosong. */
+  endDate?: string;
   createdAt: string;
 }
 

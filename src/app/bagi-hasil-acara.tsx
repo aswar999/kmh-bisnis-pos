@@ -7,6 +7,8 @@ import { WasteSheet } from '../components/WasteSheet';
 import { useKmhStore } from '../context/KmhStoreContext';
 import { confirmAction, notify } from '../services/a11yFeedback';
 import {
+  dailySales,
+  parseDayInput,
   buildEventSummaryText,
   EventDraft,
   listPayouts,
@@ -26,6 +28,11 @@ interface MemberDraft {
   roleId: string;
   items: string;
 }
+
+const formatDay = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+};
 
 interface DraftSnapshot {
   eventName: string;
@@ -59,6 +66,8 @@ const newKey = () => `m${++keySeq}`;
 export default function BagiHasilAcaraScreen() {
   const { state, updateEventShareSettings, recordEventPayout, saveEventDraft, cancelEventPayout, addPlannedEvent } = useKmhStore();
   const [newEventName, setNewEventName] = useState('');
+  const [newEventStart, setNewEventStart] = useState('');
+  const [newEventDays, setNewEventDays] = useState('');
   const [wasteOpen, setWasteOpen] = useState(false);
   const { palette } = useAccessibleTheme();
   const settings = state.eventShareSettings || DEFAULT_EVENT_SETTINGS;
@@ -71,6 +80,7 @@ export default function BagiHasilAcaraScreen() {
   const [method, setMethod] = useState<WorkloadMethod>(initial?.method || 'jam');
   const [kasText, setKasText] = useState(String(initial?.kasPercent ?? settings.kasPercent));
   const [members, setMembers] = useState<MemberDraft[]>(() => (initial?.members || []).map((m) => ({ ...m, key: newKey() })));
+  const days = useMemo(() => (eventName ? dailySales(state, eventName) : []), [state, eventName]);
   const payouts = useMemo(() => (eventName ? listPayouts(state, eventName) : []), [state, eventName]);
 
   // Isian tim disimpan saat pindah acara atau meninggalkan layar, supaya tidak hilang sebelum dicatat.
@@ -188,6 +198,20 @@ export default function BagiHasilAcaraScreen() {
             hari H, buka shift Kasir dan pilih nama acara ini.
           </A11yText>
           <A11yField label="Nama acara" placeholder="Misal: Bazar Ramadan 2027" value={newEventName} onChangeText={setNewEventName} />
+          <A11yField
+            label="Tanggal mulai (boleh kosong)"
+            placeholder="Misal: 20-12-2026"
+            helperText="Bila diisi, saat buka shift di tanggal acara, nama acara ini langsung disarankan."
+            value={newEventStart}
+            onChangeText={setNewEventStart}
+          />
+          <A11yField
+            label="Berapa hari acaranya?"
+            placeholder="Misal: 7 untuk bazar seminggu"
+            keyboardType="number-pad"
+            value={newEventDays}
+            onChangeText={setNewEventDays}
+          />
           <A11yButton
             variant="secondary"
             label="Buat Acara"
@@ -197,11 +221,20 @@ export default function BagiHasilAcaraScreen() {
                 notify('Isi nama acara dulu', 'error');
                 return;
               }
-              if (!addPlannedEvent(name)) {
+              const start = newEventStart.trim() ? parseDayInput(newEventStart) : undefined;
+              if (newEventStart.trim() && !start) {
+                notify('Tanggal mulai belum sesuai. Tulis seperti 20-12-2026.', 'error');
+                return;
+              }
+              const days = Math.max(1, Math.round(parseDecimalInput(newEventDays) || 1));
+              const end = start ? new Date(new Date(start).getTime() + (days - 1) * 86400000).toISOString() : undefined;
+              if (!addPlannedEvent(name, { kind: 'acara', date: start, endDate: end })) {
                 notify(`Acara ${name} sudah ada. Pilih dari daftar.`, 'warning');
                 return;
               }
               setNewEventName('');
+              setNewEventStart('');
+              setNewEventDays('');
               switchEvent(name);
               notify(`Acara ${name} dibuat`, 'success', 'saved');
             }}
@@ -229,6 +262,13 @@ export default function BagiHasilAcaraScreen() {
             <A11yText>
               Penjualan bersih dari {profit.salesCount} nota: {formatRp(profit.netRevenue)}
             </A11yText>
+            {days.length > 1
+              ? days.map((d) => (
+                  <A11yText key={d.day} variant="caption" color={palette.textSecondary}>
+                    {formatDay(d.day)}: {formatRp(d.total)} dari {d.count} nota
+                  </A11yText>
+                ))
+              : null}
             <A11yText>Modal barang terjual: {formatRp(profit.goodsCost)}</A11yText>
             {profit.operatorShare > 0 ? <A11yText>Bagi hasil per penjualan: {formatRp(profit.operatorShare)}</A11yText> : null}
             {profit.staffAllowance > 0 ? <A11yText>Jatah gratis karyawan: {formatRp(profit.staffAllowance)}</A11yText> : null}

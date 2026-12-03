@@ -5,7 +5,12 @@ import {
   computeEventProfit,
   DEFAULT_EVENT_SETTINGS,
   EventProfit,
+  dailySales,
+  eventRunningToday,
   listEvents,
+  listPlaces,
+  parseDayInput,
+  profitByPlace,
   listPayouts,
   recommendShares,
 } from '../src/utils/eventShare';
@@ -126,4 +131,47 @@ test('acara yang dibuat sebelum hari H muncul di daftar, dan sisa barang rusak m
   assert.equal(p.profit, -25_000);
   const base = computeSakReportFor(s, {}, 'all');
   assert.equal(computeSakReportFor(withEvent, {}, 'all').wasteMaterialCost - base.wasteMaterialCost, 25_000);
+});
+
+test('lokasi tetap tidak masuk daftar acara; Toko dianggap lokasi', () => {
+  const s = createDemoState('produk', Date.parse('2026-12-02T12:00:00+07:00'));
+  const st = {
+    ...s,
+    events: [
+      { id: 'a', name: 'Outlet Rungkut', kind: 'lokasi' as const, createdAt: '2026-12-01T00:00:00.000Z' },
+      { id: 'b', name: 'Bazar Desember', kind: 'acara' as const, createdAt: '2026-12-02T00:00:00.000Z' },
+    ],
+  };
+  const events = listEvents(st);
+  assert.ok(events.includes('Bazar Desember'));
+  assert.ok(!events.includes('Outlet Rungkut'));
+  assert.ok(!events.includes('Toko'));
+  assert.equal(listPlaces(st).find((p) => p.name === 'Toko')?.kind, 'lokasi');
+});
+
+test('acara beruntun: disarankan selama rentang tanggal', () => {
+  const start = parseDayInput('20-12-2026');
+  assert.ok(start);
+  assert.equal(parseDayInput('31-02-2026'), undefined);
+  const st = {
+    ...createDemoState('produk', Date.parse('2026-12-02T12:00:00+07:00')),
+    events: [{ id: 'b', name: 'Bazar Seminggu', kind: 'acara' as const, date: start, endDate: new Date(new Date(start as string).getTime() + 6 * 86400000).toISOString(), createdAt: start as string }],
+  };
+  assert.equal(eventRunningToday(st, new Date(2026, 11, 23, 9)), 'Bazar Seminggu');
+  assert.equal(eventRunningToday(st, new Date(2026, 11, 26, 20)), 'Bazar Seminggu');
+  assert.equal(eventRunningToday(st, new Date(2026, 11, 27, 9)), undefined);
+  assert.equal(eventRunningToday(st, new Date(2026, 11, 19, 9)), undefined);
+});
+
+test('penjualan per hari dan laba per tempat dalam periode', () => {
+  const s = createDemoState('produk', Date.parse('2026-12-02T12:00:00+07:00'));
+  const name = s.sales[0].eventName;
+  const days = dailySales(s, name);
+  assert.ok(days.length > 1);
+  assert.equal(days.reduce((a, d) => a + d.count, 0), s.sales.filter((x) => x.eventName === name && !x.voidedAt && x.fulfillment !== 'pesanan').length);
+  const all = profitByPlace(s);
+  const recent = profitByPlace(s, { from: new Date(Date.parse('2026-12-02T12:00:00+07:00') - 7 * 86400000).toISOString() });
+  const a = all.rows.find((r) => r.name === name);
+  const b = recent.rows.find((r) => r.name === name);
+  assert.ok(a && b && b.salesCount < a.salesCount);
 });

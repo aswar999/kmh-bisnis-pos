@@ -158,7 +158,7 @@ interface KmhContextValue {
   updateEventShareSettings: (next: EventShareSettings) => void;
   updateBusinessLocation: (loc: { provinceId: string; area: 'kota' | 'desa' }) => void;
   /** Membuat acara sebelum hari H. Mengembalikan false bila nama sudah ada. */
-  addPlannedEvent: (name: string, date?: string) => boolean;
+  addPlannedEvent: (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }) => boolean;
   /** Sisa barang rusak, basi, atau dibuang: stok berkurang, modalnya jadi kerugian (dan beban acara bila ada). */
   recordLeftoverWaste: (p: { kind: 'item' | 'material'; id: string; qty: number; reason: string; eventName?: string; by: string }) => { ok: boolean; message: string };
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
@@ -1297,7 +1297,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const addPlannedEvent = useCallback(
-    (name: string, date?: string): boolean => {
+    (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }): boolean => {
       const clean = name.trim();
       if (!clean) return false;
       const s = stateRef.current;
@@ -1307,7 +1307,10 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (exists) return false;
       commitState((prev) => ({
         ...prev,
-        events: [{ id: makeUid('evt'), name: clean, date, createdAt: new Date().toISOString() }, ...(prev.events || [])],
+        events: [
+          { id: makeUid('evt'), name: clean, kind: opts?.kind || 'acara', date: opts?.date, endDate: opts?.endDate, createdAt: new Date().toISOString() },
+          ...(prev.events || []),
+        ],
       }));
       return true;
     },

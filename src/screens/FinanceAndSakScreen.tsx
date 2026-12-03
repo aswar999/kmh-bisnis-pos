@@ -14,7 +14,7 @@ import {
 import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models';
 import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
-import { listEvents } from '../utils/eventShare';
+import { listPlaces, profitByPlace } from '../utils/eventShare';
 import {
   formatRp,
   formatRpLisan,
@@ -136,7 +136,8 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [oneOff, setOneOff] = useState(false);
   /** Biaya untuk acara tertentu (bazar, pernikahan): dipakai di Bagi Hasil Acara. */
   const [cashEventName, setCashEventName] = useState('');
-  const eventNames = useMemo(() => listEvents(state).slice(0, 6), [state]);
+  const eventNames = useMemo(() => listPlaces(state).slice(0, 8).map((p) => p.name), [state]);
+  const byPlace = useMemo(() => profitByPlace(state, period), [state, period]);
   const isOneOff = cashModalDir === 'out' && oneOff && MAYBE_ONE_OFF.includes(cashCategory);
   const [interestInput, setInterestInput] = useState<string>('');
 
@@ -533,6 +534,35 @@ export const FinanceAndSakScreen: React.FC = () => {
               </A11yText>
             ) : null}
           </A11yCard>
+
+          {byPlace.rows.length > 0 ? (
+            <A11yCard>
+              <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+                Laba per Tempat
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+                Periode {periodLabel}. Laba tiap outlet atau acara: penjualan dikurangi modal barang, bagi hasil, dan biaya
+                yang ditandai untuk tempat itu.
+              </A11yText>
+              {byPlace.rows.map((r) => (
+                <View key={r.name} accessible style={{ paddingVertical: 6, borderBottomWidth: 1, borderColor: palette.border }}>
+                  <A11yText bold>
+                    {r.name}, {r.kind === 'lokasi' ? 'lokasi tetap' : 'acara'}
+                  </A11yText>
+                  <A11yText>
+                    Penjualan {formatRp(r.netRevenue)} dari {r.salesCount} nota. Biaya tempat {formatRp(r.costTotal + r.wasteCost)}.{' '}
+                    {r.profit >= 0 ? `Laba ${formatRp(r.profit)}.` : `Rugi ${formatRp(-r.profit)}.`}
+                  </A11yText>
+                </View>
+              ))}
+              {byPlace.untaggedCosts > 0 ? (
+                <A11yText style={{ marginTop: 8 }}>
+                  Biaya umum yang tidak ditandai untuk satu tempat: {formatRp(byPlace.untaggedCosts)}. Biaya ini ditanggung
+                  bersama semua tempat dan sudah masuk Untung Rugi di atas.
+                </A11yText>
+              ) : null}
+            </A11yCard>
+          ) : null}
 
           <A11yCard>
             <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
@@ -986,12 +1016,12 @@ export const FinanceAndSakScreen: React.FC = () => {
 
             {cashModalDir === 'out' && cashActivity === 'operasi' && eventNames.length > 0 ? (
               <A11yChoice<string>
-                label="Untuk acara tertentu?"
+                label="Untuk tempat atau acara tertentu?"
                 value={cashEventName || 'tidak'}
                 onChange={(v) => setCashEventName(v === 'tidak' ? '' : v)}
                 options={[
-                  { value: 'tidak', label: 'Bukan untuk acara tertentu' },
-                  ...eventNames.map((n) => ({ value: n, label: `Untuk acara ${n}` })),
+                  { value: 'tidak', label: 'Biaya umum, bukan untuk satu tempat' },
+                  ...eventNames.map((n) => ({ value: n, label: `Untuk ${n}` })),
                 ]}
               />
             ) : null}

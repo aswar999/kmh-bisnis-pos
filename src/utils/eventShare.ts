@@ -1,7 +1,8 @@
 import { CashCategory, KmhAppState } from '../types/models';
 import { isActiveSale } from './accounting';
 import { formatRp, labelKategoriKas } from './formatters';
-import { isDelivered } from './ledgerOps';
+import { isDelivered, recognitionDate } from './ledgerOps';
+import { inPeriod, ReportPeriod } from './report';
 
 /**
  * Bagi hasil per acara (bazar, pernikahan, pameran).
@@ -43,21 +44,73 @@ const NOT_EVENT_COST = new Set<CashCategory>([
   'transfer_antar_dompet',
 ]);
 
-/** Nama acara dari daftar acara dan shift kasir, terbaru lebih dulu. */
-export function listEvents(state: KmhAppState): string[] {
-  const latest = new Map<string, string>();
+export type PlaceKind = 'acara' | 'lokasi';
+
+export interface PlaceInfo {
+  name: string;
+  kind: PlaceKind;
+  lastUsed: string;
+  date?: string;
+  endDate?: string;
+}
+
+const norm = (v: string) => v.trim().toLowerCase();
+
+/** Jenis tempat: dari daftar tempat; nama lama tanpa daftar dianggap acara, kecuali "Toko". */
+export function placeKind(state: KmhAppState, name: string): PlaceKind {
+  const reg = (state.events || []).find((e) => norm(e.name) === norm(name));
+  if (reg) return reg.kind || 'acara';
+  return norm(name) === 'toko' ? 'lokasi' : 'acara';
+}
+
+/** Semua tempat berjualan (lokasi tetap dan acara), terbaru lebih dulu. */
+export function listPlaces(state: KmhAppState): PlaceInfo[] {
+  const map = new Map<string, PlaceInfo>();
   (state.events || []).forEach((e) => {
     const name = e.name.trim();
-    const when = e.date || e.createdAt;
-    if (name && (!latest.has(name) || (latest.get(name) as string) < when)) latest.set(name, when);
+    if (!name) return;
+    map.set(norm(name), { name, kind: e.kind || 'acara', lastUsed: e.date || e.createdAt, date: e.date, endDate: e.endDate });
   });
-  state.shifts.forEach((s) => {
-    const name = s.eventName?.trim();
-    if (name && (!latest.has(name) || (latest.get(name) as string) < s.openedAt)) latest.set(name, s.openedAt);
+  state.shifts.forEach((sh) => {
+    const name = sh.eventName?.trim();
+    if (!name) return;
+    const cur = map.get(norm(name));
+    if (cur) {
+      if (cur.lastUsed < sh.openedAt) cur.lastUsed = sh.openedAt;
+    } else {
+      map.set(norm(name), { name, kind: placeKind(state, name), lastUsed: sh.openedAt });
+    }
   });
-  return Array.from(latest.entries())
-    .sort((a, b) => (a[1] < b[1] ? 1 : -1))
-    .map(([name]) => name);
+  return Array.from(map.values()).sort((a, b) => (a.lastUsed < b.lastUsed ? 1 : -1));
+}
+
+/** Nama acara (bukan lokasi tetap), terbaru lebih dulu. */
+export function listEvents(state: KmhAppState): string[] {
+  return listPlaces(state)
+    .filter((p) => p.kind === 'acara')
+    .map((p) => p.name);
+}
+
+/** Acara yang sedang berlangsung hari ini menurut tanggal mulai dan selesainya. */
+export function eventRunningToday(state: KmhAppState, now: Date = new Date()): string | undefined {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dayOf = (iso: string) => {
+    const d = new Date(iso);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const hit = (state.events || []).find(
+    (e) => (e.kind || 'acara') === 'acara' && e.date && dayOf(e.date) <= day && day <= dayOf(e.endDate || e.date)
+  );
+  return hit?.name;
+}
+
+/** Ubah "20-12-2026" atau "20/12/2026" menjadi ISO tengah hari waktu HP. Kosong bila tidak sah. */
+export function parseDayInput(raw: string): string | undefined {
+  const m = raw.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (!m) return undefined;
+  const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 12);
+  if (d.getDate() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1) return undefined;
+  return d.toISOString();
 }
 
 export interface EventCostLine {
@@ -80,14 +133,14 @@ export interface EventProfit {
   paidOut: number;
 }
 
-export function computeEventProfit(state: KmhAppState, eventName: string): EventProfit {
+export function computeEventProfit(state: KmhAppState, eventName: string, period?: ReportPeriod): EventProfit {
   let salesCount = 0;
   let netRevenue = 0;
   let goodsCost = 0;
   let operatorShare = 0;
   let staffAllowance = 0;
   state.sales
-    .filter((s) => s.eventName === eventName && isActiveSale(s) && isDelivered(s))
+    .filter((s) => s.eventName === eventName && isActiveSale(s) && isDelivered(s) && inPeriod(recognitionDate(s), period))
     .forEach((s) => {
       salesCount += 1;
       netRevenue += s.totalAmount;
@@ -101,7 +154,7 @@ export function computeEventProfit(state: KmhAppState, eventName: string): Event
   const byLabel = new Map<string, number>();
   let paidOut = 0;
   state.cashLedger.forEach((c) => {
-    if (c.eventName !== eventName || c.isInternalTransfer) return;
+    if (c.eventName !== eventName || c.isInternalTransfer || !inPeriod(c.createdAt, period)) return;
     if (c.category === 'bagi_hasil_acara') {
       // Pencairan keluar; pembatalan pencairan masuk kembali.
       paidOut += c.direction === 'out' ? c.amount : -c.amount;
@@ -115,7 +168,9 @@ export function computeEventProfit(state: KmhAppState, eventName: string): Event
   const costs = Array.from(byLabel.entries()).map(([label, amount]) => ({ label, amount }));
   const costTotal = costs.reduce((a, c) => a + c.amount, 0);
   const wasteCost = state.stockMutations
-    .filter((m) => m.eventName === eventName && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0)
+    .filter(
+      (m) => m.eventName === eventName && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0 && inPeriod(m.createdAt, period)
+    )
     .reduce((a, m) => a + m.totalCostImpact, 0);
   const profit = netRevenue - goodsCost - operatorShare - staffAllowance - costTotal - wasteCost;
   return { salesCount, netRevenue, goodsCost, operatorShare, staffAllowance, costs, costTotal, wasteCost, profit, paidOut };
@@ -287,4 +342,47 @@ export function recommendShares(
   });
   const handedOut = rows.reduce((a, r) => a + r.amount, 0);
   return { available, kasAmount: available - handedOut, pool, rows };
+}
+
+/** Penjualan bersih per hari untuk satu acara, urut tanggal. */
+export function dailySales(state: KmhAppState, eventName: string): { day: string; total: number; count: number }[] {
+  const map = new Map<string, { total: number; count: number }>();
+  state.sales
+    .filter((s) => s.eventName === eventName && isActiveSale(s) && isDelivered(s))
+    .forEach((s) => {
+      const d = new Date(recognitionDate(s));
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const cur = map.get(key) || { total: 0, count: 0 };
+      cur.total += s.totalAmount;
+      cur.count += 1;
+      map.set(key, cur);
+    });
+  return Array.from(map.entries())
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([day, v]) => ({ day, ...v }));
+}
+
+export interface PlaceProfitRow extends EventProfit {
+  name: string;
+  kind: PlaceKind;
+}
+
+/** Laba per tempat (lokasi tetap dan acara) dalam satu periode, hanya yang ada kegiatannya. */
+export function profitByPlace(state: KmhAppState, period?: ReportPeriod): { rows: PlaceProfitRow[]; untaggedCosts: number } {
+  const rows = listPlaces(state)
+    .map((p) => ({ name: p.name, kind: p.kind, ...computeEventProfit(state, p.name, period) }))
+    .filter((r) => r.salesCount > 0 || r.costTotal > 0 || r.wasteCost > 0);
+  const untaggedCosts = state.cashLedger
+    .filter(
+      (c) =>
+        c.direction === 'out' &&
+        c.activity === 'operasi' &&
+        !c.isInternalTransfer &&
+        !c.eventName &&
+        !NOT_EVENT_COST.has(c.category) &&
+        c.category !== 'bunga_pinjaman' &&
+        inPeriod(c.createdAt, period)
+    )
+    .reduce((a, c) => a + c.amount, 0);
+  return { rows, untaggedCosts };
 }
