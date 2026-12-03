@@ -81,6 +81,10 @@ export interface StockMutation {
   note: string;
   recordedBy: string;
   referenceId?: string; // ID nota penjualan yang memotong stok ini
+  /** Barang jadi (bukan bahan) yang rusak atau dibuang: rawMaterialId berisi ID menu ini. */
+  catalogItemId?: string;
+  /** Acara tempat barang rusak atau dibuang, untuk Bagi Hasil Acara. */
+  eventName?: string;
 }
 
 // ==================== PILAR 2: RESEP & SOP SEMUA USER + HPP ====================
@@ -390,10 +394,20 @@ export interface KmhAppState {
   overheadSettings?: OverheadSettings;
   /** Pengaturan bagi hasil acara: porsi kas dan bobot peran. */
   eventShareSettings?: import('../utils/eventShare').EventShareSettings;
+  /** Acara yang dibuat sebelum hari H, supaya biaya persiapan bisa ditandai. */
+  events?: PlannedEvent[];
   /** Provinsi dan daerah usaha, dipakai Hitung Gaji Karyawan. */
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
   /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */
   eventDrafts?: Record<string, import('../utils/eventShare').EventDraft>;
+}
+
+export interface PlannedEvent {
+  id: string;
+  name: string;
+  /** Tanggal acara (ISO), boleh kosong. */
+  date?: string;
+  createdAt: string;
 }
 
 /** Jawaban untuk biaya yang belum tercatat; sisanya dihitung dari catatan. */

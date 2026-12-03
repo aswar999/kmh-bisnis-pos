@@ -3,6 +3,7 @@ import { ScrollView, Share, View } from 'react-native';
 
 import { A11yButton, A11yCard, A11yChoice, A11yField, A11yText, useAccessibleTheme } from '../components/A11yPrimitives';
 import { TabScreen } from '../components/TabScreen';
+import { WasteSheet } from '../components/WasteSheet';
 import { useKmhStore } from '../context/KmhStoreContext';
 import { confirmAction, notify } from '../services/a11yFeedback';
 import {
@@ -56,7 +57,9 @@ const newKey = () => `m${++keySeq}`;
  * tiap anggota tim menurut beban kerja. Saran bisa diubah sebelum dicatat.
  */
 export default function BagiHasilAcaraScreen() {
-  const { state, updateEventShareSettings, recordEventPayout, saveEventDraft, cancelEventPayout } = useKmhStore();
+  const { state, updateEventShareSettings, recordEventPayout, saveEventDraft, cancelEventPayout, addPlannedEvent } = useKmhStore();
+  const [newEventName, setNewEventName] = useState('');
+  const [wasteOpen, setWasteOpen] = useState(false);
   const { palette } = useAccessibleTheme();
   const settings = state.eventShareSettings || DEFAULT_EVENT_SETTINGS;
   const events = useMemo(() => listEvents(state), [state]);
@@ -176,13 +179,39 @@ export default function BagiHasilAcaraScreen() {
           Saran boleh diubah sebelum dicatat.
         </A11yText>
 
+        <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+          <A11yText variant="subheading" isHeader style={{ marginBottom: 6 }}>
+            Buat acara baru
+          </A11yText>
+          <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+            Buat sebelum hari H supaya biaya persiapan, misalnya sewa stand, bisa ditandai untuk acara ini di Buku Kas. Saat
+            hari H, buka shift Kasir dan pilih nama acara ini.
+          </A11yText>
+          <A11yField label="Nama acara" placeholder="Misal: Bazar Ramadan 2027" value={newEventName} onChangeText={setNewEventName} />
+          <A11yButton
+            variant="secondary"
+            label="Buat Acara"
+            onPress={() => {
+              const name = newEventName.trim();
+              if (!name) {
+                notify('Isi nama acara dulu', 'error');
+                return;
+              }
+              if (!addPlannedEvent(name)) {
+                notify(`Acara ${name} sudah ada. Pilih dari daftar.`, 'warning');
+                return;
+              }
+              setNewEventName('');
+              switchEvent(name);
+              notify(`Acara ${name} dibuat`, 'success', 'saved');
+            }}
+          />
+        </A11yCard>
+
         {events.length === 0 ? (
-          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
-            <A11yText>
-              Belum ada acara. Buka shift di Kasir dengan nama acara, misalnya Bazar Ramadan. Penjualan selama shift itu
-              dan biaya yang ditandai untuk acara itu di Buku Kas akan dihitung di sini.
-            </A11yText>
-          </A11yCard>
+          <A11yText style={{ marginBottom: 12 }}>
+            Belum ada acara. Buat acara di atas, atau buka shift di Kasir dengan nama acara.
+          </A11yText>
         ) : (
           <A11yChoice<string>
             label="Pilih acara"
@@ -208,6 +237,7 @@ export default function BagiHasilAcaraScreen() {
                 {c.label}: {formatRp(c.amount)}
               </A11yText>
             ))}
+            {profit.wasteCost > 0 ? <A11yText>Sisa barang rusak atau dibuang: {formatRp(profit.wasteCost)}</A11yText> : null}
             {profit.costs.length === 0 ? (
               <A11yText variant="caption" color={palette.textSecondary}>
                 Belum ada biaya acara. Sewa stand, transport, atau perbaikan alat saat acara dicatat di Buku Kas dengan
@@ -218,6 +248,13 @@ export default function BagiHasilAcaraScreen() {
               {profit.profit >= 0 ? `Laba acara: ${formatRp(profit.profit)}` : `Rugi acara: ${formatRp(-profit.profit)}`}
             </A11yText>
             {profit.paidOut > 0 ? <A11yText>Sudah dicairkan sebelumnya: {formatRp(profit.paidOut)}</A11yText> : null}
+            <A11yButton
+              compact
+              variant="outline"
+              label="Catat Sisa Barang Rusak atau Dibuang"
+              onPress={() => setWasteOpen(true)}
+              style={{ marginTop: 8 }}
+            />
           </A11yCard>
         ) : null}
 
@@ -395,6 +432,7 @@ export default function BagiHasilAcaraScreen() {
           </A11yCard>
         ) : null}
       </ScrollView>
+      <WasteSheet visible={wasteOpen} onClose={() => setWasteOpen(false)} eventName={eventName} />
     </TabScreen>
   );
 }

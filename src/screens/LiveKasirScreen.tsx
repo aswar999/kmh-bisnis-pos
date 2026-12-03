@@ -37,6 +37,7 @@ import {
   canShareReceiptImage,
 } from '../services/bluetoothPrinter';
 import { MenuItemEditor } from '../components/MenuItemEditor';
+import { WasteSheet } from '../components/WasteSheet';
 import { SalesHistorySheet } from '../components/SalesHistorySheet';
 
 export const LiveKasirScreen: React.FC = () => {
@@ -71,6 +72,7 @@ export const LiveKasirScreen: React.FC = () => {
   const [customerName, setCustomerName] = useState<string>('');
   /** Pembeli karyawan: harga karyawan dan jatah gratis. Kosong = pelanggan biasa. */
   const [staffBuyerId, setStaffBuyerId] = useState<string>('');
+  const [wasteOpen, setWasteOpen] = useState(false);
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [saleNotes, setSaleNotes] = useState<string>('');
 
@@ -1094,6 +1096,8 @@ export const LiveKasirScreen: React.FC = () => {
         </A11ySheetBackdrop>
       </Modal>
 
+      <WasteSheet visible={wasteOpen} onClose={() => setWasteOpen(false)} eventName={activeShift?.eventName} />
+
       {/* MODAL BUKA / TUTUP SHIFT KASIR */}
       <Modal
         visible={shiftModalOpen}
@@ -1124,6 +1128,13 @@ export const LiveKasirScreen: React.FC = () => {
                   keyboardType="numeric"
                   value={shiftCashInput}
                   onChangeText={setShiftCashInput}
+                />
+                <A11yButton
+                  variant="secondary"
+                  label="Catat Sisa Barang Rusak atau Dibuang"
+                  accessibilityHint="Untuk barang yang tidak bisa dijual lagi. Barang yang masih bagus tidak perlu dicatat."
+                  onPress={() => setWasteOpen(true)}
+                  style={{ marginBottom: 12 }}
                 />
                 <View style={styles.stepperRow}>
                   <A11yButton

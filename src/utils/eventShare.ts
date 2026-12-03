@@ -43,9 +43,14 @@ const NOT_EVENT_COST = new Set<CashCategory>([
   'transfer_antar_dompet',
 ]);
 
-/** Nama acara dari shift kasir, terbaru lebih dulu. */
+/** Nama acara dari daftar acara dan shift kasir, terbaru lebih dulu. */
 export function listEvents(state: KmhAppState): string[] {
   const latest = new Map<string, string>();
+  (state.events || []).forEach((e) => {
+    const name = e.name.trim();
+    const when = e.date || e.createdAt;
+    if (name && (!latest.has(name) || (latest.get(name) as string) < when)) latest.set(name, when);
+  });
   state.shifts.forEach((s) => {
     const name = s.eventName?.trim();
     if (name && (!latest.has(name) || (latest.get(name) as string) < s.openedAt)) latest.set(name, s.openedAt);
@@ -68,6 +73,8 @@ export interface EventProfit {
   staffAllowance: number;
   costs: EventCostLine[];
   costTotal: number;
+  /** Modal sisa barang yang rusak atau dibuang dari acara ini. */
+  wasteCost: number;
   profit: number;
   /** Bagi hasil acara yang sudah dicairkan sebelumnya. */
   paidOut: number;
@@ -107,8 +114,11 @@ export function computeEventProfit(state: KmhAppState, eventName: string): Event
   });
   const costs = Array.from(byLabel.entries()).map(([label, amount]) => ({ label, amount }));
   const costTotal = costs.reduce((a, c) => a + c.amount, 0);
-  const profit = netRevenue - goodsCost - operatorShare - staffAllowance - costTotal;
-  return { salesCount, netRevenue, goodsCost, operatorShare, staffAllowance, costs, costTotal, profit, paidOut };
+  const wasteCost = state.stockMutations
+    .filter((m) => m.eventName === eventName && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0)
+    .reduce((a, m) => a + m.totalCostImpact, 0);
+  const profit = netRevenue - goodsCost - operatorShare - staffAllowance - costTotal - wasteCost;
+  return { salesCount, netRevenue, goodsCost, operatorShare, staffAllowance, costs, costTotal, wasteCost, profit, paidOut };
 }
 
 export type WorkloadMethod = 'jam' | 'barang' | 'gabungan';
@@ -162,6 +172,7 @@ export function buildEventSummaryText(
   if (profit.operatorShare > 0) out.push(`Bagi hasil per penjualan: ${formatRp(profit.operatorShare)}`);
   if (profit.staffAllowance > 0) out.push(`Jatah karyawan: ${formatRp(profit.staffAllowance)}`);
   profit.costs.forEach((c) => out.push(`${c.label}: ${formatRp(c.amount)}`));
+  if (profit.wasteCost > 0) out.push(`Sisa barang rusak atau dibuang: ${formatRp(profit.wasteCost)}`);
   out.push(profit.profit >= 0 ? `*Laba acara: ${formatRp(profit.profit)}*` : `*Rugi acara: ${formatRp(-profit.profit)}*`);
   if (rec.message) {
     out.push('', rec.message);

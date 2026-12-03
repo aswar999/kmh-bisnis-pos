@@ -126,6 +126,7 @@ export function computeSakReportFor(
       if (m.mutationType !== 'stok_opname_waste' || m.quantityRecipeUnit === 0) return false;
       if (!inPeriod(m.createdAt, period)) return false;
       if (isAll) return true;
+      if (m.catalogItemId) return state.catalog.find((x) => x.id === m.catalogItemId)?.unitId === unitFilter;
       const mat = state.materials.find((x) => x.id === m.rawMaterialId);
       return mat?.unitId === unitFilter;
     })

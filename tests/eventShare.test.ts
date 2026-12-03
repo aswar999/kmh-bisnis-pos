@@ -5,6 +5,7 @@ import {
   computeEventProfit,
   DEFAULT_EVENT_SETTINGS,
   EventProfit,
+  listEvents,
   listPayouts,
   recommendShares,
 } from '../src/utils/eventShare';
@@ -20,6 +21,7 @@ const profit = (p: number, paidOut = 0): EventProfit => ({
   staffAllowance: 0,
   costs: [],
   costTotal: 0,
+  wasteCost: 0,
   profit: p,
   paidOut,
 });
@@ -102,4 +104,26 @@ test('ringkasan untuk tim berisi laba, porsi kas, dan bagian tiap orang', () => 
   assert.ok(text.includes('1. Arif: Rp'));
   assert.ok(text.includes('kas usaha 30 persen'));
   assert.ok(text.split('\n').length > 5);
+});
+
+test('acara yang dibuat sebelum hari H muncul di daftar, dan sisa barang rusak mengurangi laba acara', () => {
+  const s = createDemoState('produk', Date.parse('2026-12-02T12:00:00+07:00'));
+  const withEvent = {
+    ...s,
+    events: [{ id: 'e1', name: 'Bazar Ramadan', createdAt: '2026-12-03T00:00:00.000Z' }],
+    stockMutations: [
+      {
+        id: 'w1', createdAt: '2026-12-03T10:00:00.000Z', rawMaterialId: 'x', rawMaterialName: 'Kue', catalogItemId: 'x',
+        mutationType: 'stok_opname_waste' as const, quantityRecipeUnit: -5, recipeUnit: 'pcs', totalCostImpact: 25_000,
+        location: 'booth' as const, note: 'Basi', recordedBy: 'k', eventName: 'Bazar Ramadan',
+      },
+      ...s.stockMutations,
+    ],
+  };
+  assert.equal(listEvents(withEvent)[0], 'Bazar Ramadan');
+  const p = computeEventProfit(withEvent, 'Bazar Ramadan');
+  assert.equal(p.wasteCost, 25_000);
+  assert.equal(p.profit, -25_000);
+  const base = computeSakReportFor(s, {}, 'all');
+  assert.equal(computeSakReportFor(withEvent, {}, 'all').wasteMaterialCost - base.wasteMaterialCost, 25_000);
 });
