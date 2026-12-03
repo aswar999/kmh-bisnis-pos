@@ -15,14 +15,17 @@ import { ActionsProvider } from '../components/actions';
 import { AppErrorBoundary } from '../components/AppErrorBoundary';
 import { NoticeHost } from '../components/NoticeHost';
 import { KmhStoreProvider, useKmhStore } from '../context/KmhStoreContext';
-import { registerLiveBannerListener } from '../services/a11yFeedback';
+import { announceShort, registerLiveBannerListener } from '../services/a11yFeedback';
 import { installGlobalErrorHandler, setCurrentScreen } from '../services/errorLog';
 import { FONT, TAB_BAR_HEIGHT } from '../theme/themeTokens';
 
 installGlobalErrorHandler();
 
+const PREPARING_TEXT =
+  'Menyiapkan data usaha untuk versi baru. Ini hanya sekali dan bisa memakan beberapa detik. Mohon tunggu.';
+
 function RootStack() {
-  const { ready, needsSetup, a11y } = useKmhStore();
+  const { ready, preparingData, needsSetup, a11y } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
@@ -34,12 +37,18 @@ function RootStack() {
     registerLiveBannerListener(setWebLive);
     return () => registerLiveBannerListener(null);
   }, []);
+  // Pemindahan data sekali jalan bisa beberapa detik: beri tahu supaya tidak dikira macet
+  useEffect(() => {
+    if (preparingData) announceShort(PREPARING_TEXT);
+  }, [preparingData]);
 
   if (!ready) {
     return (
       <View style={[styles.center, { backgroundColor: palette.bgPage }]}>
         <ActivityIndicator size="large" color={palette.primary} />
-        <A11yText style={{ marginTop: 12 }}>Memuat data usaha...</A11yText>
+        <View accessibilityLiveRegion="polite" style={{ marginTop: 12, paddingHorizontal: 24 }}>
+          <A11yText style={{ textAlign: 'center' }}>{preparingData ? PREPARING_TEXT : 'Memuat data usaha...'}</A11yText>
+        </View>
       </View>
     );
   }

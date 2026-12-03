@@ -36,6 +36,7 @@ import {
   loadA11ySettings,
   loadGoogleSheetsConfig,
   loadKmhState,
+  onStorageMigration,
   loadPrinterSettings,
   saveA11ySettings,
   saveGoogleSheetsConfig,
@@ -86,6 +87,8 @@ interface RestockPayload {
 
 interface KmhContextValue {
   ready: boolean;
+  /** Data lama sedang dipindahkan ke format baru saat aplikasi dibuka. */
+  preparingData: boolean;
   state: KmhAppState;
   printer: PrinterSettings;
   a11y: AccessibilitySettings;
@@ -185,6 +188,7 @@ function netDrawerCashSince(s: KmhAppState, sinceIso: string): number {
 
 export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ready, setReady] = useState(false);
+  const [preparingData, setPreparingData] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [state, setState] = useState<KmhAppState>(() => createCleanProductionState());
   const [printer, setPrinter] = useState<PrinterSettings>(DEFAULT_PRINTER_SETTINGS);
@@ -200,6 +204,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     let mounted = true;
+    onStorageMigration((busy) => mounted && setPreparingData(busy));
     (async () => {
       const [loadedState, loadedPrinter, loadedA11y, loadedSheets] = await Promise.all([
         loadKmhState(),
@@ -220,6 +225,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
     return () => {
       mounted = false;
+      onStorageMigration(null);
     };
   }, []);
 
@@ -1428,6 +1434,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const value = useMemo<KmhContextValue>(
     () => ({
       ready,
+      preparingData,
       state,
       printer,
       a11y,
@@ -1469,6 +1476,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }),
     [
       ready,
+      preparingData,
       state,
       printer,
       a11y,

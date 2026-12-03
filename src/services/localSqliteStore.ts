@@ -179,6 +179,12 @@ const rowSaver = new RowStateSaver(
  * Di HP, data disimpan per baris (lihat stateRowStore). Data lama berformat satu
  * teks JSON dipindahkan sekali saat pertama dibuka; kunci lamanya tidak dihapus.
  */
+/** Dipanggil saat data lama sedang dipindahkan ke format baru (sekali saja). */
+let migrationListener: ((busy: boolean) => void) | null = null;
+export function onStorageMigration(cb: ((busy: boolean) => void) | null): void {
+  migrationListener = cb;
+}
+
 export async function loadKmhState(): Promise<KmhAppState | null> {
   const db = await getNativeSqlite();
   if (db) {
@@ -218,7 +224,12 @@ export async function loadKmhState(): Promise<KmhAppState | null> {
   }
   if (db) {
     // Pindahkan ke format baris. Bila gagal, kunci lama tetap ada dan dicoba lagi nanti.
-    await rowSaver.save(state);
+    migrationListener?.(true);
+    try {
+      await rowSaver.save(state);
+    } finally {
+      migrationListener?.(false);
+    }
   }
   return state;
 }
