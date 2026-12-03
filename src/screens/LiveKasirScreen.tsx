@@ -295,7 +295,14 @@ export const LiveKasirScreen: React.FC = () => {
     setCheckoutOpen(false);
     setCompletedSale(sale);
 
-    if (sale.paymentMethod === 'tunai' && sale.changeAmount > 0) {
+    if (sale.paymentStatus !== 'lunas') {
+      // Belum lunas (bayar nanti atau pesanan dengan uang muka): suara Tersimpan, bukan Lunas
+      notify(
+        `${sale.fulfillment === 'pesanan' ? 'Pesanan' : 'Transaksi bayar nanti'} disimpan. Sisa tagihan ${formatRpLisan(sale.remainingDebt)}`,
+        'success',
+        'saved'
+      );
+    } else if (sale.paymentMethod === 'tunai' && sale.changeAmount > 0) {
       notify(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}`, 'success', 'paid');
     } else {
       notify('Transaksi berhasil disimpan', 'success', 'paid');
