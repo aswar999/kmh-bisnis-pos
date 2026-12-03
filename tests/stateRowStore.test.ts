@@ -36,10 +36,6 @@ function openDb(file = ':memory:'): { db: RowDb; raw: DatabaseSync } {
     run: async (sql, params = []) => {
       raw.prepare(sql).run(...params);
     },
-    runMany: async (sql, list) => {
-      const stmt = raw.prepare(sql);
-      for (const p of list) stmt.run(...p);
-    },
     transaction: async (task) => {
       raw.exec('BEGIN');
       try {
@@ -161,6 +157,24 @@ test('sisip di tengah, hapus, dan ubah urutan tetap tersimpan benar', async () =
   assert.deepEqual(loaded.state, JSON.parse(JSON.stringify(state)));
 });
 
+test('setelah dibuka ulang, sisip di tengah dan di depan tetap urut', async () => {
+  const { db } = openDb();
+  let state = createDemoState('produk', NOW);
+  await saveStateRows(db, state, emptySnapshot());
+  for (let round = 0; round < 3; round++) {
+    const loaded = await loadStateRows(db);
+    assert.ok(loaded);
+    let snap = loaded.snapshot;
+    state = { ...state, ...(loaded.state as KmhAppState) };
+    const sales = [...(loaded.state.sales as SaleTransaction[])];
+    sales.splice(2, 0, { ...sales[0], id: `tengah-r${round}` });
+    state = { ...state, sales: [{ ...sales[0], id: `depan-r${round}` }, ...sales] };
+    snap = (await saveStateRows(db, state, snap)).snapshot;
+  }
+  const final = await loadStateRows(db);
+  assert.deepEqual(final?.state.sales, JSON.parse(JSON.stringify(state.sales)));
+});
+
 test('daftar tanpa id unik disimpan utuh dan tidak hilang', async () => {
   const { db } = openDb();
   const base = createDemoState('produk', NOW);
@@ -198,9 +212,9 @@ test('transaksi gagal tidak merusak data; simpanan berikutnya menyusulkan peruba
   let fail = true;
   const flaky: RowDb = {
     ...db,
-    runMany: async (sql, list) => {
-      if (fail) throw new Error('disk penuh');
-      return db.runMany(sql, list);
+    run: async (sql, params) => {
+      if (fail && sql.includes('kmh_state_rows')) throw new Error('disk penuh');
+      return db.run(sql, params);
     },
   };
   const state = createDemoState('produk', NOW);

@@ -36,14 +36,15 @@ export type RowCollection = (typeof ROW_COLLECTIONS)[number];
 export const ROWS_TABLE = 'kmh_state_rows';
 export const META_KEY = 'kmh_app_state_v2_meta';
 
+/** Jumlah baris per perintah SQL (4 parameter per baris, jauh di bawah batas SQLite). */
+const BATCH_ROWS = 200;
+
 /** Antarmuka database minimal; dipenuhi expo-sqlite di HP dan node:sqlite di tes. */
 export interface RowDb {
   exec(sql: string): Promise<void>;
   all<T>(sql: string, params?: (string | number)[]): Promise<T[]>;
   first<T>(sql: string, params?: (string | number)[]): Promise<T | null>;
   run(sql: string, params?: (string | number)[]): Promise<void>;
-  /** Menjalankan satu perintah berkali-kali dengan parameter berbeda (prepared statement). */
-  runMany(sql: string, paramsList: (string | number)[][]): Promise<void>;
   transaction(task: () => Promise<void>): Promise<void>;
 }
 
@@ -51,7 +52,7 @@ export const CREATE_ROWS_SQL = `
   CREATE TABLE IF NOT EXISTS ${ROWS_TABLE} (
     coll TEXT NOT NULL,
     id TEXT NOT NULL,
-    seq REAL NOT NULL,
+    seq INTEGER NOT NULL,
     v TEXT NOT NULL,
     PRIMARY KEY (coll, id)
   ) WITHOUT ROWID;
@@ -120,8 +121,10 @@ export function emptySnapshot(): PersistedSnapshot {
 /**
  * Menentukan nomor urut untuk catatan baru tanpa mengubah nomor urut catatan lama.
  * Catatan baru di depan (pola `[baru, ...lama]`) mendapat nomor lebih kecil,
- * di belakang lebih besar, di tengah nilai antara.
- * Mengembalikan null bila urutan lama berubah sehingga semua harus dinomori ulang.
+ * di belakang lebih besar, di tengah nomor kosong di antaranya.
+ * Nomor urut selalu bilangan bulat supaya tersimpan dan terbaca persis sama.
+ * Mengembalikan null bila urutan lama berubah atau tidak ada nomor kosong,
+ * sehingga daftar itu dinomori ulang.
  */
 function assignSeqs(ids: string[], prev: CollSnapshot | undefined): number[] | null {
   const seqs: number[] = new Array(ids.length);
@@ -149,11 +152,8 @@ function assignSeqs(ids: string[], prev: CollSnapshot | undefined): number[] | n
         let s: number;
         if (lo === undefined) s = (hi as number) - (gap - j);
         else if (hi === undefined) s = lo + 1 + j;
-        else s = lo + ((hi - lo) * (j + 1)) / (gap + 1);
-        const before = j === 0 ? lo : seqs[prevIdx + j];
-        if ((before !== undefined && !(s > before)) || (hi !== undefined && !(s < hi))) {
-          return null; // batas ketelitian angka tercapai
-        }
+        else s = lo + 1 + j;
+        if (hi !== undefined && !(s < hi)) return null; // tidak ada nomor kosong
         seqs[prevIdx + 1 + j] = s;
       }
     }
@@ -283,13 +283,20 @@ export async function saveStateRows(
   const metaChanged = metaJson !== snapshot.meta;
   if (upserts.length || deletes.length || metaChanged) {
     await db.transaction(async () => {
-      if (deletes.length) {
-        await db.runMany(`DELETE FROM ${ROWS_TABLE} WHERE coll = ? AND id = ?;`, deletes);
+      // Banyak baris per perintah: setiap perintah melewati jembatan native,
+      // jadi menulis puluhan ribu baris satu per satu sangat lambat di HP.
+      for (let i = 0; i < deletes.length; i += BATCH_ROWS) {
+        const chunk = deletes.slice(i, i + BATCH_ROWS);
+        await db.run(
+          `DELETE FROM ${ROWS_TABLE} WHERE (coll, id) IN (VALUES ${chunk.map(() => '(?, ?)').join(', ')});`,
+          chunk.flat()
+        );
       }
-      if (upserts.length) {
-        await db.runMany(
-          `INSERT OR REPLACE INTO ${ROWS_TABLE} (coll, id, seq, v) VALUES (?, ?, ?, ?);`,
-          upserts
+      for (let i = 0; i < upserts.length; i += BATCH_ROWS) {
+        const chunk = upserts.slice(i, i + BATCH_ROWS);
+        await db.run(
+          `INSERT OR REPLACE INTO ${ROWS_TABLE} (coll, id, seq, v) VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')};`,
+          chunk.flat()
         );
       }
       // Meta ditulis terakhir: keberadaannya menandai data sudah berformat baris.
@@ -314,6 +321,41 @@ export async function saveStateRows(
 }
 
 /**
+ * Membaca satu daftar sebagai satu teks JSON yang dirangkai oleh SQLite, supaya
+ * puluhan ribu baris tidak menyeberangi jembatan native satu per satu.
+ */
+async function readCollection(
+  db: RowDb,
+  coll: RowCollection
+): Promise<{ arr: unknown[]; byId: Map<string, { obj: unknown; seq: number }> }> {
+  const agg = await db.first<{ vs: string | null; seqs: string | null }>(
+    `SELECT '[' || group_concat(v, ',') || ']' AS vs, '[' || group_concat(seq, ',') || ']' AS seqs
+       FROM (SELECT v, seq FROM ${ROWS_TABLE} WHERE coll = ? ORDER BY seq ASC);`,
+    [coll]
+  );
+  const arr: unknown[] = agg?.vs ? JSON.parse(agg.vs) : [];
+  const seqs: number[] = agg?.seqs ? JSON.parse(agg.seqs) : [];
+  const byId = new Map<string, { obj: unknown; seq: number }>();
+  const ordered = seqs.length === arr.length && seqs.every((x, i) => i === 0 || x > seqs[i - 1]);
+  arr.forEach((obj, i) => byId.set(idOf(obj) as string, { obj, seq: seqs[i] }));
+  if (!ordered || byId.size !== arr.length) {
+    // Urutan rangkaian tidak terjamin di semua versi SQLite: baca ulang per baris.
+    const rows = await db.all<{ seq: number; v: string }>(
+      `SELECT seq, v FROM ${ROWS_TABLE} WHERE coll = ? ORDER BY seq ASC;`,
+      [coll]
+    );
+    arr.length = 0;
+    byId.clear();
+    for (const r of rows) {
+      const obj = JSON.parse(r.v);
+      arr.push(obj);
+      byId.set(idOf(obj) as string, { obj, seq: r.seq });
+    }
+  }
+  return { arr, byId };
+}
+
+/**
  * Membaca state berformat baris. Mengembalikan null bila belum ada (belum dimigrasi).
  * State yang dikembalikan masih mentah: belum dilengkapi nilai bawaan.
  */
@@ -326,17 +368,7 @@ export async function loadStateRows(
   const state: Record<string, unknown> = { ...meta.fields };
   const colls = new Map<RowCollection, CollSnapshot>();
   for (const coll of meta.rowCollections) {
-    const rowList = await db.all<{ id: string; seq: number; v: string }>(
-      `SELECT id, seq, v FROM ${ROWS_TABLE} WHERE coll = ? ORDER BY seq ASC;`,
-      [coll]
-    );
-    const arr: unknown[] = [];
-    const byId = new Map<string, { obj: unknown; seq: number }>();
-    for (const r of rowList) {
-      const obj = JSON.parse(r.v);
-      arr.push(obj);
-      byId.set(r.id, { obj, seq: r.seq });
-    }
+    const { arr, byId } = await readCollection(db, coll);
     state[coll] = arr;
     colls.set(coll, { arr, byId, ...seqRange(byId) });
   }

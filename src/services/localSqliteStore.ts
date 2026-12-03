@@ -32,17 +32,11 @@ const KEY_SHEETS = 'kmh_google_sheets_cfg_v1';
 
 type BindValue = string | number;
 
-interface SqliteStatementHandle {
-  executeAsync: (params: BindValue[]) => Promise<unknown>;
-  finalizeAsync: () => Promise<void>;
-}
-
 interface SqliteDbHandle {
   execAsync: (sql: string) => Promise<void>;
   getFirstAsync: <T>(sql: string, params?: unknown[]) => Promise<T | null>;
   getAllAsync: <T>(sql: string, params: BindValue[]) => Promise<T[]>;
   runAsync: (sql: string, params?: unknown[]) => Promise<unknown>;
-  prepareAsync: (sql: string) => Promise<SqliteStatementHandle>;
   withTransactionAsync: (task: () => Promise<void>) => Promise<void>;
 }
 
@@ -53,16 +47,6 @@ function toRowDb(db: SqliteDbHandle): RowDb {
     first: <T>(sql: string, params: BindValue[] = []) => db.getFirstAsync<T>(sql, params),
     run: async (sql, params = []) => {
       await db.runAsync(sql, params);
-    },
-    runMany: async (sql, paramsList) => {
-      const stmt = await db.prepareAsync(sql);
-      try {
-        for (const params of paramsList) {
-          await stmt.executeAsync(params);
-        }
-      } finally {
-        await stmt.finalizeAsync();
-      }
     },
     transaction: (task) => db.withTransactionAsync(task),
   };
