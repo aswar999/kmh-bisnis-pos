@@ -23,7 +23,12 @@ export default function HitungHargaScreen() {
   const overhead = useMemo(() => computeOverhead(state), [state]);
 
   const [step, setStep] = useState(1);
+  const [kind, setKind] = useState<'masak' | 'jual_ulang' | 'jasa'>('masak');
   const [name, setName] = useState('');
+  const [minutes, setMinutes] = useState('');
+  const [payMode, setPayMode] = useState<'per_jam' | 'bagi_hasil'>('per_jam');
+  const [hourlyPay, setHourlyPay] = useState('');
+  const [sharePct, setSharePct] = useState('');
   const [unit, setUnit] = useState('potong');
   const [batchCost, setBatchCost] = useState('');
   const [batchYield, setBatchYield] = useState('');
@@ -36,10 +41,15 @@ export default function HitungHargaScreen() {
   const [chosen, setChosen] = useState<'suggested' | 'thin' | 'safe'>('suggested');
 
   const unitWord = unit.trim() || 'satuan';
+  const isJasa = kind === 'jasa';
+  const laborPerUnit = isJasa && payMode === 'per_jam' ? (parseDecimalInput(hourlyPay) * parseDecimalInput(minutes)) / 60 : 0;
   const result = computePriceGuide(
     {
+      kind,
+      laborPerUnit,
+      sharePercent: isJasa && payMode === 'bagi_hasil' ? parseDecimalInput(sharePct) : 0,
       batchCost: parseDecimalInput(batchCost),
-      batchYield: parseDecimalInput(batchYield),
+      batchYield: isJasa ? 1 : parseDecimalInput(batchYield),
       packagingPerUnit: parseDecimalInput(packaging),
       monthlyCosts: parseDecimalInput(monthlyCosts),
       monthlyUnits: parseDecimalInput(monthlyUnits),
@@ -80,11 +90,12 @@ export default function HitungHargaScreen() {
     saveMenuItem({
       name,
       unitId: state.units[0]?.id || '',
-      kind: 'racikan_resep',
+      kind: kind === 'jasa' ? 'jasa_layanan' : kind === 'jual_ulang' ? 'barang_jadi' : 'racikan_resep',
       sellingPrice: price,
       unitLabel: unitWord,
       finishedStock: 0,
-      operatorSharePercent: 0,
+      operatorSharePercent: isJasa && payMode === 'bagi_hasil' ? parseDecimalInput(sharePct) : 0,
+      durationMinutes: isJasa ? parseDecimalInput(minutes) || undefined : undefined,
       manualHpp: Math.round(result.materialPerUnit),
       ingredients: [],
     });
@@ -115,22 +126,54 @@ export default function HitungHargaScreen() {
               Panduan ini menghitung modal dan harga jual dengan beberapa pertanyaan sederhana. Tidak perlu paham
               pembukuan. Angka boleh perkiraan dulu.
             </A11yText>
-            <A11yField label="Nama barang atau jasa" placeholder="Misal: Tahu isi" value={name} onChangeText={setName} />
-            <A11yField label="Dijual per apa?" placeholder="Misal: potong, porsi, gelas, bungkus" value={unit} onChangeText={setUnit} />
+            <A11yChoice<'masak' | 'jual_ulang' | 'jasa'>
+              label="Apa yang Anda jual?"
+              value={kind}
+              onChange={(v) => {
+                setKind(v);
+                setUnit(v === 'jasa' ? 'sesi' : v === 'jual_ulang' ? 'pcs' : 'potong');
+              }}
+              options={[
+                { value: 'masak', label: 'Makanan atau minuman yang dibuat sendiri', description: 'Misal gorengan, kopi, kue.' },
+                { value: 'jual_ulang', label: 'Barang yang dibeli jadi lalu dijual lagi', description: 'Misal beli satu pak isi 10, dijual satuan.' },
+                { value: 'jasa', label: 'Jasa', description: 'Misal pijat, potong rambut, servis, cuci.' },
+              ]}
+            />
+            <A11yField
+              label="Nama barang atau jasa"
+              placeholder={isJasa ? 'Misal: Pijat 60 menit' : kind === 'jual_ulang' ? 'Misal: Air mineral botol' : 'Misal: Tahu isi'}
+              value={name}
+              onChangeText={setName}
+            />
+            <A11yField label="Dijual per apa?" placeholder="Misal: potong, porsi, gelas, bungkus, sesi" value={unit} onChangeText={setUnit} />
             {nav(true, () => (name.trim() ? null : 'Isi nama barang atau jasa dulu'))}
           </>
         ) : null}
 
-        {step === 2 ? (
+        {step === 2 && !isJasa ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-              Belanja bahan
+              {kind === 'jual_ulang' ? 'Harga beli' : 'Belanja bahan'}
             </A11yText>
             <A11yText style={{ marginBottom: 12 }}>
-              Pikirkan sekali masak atau sekali buat. Berapa uang belanja bahannya, dan jadi berapa {unitWord}?
+              {kind === 'jual_ulang'
+                ? `Berapa harga beli satu pak, dus, atau ikat, dan isinya berapa ${unitWord}?`
+                : `Pikirkan sekali masak atau sekali buat. Berapa uang belanja bahannya, dan jadi berapa ${unitWord}?`}
             </A11yText>
-            <A11yField label="Belanja bahan sekali buat (rupiah)" placeholder="Misal: 60000" keyboardType="number-pad" value={batchCost} onChangeText={setBatchCost} />
-            <A11yField label={`Jadi berapa ${unitWord}?`} placeholder="Misal: 50" keyboardType="number-pad" value={batchYield} onChangeText={setBatchYield} />
+            <A11yField
+              label={kind === 'jual_ulang' ? 'Harga beli satu pak (rupiah)' : 'Belanja bahan sekali buat (rupiah)'}
+              placeholder={kind === 'jual_ulang' ? 'Misal: 45000' : 'Misal: 60000'}
+              keyboardType="number-pad"
+              value={batchCost}
+              onChangeText={setBatchCost}
+            />
+            <A11yField
+              label={kind === 'jual_ulang' ? `Isinya berapa ${unitWord}?` : `Jadi berapa ${unitWord}?`}
+              placeholder={kind === 'jual_ulang' ? 'Misal: 24' : 'Misal: 50'}
+              keyboardType="number-pad"
+              value={batchYield}
+              onChangeText={setBatchYield}
+            />
             <A11yField
               label={`Kemasan per ${unitWord} (rupiah)`}
               helperText="Plastik, kertas, cup, sedotan. Isi 0 bila tidak ada."
@@ -141,8 +184,55 @@ export default function HitungHargaScreen() {
             {nav(true, () =>
               parseDecimalInput(batchCost) > 0 && parseDecimalInput(batchYield) > 0
                 ? null
-                : `Isi belanja bahan dan jadi berapa ${unitWord}`
+                : kind === 'jual_ulang'
+                  ? `Isi harga beli dan isinya berapa ${unitWord}`
+                  : `Isi belanja bahan dan jadi berapa ${unitWord}`
             )}
+          </>
+        ) : null}
+
+        {step === 2 && isJasa ? (
+          <>
+            <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
+              Waktu, bahan, dan tenaga
+            </A11yText>
+            <A11yText style={{ marginBottom: 12 }}>
+              Modal jasa terutama tenaga dan waktu. Hitung untuk satu {unitWord}.
+            </A11yText>
+            <A11yField label={`Lama mengerjakan satu ${unitWord} (menit)`} placeholder="Misal: 60" keyboardType="number-pad" value={minutes} onChangeText={setMinutes} />
+            <A11yField
+              label={`Bahan habis pakai per ${unitWord} (rupiah)`}
+              helperText="Misal minyak pijat, sabun, sarung tangan. Isi 0 bila tidak ada."
+              keyboardType="number-pad"
+              value={batchCost}
+              onChangeText={setBatchCost}
+            />
+            <A11yChoice<'per_jam' | 'bagi_hasil'>
+              label="Petugas dibayar dengan cara apa?"
+              value={payMode}
+              onChange={setPayMode}
+              options={[
+                { value: 'per_jam', label: 'Upah per jam, atau saya kerjakan sendiri', description: 'Isi upah per jam yang pantas, termasuk bila Anda sendiri yang mengerjakan.' },
+                { value: 'bagi_hasil', label: 'Bagi hasil, persen dari harga', description: 'Misal terapis mendapat 60 persen dari harga pijat.' },
+              ]}
+            />
+            {payMode === 'per_jam' ? (
+              <A11yField
+                label="Upah per jam (rupiah)"
+                helperText="Bisa dilihat di Hitung Gaji Karyawan. Gaji harian dibagi jam kerja sehari."
+                keyboardType="number-pad"
+                value={hourlyPay}
+                onChangeText={setHourlyPay}
+              />
+            ) : (
+              <A11yField label="Bagi hasil petugas (persen)" keyboardType="number-pad" value={sharePct} onChangeText={setSharePct} />
+            )}
+            {nav(true, () => {
+              if (parseDecimalInput(minutes) <= 0) return `Isi lama mengerjakan satu ${unitWord}`;
+              if (payMode === 'per_jam' && parseDecimalInput(hourlyPay) <= 0) return 'Isi upah per jam';
+              if (payMode === 'bagi_hasil' && parseDecimalInput(sharePct) <= 0) return 'Isi persen bagi hasil';
+              return null;
+            })}
           </>
         ) : null}
 

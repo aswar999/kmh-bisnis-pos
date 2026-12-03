@@ -87,3 +87,36 @@ test('gaji: paruh waktu dihitung sebanding, usaha baru tanpa angka diminta melen
   assert.equal(full.options.length, 0);
   assert.ok(full.warnings[0].includes('perkiraan penjualan'));
 });
+
+test('jasa dengan bagi hasil: harga menutup modal setelah bagian petugas', () => {
+  const r = computePriceGuide({
+    kind: 'jasa', batchCost: 5_000, batchYield: 1, packagingPerUnit: 0, monthlyCosts: 0, monthlyUnits: 0,
+    profitMode: 'rupiah', profitValue: 15_000, marketPrice: 0, sharePercent: 60,
+  }, 'sesi');
+  assert.ok(r);
+  // (5.000 + 15.000) / 0,4 = 50.000
+  assert.equal(r.suggested, 50_000);
+  assert.ok(r.lines.some((l) => l.includes('Bagi hasil petugas 60 persen')));
+});
+
+test('jasa dengan upah per jam dan jual ulang', () => {
+  const jasa = computePriceGuide({
+    kind: 'jasa', batchCost: 0, batchYield: 1, packagingPerUnit: 0, monthlyCosts: 0, monthlyUnits: 0,
+    profitMode: 'rupiah', profitValue: 10_000, marketPrice: 0, laborPerUnit: 20_000,
+  }, 'sesi');
+  assert.equal(jasa?.suggested, 30_000);
+  const ulang = computePriceGuide({
+    kind: 'jual_ulang', batchCost: 48_000, batchYield: 24, packagingPerUnit: 0, monthlyCosts: 0, monthlyUnits: 0,
+    profitMode: 'rupiah', profitValue: 1_000, marketPrice: 0,
+  }, 'botol');
+  assert.equal(ulang?.suggested, 3_000);
+  assert.ok(ulang?.lines[0].startsWith('Modal beli per botol'));
+});
+
+test('gaji: pilihan menyertakan cadangan THR seperduabelas', () => {
+  const r = computeWageGuide({ provinceId: 'jawa-timur', area: 'kota', daysPerMonth: 26, hoursPerDay: 8, dailyRevenue: 400_000, dailyGoodsCost: 200_000, dailyOtherCosts: 30_000, dailyUnits: 0 });
+  assert.ok(r);
+  const o = r.options[0];
+  assert.ok(Math.abs(o.monthlyWithThr - (o.monthly * 13) / 12) <= 1000);
+  assert.ok(r.warnings.some((w) => w.startsWith('THR wajib')));
+});

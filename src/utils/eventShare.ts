@@ -94,11 +94,13 @@ export function computeEventProfit(state: KmhAppState, eventName: string): Event
   const byLabel = new Map<string, number>();
   let paidOut = 0;
   state.cashLedger.forEach((c) => {
-    if (c.eventName !== eventName || c.direction !== 'out' || c.isInternalTransfer) return;
+    if (c.eventName !== eventName || c.isInternalTransfer) return;
     if (c.category === 'bagi_hasil_acara') {
-      paidOut += c.amount;
+      // Pencairan keluar; pembatalan pencairan masuk kembali.
+      paidOut += c.direction === 'out' ? c.amount : -c.amount;
       return;
     }
+    if (c.direction !== 'out') return;
     if (c.activity !== 'operasi' || NOT_EVENT_COST.has(c.category)) return;
     const label = labelKategoriKas(c.category);
     byLabel.set(label, (byLabel.get(label) || 0) + c.amount);
@@ -110,6 +112,69 @@ export function computeEventProfit(state: KmhAppState, eventName: string): Event
 }
 
 export type WorkloadMethod = 'jam' | 'barang' | 'gabungan';
+
+/** Isian tim yang tersimpan sampai pencairan dicatat. */
+export interface EventDraft {
+  method: WorkloadMethod;
+  kasPercent: number;
+  members: { name: string; hours: string; roleId: string; items: string }[];
+}
+
+export interface PayoutRecord {
+  id: string;
+  createdAt: string;
+  name: string;
+  amount: number;
+  walletId: string;
+  cancelled: boolean;
+}
+
+/** Riwayat pencairan bagi hasil satu acara, terbaru lebih dulu. */
+export function listPayouts(state: KmhAppState, eventName: string): PayoutRecord[] {
+  const cancelled = new Set(
+    state.cashLedger
+      .filter((c) => c.category === 'bagi_hasil_acara' && c.direction === 'in' && c.referenceId)
+      .map((c) => c.referenceId as string)
+  );
+  return state.cashLedger
+    .filter((c) => c.category === 'bagi_hasil_acara' && c.direction === 'out' && c.eventName === eventName)
+    .map((c) => ({
+      id: c.id,
+      createdAt: c.createdAt,
+      name: c.description.replace(`Bagi hasil acara ${eventName} untuk `, ''),
+      amount: c.amount,
+      walletId: c.walletId,
+      cancelled: cancelled.has(c.id),
+    }));
+}
+
+/** Ringkasan untuk dibagikan ke tim lewat WhatsApp: tanpa simbol, kalimat biasa. */
+export function buildEventSummaryText(
+  eventName: string,
+  profit: EventProfit,
+  rec: ShareRecommendation,
+  kasPercent: number,
+  payouts: { name: string; amount: number; reason?: string }[]
+): string {
+  const out: string[] = [`*Bagi hasil acara ${eventName}*`, ''];
+  out.push(`Penjualan bersih: ${formatRp(profit.netRevenue)}`);
+  out.push(`Modal barang terjual: ${formatRp(profit.goodsCost)}`);
+  if (profit.operatorShare > 0) out.push(`Bagi hasil per penjualan: ${formatRp(profit.operatorShare)}`);
+  if (profit.staffAllowance > 0) out.push(`Jatah karyawan: ${formatRp(profit.staffAllowance)}`);
+  profit.costs.forEach((c) => out.push(`${c.label}: ${formatRp(c.amount)}`));
+  out.push(profit.profit >= 0 ? `*Laba acara: ${formatRp(profit.profit)}*` : `*Rugi acara: ${formatRp(-profit.profit)}*`);
+  if (rec.message) {
+    out.push('', rec.message);
+    return out.join(NL);
+  }
+  out.push('', `Untuk kas usaha ${kasPercent} persen. Bagian tim ${formatRp(rec.pool)}.`, '');
+  payouts.forEach((p, i) => out.push(`${i + 1}. ${p.name}: ${formatRp(p.amount)}${p.reason ? `. ${p.reason}` : ''}`));
+  const total = payouts.reduce((a, p) => a + p.amount, 0);
+  out.push('', `Total dibagi ${formatRp(total)}. Tetap di kas usaha ${formatRp(Math.max(0, rec.available - total))}.`);
+  return out.join(NL);
+}
+
+const NL = String.fromCharCode(10);
 
 export interface EventMember {
   name: string;

@@ -98,9 +98,9 @@ export const MenuAndRecipeScreen: React.FC = () => {
             <A11yButton
               compact
               variant="outline"
-              label="Hitung Biaya Lain"
-              accessibilityHint="Menghitung modal penuh tiap menu, termasuk sewa, listrik, gaji, dan alat"
-              onPress={() => router.push('/biaya-lain')}
+              label="Bantu Hitung"
+              accessibilityHint="Hitung harga jual, gaji karyawan, bagi hasil acara, dan biaya lain"
+              onPress={() => router.push('/bantu-hitung')}
               style={{ flex: 1 }}
             />
           </View>

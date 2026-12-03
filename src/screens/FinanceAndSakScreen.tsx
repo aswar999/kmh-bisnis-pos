@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as Print from 'expo-print';
@@ -109,6 +110,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
+  const router = useRouter();
   const { palette } = useAccessibleTheme();
 
   const [subTab, setSubTab] = useState<
@@ -437,6 +439,12 @@ export const FinanceAndSakScreen: React.FC = () => {
               </A11yText>
             ) : null}
           </A11yCard>
+          <A11yButton
+            variant="outline"
+            label="Bantu Hitung: Gaji, Harga, dan Bagi Hasil Acara"
+            onPress={() => router.push('/bantu-hitung')}
+            style={{ marginBottom: 12 }}
+          />
 
           <A11yCard>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>

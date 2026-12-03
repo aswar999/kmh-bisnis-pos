@@ -165,9 +165,19 @@ export function computeSakReportFor(
       !nonDoubleCountCategories.has(c.category)
   );
   const expenseOf = (c: CashLedgerEntry) => expenseInPeriod(c, period?.from, periodEnd);
-  const operatingExpenses = expenseEntries
-    .filter((c) => ledgerMatchesUnit(c.unitId))
-    .reduce((acc, c) => acc + expenseOf(c), 0);
+  // Pencairan bagi hasil acara yang dibatalkan mengurangi beban kembali.
+  const cancelledPayouts = state.cashLedger
+    .filter(
+      (c) =>
+        c.direction === 'in' &&
+        c.category === 'bagi_hasil_acara' &&
+        ledgerMatchesUnit(c.unitId) &&
+        inPeriod(c.createdAt, period)
+    )
+    .reduce((acc, c) => acc + c.amount, 0);
+  const operatingExpenses =
+    expenseEntries.filter((c) => ledgerMatchesUnit(c.unitId)).reduce((acc, c) => acc + expenseOf(c), 0) -
+    cancelledPayouts;
   const sharedOperatingExpenses = isAll
     ? 0
     : expenseEntries.filter((c) => c.unitId === 'all').reduce((acc, c) => acc + expenseOf(c), 0);
@@ -182,6 +192,7 @@ export function computeSakReportFor(
         c.category !== 'penjualan_kasir' &&
         c.category !== 'pelunasan_piutang' &&
         c.category !== 'hibah_bantuan' &&
+        c.category !== 'bagi_hasil_acara' &&
         ledgerMatchesUnit(c.unitId) &&
         inPeriod(c.createdAt, period)
     )

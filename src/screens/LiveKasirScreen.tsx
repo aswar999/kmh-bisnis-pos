@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Modal,
@@ -16,6 +17,7 @@ import {
   useAccessibleTheme,
   A11ySwitchRow, A11yGroup, A11yChoice } from '../components/A11yPrimitives';
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
+import { listEvents } from '../utils/eventShare';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
   formatRp,
@@ -47,6 +49,7 @@ export const LiveKasirScreen: React.FC = () => {
     openNewShift,
     closeActiveShift,
   } = useKmhStore();
+  const router = useRouter();
   const { palette, scale, fontBold } = useAccessibleTheme();
 
   const [unitFilter, setUnitFilter] = useState<string>('all');
@@ -94,6 +97,7 @@ export const LiveKasirScreen: React.FC = () => {
     () => state.shifts.find((s) => s.status === 'open'),
     [state.shifts]
   );
+  const pastEvents = useMemo(() => listEvents(state).slice(0, 6), [state]);
 
   const filteredMenu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -479,7 +483,12 @@ export const LiveKasirScreen: React.FC = () => {
             <A11yText variant="body" style={{ marginBottom: 10 }}>
               Belum ada menu untuk dijual. Tambahkan produk atau jasa Anda dulu.
             </A11yText>
-            <A11yButton label="+ Tambah Menu Pertama" onPress={() => setMenuEditorOpen(true)} />
+            <A11yButton label="+ Tambah Menu Pertama" onPress={() => setMenuEditorOpen(true)} style={{ marginBottom: 8 }} />
+            <A11yButton
+              variant="outline"
+              label="Belum tahu harganya? Bantu Hitung Harga"
+              onPress={() => router.push('/hitung-harga')}
+            />
           </A11yCard>
         ) : null}
 
@@ -1144,10 +1153,19 @@ export const LiveKasirScreen: React.FC = () => {
                   onChangeText={setShiftCashierInput}
                 />
                 <A11yField
-                  label="Nama Lokasi / Event"
+                  label="Nama Lokasi atau Acara"
+                  helperText="Pakai nama yang sama untuk acara yang sama, supaya penjualan dan biayanya terkumpul di Bagi Hasil Acara."
                   value={shiftEventInput}
                   onChangeText={setShiftEventInput}
                 />
+                {pastEvents.length > 0 ? (
+                  <A11yChoice<string>
+                    label="Atau pilih acara yang pernah dipakai"
+                    value={pastEvents.includes(shiftEventInput.trim()) ? shiftEventInput.trim() : null}
+                    onChange={setShiftEventInput}
+                    options={pastEvents.map((n) => ({ value: n, label: n }))}
+                  />
+                ) : null}
                 <A11yField
                   label="Modal Uang Kembalian Awal di Laci (Rp)"
                   keyboardType="numeric"

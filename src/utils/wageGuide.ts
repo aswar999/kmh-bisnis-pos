@@ -30,6 +30,10 @@ export interface WageOption {
   title: string;
   summary: string;
   detail: string;
+  /** Perkiraan gaji sebulan pada hari biasa. */
+  monthly: number;
+  /** Gaji sebulan ditambah cadangan THR (seperduabelas), untuk Biaya Lain. */
+  monthlyWithThr: number;
 }
 
 export interface WageGuideResult {
@@ -97,6 +101,8 @@ export function computeWageGuide(i: WageGuideInput): WageGuideResult | null {
     id: 'harian',
     title: 'Gaji harian tetap',
     summary: `${formatRp(daily)} per hari, sekitar ${formatRp(daily * days)} sebulan.`,
+    monthly: daily * days,
+    monthlyWithThr: up1000((daily * days * 13) / 12),
     detail: `Paling aman bagi karyawan karena jumlahnya pasti, ramai atau sepi. Sisa untung untuk Anda sekitar ${formatRp(ownerLeft)} per hari.${ownerLeft < daily ? ' Sisa untuk Anda lebih kecil dari gaji karyawan, jadi pastikan penjualan bisa naik.' : ''}`,
   });
 
@@ -107,6 +113,8 @@ export function computeWageGuide(i: WageGuideInput): WageGuideResult | null {
     id: 'persen',
     title: 'Persen dari penjualan',
     summary: `${pct} persen dari penjualan, sekitar ${formatRp(pctAmount)} pada hari biasa.`,
+    monthly: pctAmount * days,
+    monthlyWithThr: up1000((pctAmount * days * 13) / 12),
     detail: `Untung rugi ditanggung bersama: hari ramai karyawan dapat lebih, hari sepi lebih sedikit. Supaya adil, sepakati jaminan paling sedikit ${formatRp(floorDaily)} per hari.`,
   });
 
@@ -120,9 +128,14 @@ export function computeWageGuide(i: WageGuideInput): WageGuideResult | null {
     id: 'gabungan',
     title: 'Gaji pokok ditambah bonus',
     summary: `${formatRp(base)} per hari, ditambah ${bonusDetail}.`,
+    monthly: Math.max(base, floorDaily) * days,
+    monthlyWithThr: up1000((Math.max(base, floorDaily) * days * 13) / 12),
     detail: `Karyawan punya pegangan tetap, dan ikut semangat saat ramai. Pastikan pada hari biasa totalnya tidak di bawah batas bawah ${formatRp(floorDaily)}.`,
   });
 
+  warnings.push(
+    'THR wajib dibayar bila karyawan sudah bekerja paling sedikit satu bulan terus-menerus: satu bulan gaji untuk masa kerja 12 bulan atau lebih, dan sebanding bila kurang. Supaya tidak berat menjelang hari raya, sisihkan seperduabelas gaji setiap bulan. Tombol Pakai di setiap pilihan sudah menghitung cadangan ini.'
+  );
   warnings.push('Gaji yang disepakati dicatat di Buku Kas sebagai Gaji Karyawan, supaya modal penuh tiap barang ikut menghitungnya. Hitung juga gaji Anda sendiri di Hitung Biaya Lain.');
   return { province, floorMonthly, floorDaily, decentMonthly, decentDaily, lines, options, warnings };
 }

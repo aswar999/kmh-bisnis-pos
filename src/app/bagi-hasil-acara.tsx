@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, Share, View } from 'react-native';
 
 import { A11yButton, A11yCard, A11yChoice, A11yField, A11yText, useAccessibleTheme } from '../components/A11yPrimitives';
 import { TabScreen } from '../components/TabScreen';
 import { useKmhStore } from '../context/KmhStoreContext';
 import { confirmAction, notify } from '../services/a11yFeedback';
 import {
+  buildEventSummaryText,
+  EventDraft,
+  listPayouts,
   computeEventProfit,
   DEFAULT_EVENT_SETTINGS,
   EventMember,
@@ -13,7 +16,7 @@ import {
   recommendShares,
   WorkloadMethod,
 } from '../utils/eventShare';
-import { formatRp, formatRpLisan, parseDecimalInput } from '../utils/formatters';
+import { formatRp, formatRpLisan, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 
 interface MemberDraft {
   key: string;
@@ -21,6 +24,28 @@ interface MemberDraft {
   hours: string;
   roleId: string;
   items: string;
+}
+
+interface DraftSnapshot {
+  eventName: string;
+  method: WorkloadMethod;
+  kasText: string;
+  members: MemberDraft[];
+}
+
+/** Menyimpan isian tim yang belum dicatat; dikosongkan bila tim kosong. */
+function persistDraft(cur: DraftSnapshot, save: (eventName: string, draft: EventDraft | null) => void) {
+  if (!cur.eventName) return;
+  save(
+    cur.eventName,
+    cur.members.length > 0
+      ? {
+          method: cur.method,
+          kasPercent: parseDecimalInput(cur.kasText),
+          members: cur.members.map(({ name, hours, roleId, items }) => ({ name, hours, roleId, items })),
+        }
+      : null
+  );
 }
 
 let keySeq = 0;
@@ -31,16 +56,36 @@ const newKey = () => `m${++keySeq}`;
  * tiap anggota tim menurut beban kerja. Saran bisa diubah sebelum dicatat.
  */
 export default function BagiHasilAcaraScreen() {
-  const { state, updateEventShareSettings, recordEventPayout } = useKmhStore();
+  const { state, updateEventShareSettings, recordEventPayout, saveEventDraft, cancelEventPayout } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const settings = state.eventShareSettings || DEFAULT_EVENT_SETTINGS;
   const events = useMemo(() => listEvents(state), [state]);
   const [eventName, setEventName] = useState(events[0] || '');
   const profit = useMemo(() => (eventName ? computeEventProfit(state, eventName) : null), [state, eventName]);
 
-  const [method, setMethod] = useState<WorkloadMethod>('jam');
-  const [kasText, setKasText] = useState(String(settings.kasPercent));
-  const [members, setMembers] = useState<MemberDraft[]>([]);
+  const draftOf = (name: string): EventDraft | undefined => (name ? state.eventDrafts?.[name] : undefined);
+  const initial = draftOf(events[0] || '');
+  const [method, setMethod] = useState<WorkloadMethod>(initial?.method || 'jam');
+  const [kasText, setKasText] = useState(String(initial?.kasPercent ?? settings.kasPercent));
+  const [members, setMembers] = useState<MemberDraft[]>(() => (initial?.members || []).map((m) => ({ ...m, key: newKey() })));
+  const payouts = useMemo(() => (eventName ? listPayouts(state, eventName) : []), [state, eventName]);
+
+  // Isian tim disimpan saat pindah acara atau meninggalkan layar, supaya tidak hilang sebelum dicatat.
+  const latest = useRef<DraftSnapshot>({ eventName, method, kasText, members });
+  useEffect(() => {
+    latest.current = { eventName, method, kasText, members };
+  }, [eventName, method, kasText, members]);
+  useEffect(() => () => persistDraft(latest.current, saveEventDraft), [saveEventDraft]);
+
+  const switchEvent = (next: string) => {
+    persistDraft({ eventName, method, kasText, members }, saveEventDraft);
+    const d = draftOf(next);
+    setEventName(next);
+    setMethod(d?.method || 'jam');
+    setKasText(String(d?.kasPercent ?? settings.kasPercent));
+    setMembers((d?.members || []).map((m) => ({ ...m, key: newKey() })));
+    setOverrides({});
+  };
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [walletId, setWalletId] = useState('wal-tunai');
   const [showRoles, setShowRoles] = useState(false);
@@ -91,8 +136,31 @@ export default function BagiHasilAcaraScreen() {
     if (!ok) return;
     updateEventShareSettings(effectiveSettings);
     recordEventPayout(eventName, walletId, rows, 'Bendahara');
+    saveEventDraft(eventName, null);
+    setMembers([]);
     setOverrides({});
     notify(`Bagi hasil acara ${eventName} dicatat, total ${formatRpLisan(finalTotal)}`, 'success', 'saved');
+  };
+
+  const shareSummary = async () => {
+    if (!profit || !rec) return;
+    const list = rec.rows.map((r, i) => ({ name: r.name, amount: finalAmount(i), reason: r.reason.split(', karena ')[1] ? `Karena ${r.reason.split(', karena ')[1]}` : undefined }));
+    try {
+      await Share.share({ message: buildEventSummaryText(eventName, profit, rec, kasPercent, list) });
+    } catch {
+      notify('Gagal membuka menu bagikan', 'error');
+    }
+  };
+
+  const handleCancelPayout = async (id: string, name: string, amount: number) => {
+    const ok = await confirmAction(
+      'Batalkan pencairan?',
+      `Pencairan untuk ${name} sebesar ${formatRp(amount)} dibatalkan dan uangnya dicatat kembali ke dompet asal. Catatan aslinya tetap tersimpan sebagai jejak.`,
+      'Batalkan Pencairan'
+    );
+    if (!ok) return;
+    cancelEventPayout(id, 'Bendahara');
+    notify(`Pencairan untuk ${name} dibatalkan`, 'success');
   };
 
   const notAdded = state.operators.filter((o) => !members.some((m) => m.name.trim() === o.name));
@@ -119,10 +187,7 @@ export default function BagiHasilAcaraScreen() {
           <A11yChoice<string>
             label="Pilih acara"
             value={eventName}
-            onChange={(v) => {
-              setEventName(v);
-              setOverrides({});
-            }}
+            onChange={switchEvent}
             options={events.map((e) => ({ value: e, label: e }))}
           />
         )}
@@ -291,9 +356,42 @@ export default function BagiHasilAcaraScreen() {
                   horizontal
                   options={state.wallets.map((w) => ({ value: w.id, label: w.name }))}
                 />
-                <A11yButton label="Catat Pencairan" onPress={handlePayout} />
+                <A11yButton label="Catat Pencairan" onPress={handlePayout} style={{ marginBottom: 8 }} />
               </>
             ) : null}
+            {profit ? (
+              <A11yButton
+                variant="outline"
+                label="Bagikan Ringkasan ke Tim"
+                accessibilityHint="Membuka menu bagikan, misalnya WhatsApp, berisi laba acara dan bagian tiap orang"
+                onPress={shareSummary}
+              />
+            ) : null}
+          </A11yCard>
+        ) : null}
+
+        {payouts.length > 0 ? (
+          <A11yCard>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 6 }}>
+              Riwayat pencairan acara {eventName}
+            </A11yText>
+            {payouts.map((p) =>
+              p.cancelled ? (
+                <A11yText key={p.id} style={{ marginBottom: 6 }}>
+                  {p.name}, {formatRp(p.amount)}, {formatWaktuSingkat(p.createdAt)}, dibatalkan.
+                </A11yText>
+              ) : (
+                <A11yButton
+                  key={p.id}
+                  compact
+                  variant="outline"
+                  label={`${p.name}, ${formatRp(p.amount)}, ${formatWaktuSingkat(p.createdAt)}`}
+                  accessibilityHint="Ketuk dua kali untuk membatalkan pencairan ini"
+                  onPress={() => handleCancelPayout(p.id, p.name, p.amount)}
+                  style={{ marginBottom: 6 }}
+                />
+              )
+            )}
           </A11yCard>
         ) : null}
       </ScrollView>

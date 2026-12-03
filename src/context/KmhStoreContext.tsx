@@ -31,7 +31,7 @@ import { createDemoState, DemoScenario } from '../data/demoScenarios';
 import { computeSakReportFor, ReportPeriod, SakReportSummary } from '../utils/report';
 import { applyMarkDelivered, applyRestockGood, deductStockForSale, isDelivered, RestockGoodPayload, splitByUnit } from '../utils/ledgerOps';
 import { nextShopHeader } from '../utils/escpos';
-import type { EventShareSettings } from '../utils/eventShare';
+import type { EventDraft, EventShareSettings } from '../utils/eventShare';
 import { setFeedbackPrefs } from '../services/sounds';
 import {
   loadA11ySettings,
@@ -155,6 +155,10 @@ interface KmhContextValue {
   /** Simpan jawaban halaman Hitung Biaya Lain (digabung dengan jawaban sebelumnya). */
   updateOverheadSettings: (patch: OverheadSettings) => void;
   updateEventShareSettings: (next: EventShareSettings) => void;
+  updateBusinessLocation: (loc: { provinceId: string; area: 'kota' | 'desa' }) => void;
+  saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
+  /** Membatalkan pencairan bagi hasil acara: uangnya dicatat kembali ke dompet asal. */
+  cancelEventPayout: (ledgerId: string, recordedBy: string) => void;
   /** Mencatat pencairan bagi hasil acara: satu uang keluar per orang. */
   recordEventPayout: (eventName: string, walletId: string, rows: { name: string; amount: number }[], recordedBy: string) => void;
   addBusinessUnit: (name: string, type: BusinessUnitType) => string;
@@ -1280,6 +1284,52 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const updateBusinessLocation = useCallback(
+    (loc: { provinceId: string; area: 'kota' | 'desa' }) => {
+      commitState((prev) => ({ ...prev, businessLocation: loc }));
+    },
+    [commitState]
+  );
+
+  const saveEventDraft = useCallback(
+    (eventName: string, draft: EventDraft | null) => {
+      commitState((prev) => {
+        const next = { ...(prev.eventDrafts || {}) };
+        if (draft) next[eventName] = draft;
+        else delete next[eventName];
+        return { ...prev, eventDrafts: next };
+      });
+    },
+    [commitState]
+  );
+
+  const cancelEventPayout = useCallback(
+    (ledgerId: string, recordedBy: string) => {
+      commitState((prev) => {
+        const orig = prev.cashLedger.find((c) => c.id === ledgerId);
+        if (!orig || orig.category !== 'bagi_hasil_acara' || orig.direction !== 'out') return prev;
+        if (prev.cashLedger.some((c) => c.referenceId === ledgerId && c.direction === 'in')) return prev;
+        const refund: CashLedgerEntry = {
+          id: makeUid('led'),
+          createdAt: new Date().toISOString(),
+          direction: 'in',
+          activity: 'operasi',
+          category: 'bagi_hasil_acara',
+          unitId: orig.unitId,
+          walletId: orig.walletId,
+          amount: orig.amount,
+          description: `Batal: ${orig.description}`,
+          referenceId: orig.id,
+          recordedBy,
+          eventName: orig.eventName,
+          syncedToSheets: false,
+        };
+        return { ...prev, cashLedger: [refund, ...prev.cashLedger] };
+      }, true);
+    },
+    [commitState]
+  );
+
   const recordEventPayout = useCallback(
     (eventName: string, walletId: string, rows: { name: string; amount: number }[], recordedBy: string) => {
       const nowIso = new Date().toISOString();
@@ -1517,6 +1567,9 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateOverheadSettings,
       updateEventShareSettings,
       recordEventPayout,
+      updateBusinessLocation,
+      saveEventDraft,
+      cancelEventPayout,
       addBusinessUnit,
       renameBusinessUnit,
       saveMenuItem,
@@ -1561,6 +1614,9 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateOverheadSettings,
       updateEventShareSettings,
       recordEventPayout,
+      updateBusinessLocation,
+      saveEventDraft,
+      cancelEventPayout,
       addBusinessUnit,
       renameBusinessUnit,
       saveMenuItem,

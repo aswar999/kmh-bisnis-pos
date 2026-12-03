@@ -8,17 +8,43 @@ import { BPS_DATA_PERIOD, PROVINCE_WAGE_DATA } from '../data/bpsWageData';
 import { notify } from '../services/a11yFeedback';
 import { formatRpLisan, parseDecimalInput } from '../utils/formatters';
 import { computeSakReportFor } from '../utils/report';
-import { computeWageGuide } from '../utils/wageGuide';
+import { computeOverhead } from '../utils/overhead';
+import { computeWageGuide, findProvince } from '../utils/wageGuide';
 
 /**
  * Hitung Gaji Karyawan: saran gaji untuk usaha kecil, dengan batas bawah dari angka BPS provinsi.
  */
 export default function HitungGajiScreen() {
-  const { state, walletBalances } = useKmhStore();
+  const { state, walletBalances, updateBusinessLocation, updateOverheadSettings } = useKmhStore();
+  const saved = state.businessLocation;
   const { palette } = useAccessibleTheme();
   const [provSearch, setProvSearch] = useState('');
-  const [provinceId, setProvinceId] = useState('');
-  const [area, setArea] = useState<'kota' | 'desa'>('kota');
+  const [provinceId, setProvinceId] = useState(saved?.provinceId || '');
+  const [area, setArea] = useState<'kota' | 'desa'>(saved?.area || 'kota');
+  const [pickingProvince, setPickingProvince] = useState(!saved);
+  const salaryRecorded = useMemo(() => computeOverhead(state).salaryRecorded, [state]);
+
+  const chooseProvince = (id: string) => {
+    setProvinceId(id);
+    setPickingProvince(false);
+    updateBusinessLocation({ provinceId: id, area });
+    notify(`${findProvince(id)?.name || 'Provinsi'} dipilih dan disimpan untuk lain kali`, 'success');
+  };
+  const chooseArea = (a: 'kota' | 'desa') => {
+    setArea(a);
+    if (provinceId) updateBusinessLocation({ provinceId, area: a });
+  };
+  const applyOption = (title: string, monthlyWithThr: number) => {
+    if (salaryRecorded) {
+      notify(
+        'Gaji karyawan sudah tercatat di Buku Kas, jadi modal penuh sudah menghitungnya dari catatan. Catat gaji berikutnya sesuai kesepakatan baru.',
+        'warning'
+      );
+      return;
+    }
+    updateOverheadSettings({ extraMonthly: { gaji: monthlyWithThr } });
+    notify(`${title} dipakai. Biaya Lain sekarang menghitung gaji ${formatRpLisan(monthlyWithThr)} sebulan, termasuk cadangan THR.`, 'success', 'saved');
+  };
   const [days, setDays] = useState('26');
   const [hours, setHours] = useState('8');
   const [revenue, setRevenue] = useState('');
@@ -70,17 +96,29 @@ export default function HitungGajiScreen() {
           yang sanggup ditanggung usaha.
         </A11yText>
 
-        <A11yField label="Cari provinsi" placeholder="Misal: Jawa Timur" value={provSearch} onChangeText={setProvSearch} />
-        <A11yChoice<string>
-          label="Provinsi tempat usaha"
-          value={provinceId}
-          onChange={setProvinceId}
-          options={provinces.map((p) => ({ value: p.id, label: p.name }))}
-        />
+        {pickingProvince ? (
+          <>
+            <A11yField label="Cari provinsi" placeholder="Misal: Jawa Timur" value={provSearch} onChangeText={setProvSearch} />
+            <A11yChoice<string>
+              label="Provinsi tempat usaha"
+              value={provinceId}
+              onChange={chooseProvince}
+              options={provinces.map((p) => ({ value: p.id, label: p.name }))}
+            />
+          </>
+        ) : (
+          <A11yButton
+            variant="secondary"
+            label={`Provinsi: ${findProvince(provinceId)?.name || '-'}. Ganti`}
+            accessibilityHint="Membuka daftar provinsi"
+            onPress={() => setPickingProvince(true)}
+            style={{ marginBottom: 12 }}
+          />
+        )}
         <A11yChoice<'kota' | 'desa'>
           label="Daerah"
           value={area}
-          onChange={setArea}
+          onChange={chooseArea}
           horizontal
           options={[
             { value: 'kota', label: 'Kota' },
@@ -117,7 +155,14 @@ export default function HitungGajiScreen() {
                   {o.title}
                 </A11yText>
                 <A11yText bold>{o.summary}</A11yText>
-                <A11yText>{o.detail}</A11yText>
+                <A11yText style={{ marginBottom: 8 }}>{o.detail}</A11yText>
+                <A11yButton
+                  compact
+                  variant="outline"
+                  label={`Pakai ${o.title.toLowerCase()}`}
+                  accessibilityHint={`Biaya Lain menghitung gaji ${formatRpLisan(o.monthlyWithThr)} sebulan, termasuk cadangan THR`}
+                  onPress={() => applyOption(o.title, o.monthlyWithThr)}
+                />
               </A11yCard>
             ))}
             {result.warnings.map((w) => (

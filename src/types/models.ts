@@ -390,6 +390,10 @@ export interface KmhAppState {
   overheadSettings?: OverheadSettings;
   /** Pengaturan bagi hasil acara: porsi kas dan bobot peran. */
   eventShareSettings?: import('../utils/eventShare').EventShareSettings;
+  /** Provinsi dan daerah usaha, dipakai Hitung Gaji Karyawan. */
+  businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
+  /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */
+  eventDrafts?: Record<string, import('../utils/eventShare').EventDraft>;
 }
 
 /** Jawaban untuk biaya yang belum tercatat; sisanya dihitung dari catatan. */
