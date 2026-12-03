@@ -7,8 +7,7 @@ import {
   A11yCard,
   A11yField,
   A11yText,
-  useAccessibleTheme,
-} from './A11yPrimitives';
+  useAccessibleTheme, A11yGroup } from './A11yPrimitives';
 import { SaleTransaction } from '../types/models';
 import { formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
 import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from './actions';
@@ -150,7 +149,7 @@ export const SalesHistorySheet: React.FC<{
                   disabled={isVoid || isVoiding}
                   onPress={() => actionSheet.open(`nota ${sale.invoiceNumber}`, saleActions(sale))}
                   {...(isVoid || isVoiding ? {} : actionProps(actionSheet, `nota ${sale.invoiceNumber}`, saleActions(sale)))}
-                >
+                ><A11yGroup>
                 <A11yText variant="subheading">
                   {sale.invoiceNumber} {isVoid ? '(BATAL)' : sale.fulfillment === 'pesanan' ? '(PESANAN, belum diserahkan)' : ''}
                 </A11yText>
@@ -168,7 +167,7 @@ export const SalesHistorySheet: React.FC<{
                     {sale.voidReason}
                   </A11yText>
                 ) : null}
-                </Pressable>
+                </A11yGroup></Pressable>
 
                 {!isVoid && !isVoiding ? (
                   // Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada nota

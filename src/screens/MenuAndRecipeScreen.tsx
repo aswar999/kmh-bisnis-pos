@@ -7,8 +7,7 @@ import {
   A11yField,
   A11yForm,
   A11yText,
-  useAccessibleTheme,
-} from '../components/A11yPrimitives';
+  useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
 import { describeComposition, MenuItemEditor } from '../components/MenuItemEditor';
 import { CatalogMenuItem, RecipeSop } from '../types/models';
 import { formatRp, formatRpLisan, resolveMenuItemHppAndRecommendation } from '../utils/formatters';
@@ -228,7 +227,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
                   opacity: pressed ? 0.85 : item.active ? 1 : 0.6,
                 },
               ]}
-            >
+            ><A11yGroup>
               <View style={styles.rowBetween}>
                 <A11yText variant="subheading" style={{ flex: 1, marginRight: 8 }}>
                   {item.name}
@@ -248,7 +247,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
                   .filter(Boolean)
                   .join(' • ')}
               </A11yText>
-            </Pressable>
+            </A11yGroup></Pressable>
             {actions.length ? (
               // Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada kartu
               <View

@@ -9,8 +9,7 @@ import {
   A11yChoice,
   A11yField,
   A11yText,
-  useAccessibleTheme,
-} from '../components/A11yPrimitives';
+  useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
 import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models';
 import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
@@ -707,7 +706,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                     accessibilityHint="Ketuk dua kali untuk menandai sudah diserahkan atau menerima pembayaran"
                     onPress={() => actionSheet.open(`pesanan ${s.invoiceNumber}`, actions)}
                     {...actionProps(actionSheet, `pesanan ${s.invoiceNumber}`, actions)}
-                  >
+                  ><A11yGroup>
                     <A11yText variant="subheading">
                       {s.customerName || 'Pelanggan'} ({s.invoiceNumber})
                     </A11yText>
@@ -719,7 +718,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                         Catatan: {s.notes}
                       </A11yText>
                     ) : null}
-                  </Pressable>
+                  </A11yGroup></Pressable>
                   <View {...dupHidden} style={[styles.wrapRow, { marginTop: 8 }]}>
                     {actions.map((a, i) => (
                       <A11yButton
@@ -754,7 +753,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                   accessibilityHint="Ketuk dua kali untuk mencatat pelunasan"
                   onPress={() => actionSheet.open(s.customerName || s.invoiceNumber, receivableActions(s))}
                   {...actionProps(actionSheet, s.customerName || s.invoiceNumber, receivableActions(s))}
-                >
+                ><A11yGroup>
                 <A11yText variant="subheading">
                   {s.customerName || 'Pelanggan'} ({s.invoiceNumber})
                 </A11yText>
@@ -766,7 +765,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                     Catatan: {s.notes}
                   </A11yText>
                 ) : null}
-                </Pressable>
+                </A11yGroup></Pressable>
                 <View
                   {...dupHidden}
                   style={[styles.wrapRow, { marginTop: 8 }]}
@@ -804,7 +803,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                     accessibilityLabel={`${p.creditorName}, sisa utang ${formatRpLisan(rem)}. ${p.description}`}
                     accessibilityHint="Ketuk dua kali untuk melunasi dari bank usaha"
                     onPress={() => actionSheet.run(payableAction(p.id, p.creditorName, rem))}
-                  >
+                  ><A11yGroup>
                   <A11yText variant="subheading">{p.creditorName}</A11yText>
                   <A11yText variant="body" bold color={palette.dangerText}>
                     Sisa Utang: {formatRp(rem)}
@@ -812,7 +811,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                   <A11yText variant="caption" color={palette.textSecondary}>
                     {p.description}
                   </A11yText>
-                  </Pressable>
+                  </A11yGroup></Pressable>
                   <View {...dupHidden}>
                     <A11yButton
                       compact

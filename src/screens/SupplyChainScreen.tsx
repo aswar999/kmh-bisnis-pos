@@ -7,8 +7,7 @@ import {
   A11yCard,
   A11yField,
   A11yText,
-  useAccessibleTheme,
-} from '../components/A11yPrimitives';
+  useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
 import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
@@ -237,7 +236,7 @@ export const SupplyChainScreen: React.FC = () => {
                     { key: 'pindah', label: 'Pindah stok gudang dan toko', onPress: () => openTransfer(mat) },
                     { key: 'hitung', label: 'Hitung ulang stok', onPress: () => openOpname(mat) },
                   ])}
-                >
+                ><A11yGroup>
                 <A11yText variant="subheading">
                   {mat.name} ({mat.code})
                 </A11yText>
@@ -259,7 +258,7 @@ export const SupplyChainScreen: React.FC = () => {
                     </A11yText>
                   ) : null}
                 </View>
-                </Pressable>
+                </A11yGroup></Pressable>
 
                 {/* Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada kartu */}
                 <View

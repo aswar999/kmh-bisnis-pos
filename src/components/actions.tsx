@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { confirmAction } from '../services/a11yFeedback';
-import { useAccessibleTheme } from './A11yPrimitives';
+import { A11yGroup, HIDDEN_FROM_A11Y, useAccessibleTheme } from './A11yPrimitives';
 
 /**
  * Tindakan untuk satu item (pola infiApp):
@@ -98,13 +98,13 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
                       styles.item,
                       { borderColor: palette.border, backgroundColor: pressed ? palette.bgElevated : palette.bgSurface },
                     ]}
-                  >
-                    <Text
+                  ><A11yGroup>
+                    <Text {...HIDDEN_FROM_A11Y}
                       style={[styles.itemText, { color: a.destructive ? palette.dangerText : palette.textPrimary, fontFamily: fontSemibold }]}
                     >
                       {a.label}
                     </Text>
-                  </Pressable>
+                  </A11yGroup></Pressable>
                 ))}
               </ScrollView>
               <Pressable
@@ -112,9 +112,9 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
                 accessibilityLabel="Batal"
                 onPress={close}
                 style={[styles.cancel, { borderColor: palette.borderStrong }]}
-              >
-                <Text style={[styles.itemText, { color: palette.textPrimary, fontFamily: fontSemibold }]}>Batal</Text>
-              </Pressable>
+              ><A11yGroup>
+                <Text {...HIDDEN_FROM_A11Y} style={[styles.itemText, { color: palette.textPrimary, fontFamily: fontSemibold }]}>Batal</Text>
+              </A11yGroup></Pressable>
             </View>
           </SafeAreaView>
         </View>
@@ -176,9 +176,9 @@ export function ActionItem({
         onPress={onPress}
         style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.85 : 1 }]}
         {...actionProps(sheet, title, actions)}
-      >
+      ><A11yGroup>
         {children}
-      </Pressable>
+      </A11yGroup></Pressable>
       {actions.length ? (
         // Saat TalkBack aktif tombol ini disembunyikan: TalkBack memakai menu Tindakan pada baris.
         <Pressable
@@ -188,9 +188,9 @@ export function ActionItem({
           onPress={() => sheet.open(title, actions)}
           hitSlop={4}
           style={[styles.more, { borderColor: palette.border, minHeight: Math.round(48 * scale) }]}
-        >
-          <Text style={{ fontFamily: fontSemibold, fontSize: Math.round(15 * scale), color: palette.textPrimary }}>Lainnya</Text>
-        </Pressable>
+        ><A11yGroup>
+          <Text {...HIDDEN_FROM_A11Y} style={{ fontFamily: fontSemibold, fontSize: Math.round(15 * scale), color: palette.textPrimary }}>Lainnya</Text>
+        </A11yGroup></Pressable>
       ) : null}
     </View>
   );

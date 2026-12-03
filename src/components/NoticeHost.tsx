@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-react-native';
 import { NoticeMessage, registerNoticeListener } from '../services/a11yFeedback';
-import { useAccessibleTheme } from './A11yPrimitives';
+import { useAccessibleTheme, A11yGroup } from './A11yPrimitives';
 
 /** Lama pesan tampil sebelum hilang sendiri. Pesan gagal tidak hilang sendiri. */
 const AUTO_HIDE_MS = 5000;
@@ -63,9 +63,9 @@ export const NoticeHost: React.FC<{ bottomOffset?: number }> = ({ bottomOffset =
           onPress={() => setNotice(null)}
           hitSlop={8}
           style={styles.close}
-        >
+        ><A11yGroup>
           <X size={Math.round(22 * scale)} color={tone.fg} />
-        </Pressable>
+        </A11yGroup></Pressable>
       </View>
     </View>
   );

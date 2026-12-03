@@ -54,6 +54,22 @@ export function useAccessibleTheme(): {
   };
 }
 
+/**
+ * Teks di dalam kartu atau tombol yang sudah punya label lengkap. Pembaca layar seperti Jieshuo
+ * (TalkMan) membaca label kartu lalu membaca lagi teks di dalamnya; TalkBack menggabungkannya.
+ * Teks di dalam A11yGroup disembunyikan dari alat bantu supaya tidak terdengar dua kali.
+ */
+const GroupCtx = React.createContext(false);
+export const A11yGroup: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <GroupCtx.Provider value={true}>{children}</GroupCtx.Provider>
+);
+/** Props untuk menyembunyikan isi dari semua alat bantu (labelnya sudah ada di induk). */
+export const HIDDEN_FROM_A11Y = {
+  importantForAccessibility: 'no-hide-descendants' as const,
+  accessibilityElementsHidden: true,
+  'aria-hidden': true,
+};
+
 interface A11yTextProps {
   children: React.ReactNode;
   variant?: 'title' | 'section' | 'subheading' | 'body' | 'caption';
@@ -62,6 +78,8 @@ interface A11yTextProps {
   style?: StyleProp<TextStyle>;
   isHeader?: boolean;
   accessibilityLabel?: string;
+  /** Sembunyikan dari alat bantu (isinya sudah dibacakan di tempat lain). */
+  a11yHidden?: boolean;
 }
 
 export const A11yText: React.FC<A11yTextProps> = ({
@@ -72,8 +90,10 @@ export const A11yText: React.FC<A11yTextProps> = ({
   style,
   isHeader = false,
   accessibilityLabel,
+  a11yHidden = false,
 }) => {
   const { palette, scale, fontRegular, fontBold } = useAccessibleTheme();
+  const inGroup = React.useContext(GroupCtx);
 
   // Skala huruf mengikuti infiApp: tidak ada yang lebih kecil dari 15.
   const baseSizes = {
@@ -91,6 +111,7 @@ export const A11yText: React.FC<A11yTextProps> = ({
     <Text
       accessibilityRole={isHeader ? 'header' : 'text'}
       accessibilityLabel={accessibilityLabel}
+      {...(inGroup || a11yHidden ? HIDDEN_FROM_A11Y : {})}
       style={[
         {
           fontSize,
@@ -203,6 +224,7 @@ export const A11yButton: React.FC<A11yButtonProps> = ({
         </View>
       ) : null}
       <Text
+        {...HIDDEN_FROM_A11Y}
         style={{
           color: fg,
           fontSize: Math.round((compact ? 16 : 17) * scale),
@@ -564,7 +586,7 @@ export const A11ySwitchRow: React.FC<{
       onPress={() => onValueChange(!value)}
       style={[rowStyles.row, { borderColor: palette.border, minHeight: Math.round(56 * scale) }]}
     >
-      <View style={{ flex: 1, marginRight: 12 }}>
+      <View {...HIDDEN_FROM_A11Y} style={{ flex: 1, marginRight: 12 }}>
         <Text style={{ fontFamily: fontSemibold, fontSize: Math.round(19 * scale), color: palette.textPrimary }}>
           {label}
         </Text>
@@ -623,7 +645,7 @@ export const A11yListRow: React.FC<{
           {icon}
         </View>
       ) : null}
-      <View style={{ flex: 1 }}>
+      <View {...HIDDEN_FROM_A11Y} style={{ flex: 1 }}>
         <Text style={{ fontFamily: fontSemibold, fontSize: Math.round(19 * scale), color: palette.textPrimary }}>{title}</Text>
         {description ? (
           <Text
@@ -722,7 +744,7 @@ export function A11yChoice<T extends string>({
               >
                 {checked ? <View style={[choiceStyles.dotInner, { backgroundColor: palette.primary }]} /> : null}
               </View>
-              <View style={{ flexShrink: 1 }}>
+              <View {...HIDDEN_FROM_A11Y} style={{ flexShrink: 1 }}>
                 <Text style={{ fontFamily: fontSemibold, fontSize: Math.round(17 * scale), color: palette.textPrimary }}>
                   {o.label}
                 </Text>

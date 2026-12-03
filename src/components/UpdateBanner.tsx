@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable } from 'react-native';
-import { A11yText, useAccessibleTheme } from './A11yPrimitives';
+import { A11yText, useAccessibleTheme, A11yGroup } from './A11yPrimitives';
 import { notify } from '../services/a11yFeedback';
 import { applyInAppUpdate, AppUpdateInfo, checkForAppUpdates } from '../services/inAppUpdater';
 
@@ -48,10 +48,10 @@ export const UpdateBanner: React.FC = () => {
         marginTop: 8,
         justifyContent: 'center',
       }}
-    >
+    ><A11yGroup>
       <A11yText variant="caption" bold color={palette.successText}>
         {pct !== null ? `Mengunduh pembaruan: ${pct} persen` : `Pembaruan ${available.latestVersion} tersedia. Ketuk untuk memperbarui.`}
       </A11yText>
-    </Pressable>
+    </A11yGroup></Pressable>
   );
 };

@@ -14,8 +14,7 @@ import {
   A11yField,
   A11yText,
   useAccessibleTheme,
-  A11ySwitchRow,
-} from '../components/A11yPrimitives';
+  A11ySwitchRow, A11yGroup } from '../components/A11yPrimitives';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
   formatRp,
@@ -490,7 +489,7 @@ export const LiveKasirScreen: React.FC = () => {
                     : []
                 )}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
-              >
+              ><A11yGroup>
                 <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1, paddingRight: 10 }}>
                   <A11yText variant="subheading">{item.name}</A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
@@ -522,7 +521,7 @@ export const LiveKasirScreen: React.FC = () => {
                     {qty > 0 ? `${qty}x` : '+ Tambah'}
                   </A11yText>
                 </View>
-              </Pressable>
+              </A11yGroup></Pressable>
 
               {/* Kontrol Kurangi / Tambah / Pilih Petugas hanya muncul saat item ada di keranjang */}
               {inCart ? (
@@ -550,7 +549,7 @@ export const LiveKasirScreen: React.FC = () => {
 
                   {/* Petugas hanya untuk jasa (bagi hasil); barang cukup lewat menu Tindakan */}
                   <View style={[styles.rowBetween, { marginTop: 8 }]} {...(needsWorker(item) ? {} : dupHiddenAlways)}>
-                    <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} {...dupHiddenAlways}>
+                    <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} a11yHidden>
                       Petugas: {inCart.operatorName || '-'}
                       {inCart.note ? ` | Catatan: ${inCart.note}` : ''}
                     </A11yText>
@@ -593,7 +592,7 @@ export const LiveKasirScreen: React.FC = () => {
                 minHeight: Math.round(58 * scale),
               },
             ]}
-          >
+          ><A11yGroup>
             <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1 }}>
               <A11yText
                 variant="caption"
@@ -612,7 +611,7 @@ export const LiveKasirScreen: React.FC = () => {
                   : 'Belum Ada Pesanan'}
               </A11yText>
             </View>
-          </Pressable>
+          </A11yGroup></Pressable>
 
           {totalItemsCount > 0 ? (
             <A11yButton
