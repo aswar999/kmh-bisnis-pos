@@ -248,9 +248,10 @@ export function computeSakReportFor(
 
   // Posisi Keuangan (Neraca) = posisi saat ini, selalu gabungan semua unit.
   const totalCashAndBank = Object.values(walletBalances).reduce((a, b) => a + b, 0);
-  const totalReceivablesPo = state.sales
-    .filter((s) => isActiveSale(s) && isDelivered(s))
-    .reduce((acc, s) => acc + s.remainingDebt, 0);
+  const totalReceivablesPo =
+    state.sales.filter((s) => isActiveSale(s) && isDelivered(s)).reduce((acc, s) => acc + s.remainingDebt, 0) +
+    // Piutang dari saldo awal (sebelum memakai PeKa)
+    (state.openingReceivables || []).reduce((acc, r) => acc + Math.max(0, r.totalAmount - r.paidAmount), 0);
   // Uang muka pesanan yang belum diserahkan: kewajiban menyerahkan barang/jasa ke pelanggan
   const customerDeposits = state.sales
     .filter((s) => isActiveSale(s) && !isDelivered(s))
@@ -305,7 +306,8 @@ export function computeSakReportFor(
   const loanRepaid = state.cashLedger
     .filter((c) => c.direction === 'out' && c.category === 'cicilan_pinjaman')
     .reduce((acc, c) => acc + c.amount, 0);
-  const loanPayable = Math.max(0, loanReceived - loanRepaid);
+  // Sisa pokok pinjaman dari saldo awal ikut dihitung.
+  const loanPayable = Math.max(0, (state.openingBalances?.loan || 0) + loanReceived - loanRepaid);
   const totalLiabilities = totalPayablesSupplier + totalOperatorSharePayable + customerDeposits + loanPayable;
   const netEquity = totalAssets - totalLiabilities;
 

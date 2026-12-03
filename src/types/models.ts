@@ -329,6 +329,8 @@ export interface FixedAsset {
   usefulLifeMonths: number; // 0 = tidak disusutkan
   residualValue?: number;
   ledgerEntryId?: string;
+  /** Alat yang sudah dimiliki saat mulai memakai PeKa (dari Saldo Awal). */
+  opening?: boolean;
 }
 
 export interface PayableRecord {
@@ -340,6 +342,30 @@ export interface PayableRecord {
   totalAmount: number;
   paidAmount: number;
   status: 'belum_lunas' | 'lunas';
+  /** Utang yang sudah ada saat mulai memakai PeKa (dari Saldo Awal). */
+  opening?: boolean;
+}
+
+/** Piutang pelanggan yang sudah ada saat mulai memakai PeKa (tanpa nota di aplikasi). */
+export interface OpeningReceivable {
+  id: string;
+  createdAt: string;
+  customerName: string;
+  description: string;
+  totalAmount: number;
+  paidAmount: number;
+  status: 'belum_lunas' | 'lunas';
+}
+
+/** Saldo awal usaha yang sudah berjalan sebelum memakai PeKa. */
+export interface OpeningBalances {
+  /** Tanggal mulai pembukuan di PeKa (ISO). */
+  date: string;
+  /** Sisa pokok pinjaman saat mulai. */
+  loan: number;
+  /** Modal awal = harta awal - utang awal, untuk cek rumus modal. */
+  equity: number;
+  savedAt: string;
 }
 
 // ==================== AKSESIBILITAS & SINKRONISASI GOOGLE SHEETS REST API v4 ====================
@@ -394,6 +420,9 @@ export interface KmhAppState {
   eventShareSettings?: import('../utils/eventShare').EventShareSettings;
   /** Acara yang dibuat sebelum hari H, supaya biaya persiapan bisa ditandai. */
   events?: PlannedEvent[];
+  /** Saldo awal usaha yang sudah berjalan (uang, stok, alat, piutang, utang, pinjaman). */
+  openingBalances?: OpeningBalances;
+  openingReceivables?: OpeningReceivable[];
   /** Provinsi dan daerah usaha, dipakai Hitung Gaji Karyawan. */
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
   /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */

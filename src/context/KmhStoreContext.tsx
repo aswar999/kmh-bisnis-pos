@@ -32,6 +32,7 @@ import { computeSakReportFor, ReportPeriod, SakReportSummary } from '../utils/re
 import { applyMarkDelivered, applyRestockGood, deductStockForSale, isDelivered, RestockGoodPayload, splitByUnit } from '../utils/ledgerOps';
 import { nextShopHeader } from '../utils/escpos';
 import type { EventDraft, EventShareSettings } from '../utils/eventShare';
+import { applyOpeningBalances, OpeningPayload } from '../utils/openingBalances';
 import { setFeedbackPrefs } from '../services/sounds';
 import {
   loadA11ySettings,
@@ -158,6 +159,10 @@ interface KmhContextValue {
   updateOverheadSettings: (patch: OverheadSettings) => void;
   updateEventShareSettings: (next: EventShareSettings) => void;
   updateBusinessLocation: (loc: { provinceId: string; area: 'kota' | 'desa' }) => void;
+  /** Saldo awal usaha yang sudah berjalan. Menyimpan ulang mengganti saldo awal sebelumnya. */
+  saveOpeningBalances: (p: OpeningPayload) => void;
+  /** Pelunasan piutang dari saldo awal. */
+  settleOpeningReceivable: (id: string, amount: number, walletId: string) => void;
   /** Membuat acara sebelum hari H. Mengembalikan false bila nama sudah ada. */
   addPlannedEvent: (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }) => boolean;
   /** Sisa barang rusak, basi, atau dibuang: stok berkurang, modalnya jadi kerugian (dan beban acara bila ada). */
@@ -1297,6 +1302,50 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const saveOpeningBalances = useCallback(
+    (p: OpeningPayload) => {
+      commitState((prev) => applyOpeningBalances(prev, p, new Date().toISOString(), makeUid), true);
+    },
+    [commitState]
+  );
+
+  const settleOpeningReceivable = useCallback(
+    (id: string, amount: number, walletId: string) => {
+      const nowIso = new Date().toISOString();
+      commitState((prev) => {
+        const target = (prev.openingReceivables || []).find((r) => r.id === id);
+        if (!target) return prev;
+        const pay = Math.min(Math.max(0, target.totalAmount - target.paidAmount), Math.max(0, Math.round(amount || 0)));
+        if (pay <= 0) return prev;
+        const paid = target.paidAmount + pay;
+        return {
+          ...prev,
+          openingReceivables: (prev.openingReceivables || []).map((r) =>
+            r.id !== id ? r : { ...r, paidAmount: paid, status: paid >= r.totalAmount ? 'lunas' : 'belum_lunas' }
+          ),
+          cashLedger: [
+            {
+              id: makeUid('led'),
+              createdAt: nowIso,
+              direction: 'in',
+              activity: 'operasi',
+              category: 'pelunasan_piutang',
+              unitId: 'all',
+              walletId,
+              amount: pay,
+              description: `Pelunasan piutang lama ${target.customerName}`,
+              referenceId: target.id,
+              recordedBy: actorName(prev),
+              syncedToSheets: false,
+            },
+            ...prev.cashLedger,
+          ],
+        };
+      }, true);
+    },
+    [commitState]
+  );
+
   const addPlannedEvent = useCallback(
     (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }): boolean => {
       const clean = name.trim();
@@ -1666,6 +1715,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateEventShareSettings,
       recordEventPayout,
       updateBusinessLocation,
+      saveOpeningBalances,
+      settleOpeningReceivable,
       addPlannedEvent,
       recordLeftoverWaste,
       saveEventDraft,
@@ -1715,6 +1766,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateEventShareSettings,
       recordEventPayout,
       updateBusinessLocation,
+      saveOpeningBalances,
+      settleOpeningReceivable,
       addPlannedEvent,
       recordLeftoverWaste,
       saveEventDraft,

@@ -80,6 +80,7 @@ function RootStack() {
           <Stack.Screen name="hitung-harga" options={{ title: 'Hitung Harga Jual' }} />
           <Stack.Screen name="hitung-gaji" options={{ title: 'Hitung Gaji Karyawan' }} />
           <Stack.Screen name="bagi-hasil-acara" options={{ title: 'Bagi Hasil Acara' }} />
+          <Stack.Screen name="saldo-awal" options={{ title: 'Saldo Awal' }} />
         </Stack.Protected>
       </Stack>
       <NoticeHost bottomOffset={(onTabs ? TAB_BAR_HEIGHT : 0) + insets.bottom} />

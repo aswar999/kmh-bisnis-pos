@@ -1,7 +1,7 @@
 import type { SettingsSection } from '../screens/PrinterAndCloudScreen';
 
 export interface SettingsEntry {
-  id: SettingsSection | 'tentang' | 'glosarium' | 'biaya-lain' | 'bantu-hitung';
+  id: SettingsSection | 'tentang' | 'glosarium' | 'biaya-lain' | 'bantu-hitung' | 'saldo-awal';
   title: string;
   description: string;
 }
@@ -12,6 +12,7 @@ export const SETTINGS_GROUPS: { heading: string; items: SettingsEntry[] }[] = [
     heading: 'Usaha',
     items: [
       { id: 'usaha', title: 'Profil Usaha', description: 'Nama usaha dan unit usaha' },
+      { id: 'saldo-awal', title: 'Saldo Awal', description: 'Uang, stok, alat, piutang, dan utang saat mulai memakai PeKa' },
       { id: 'bantu-hitung', title: 'Bantu Hitung', description: 'Harga jual, gaji karyawan, dan bagi hasil acara' },
       { id: 'biaya-lain', title: 'Biaya Lain dan Harga', description: 'Hitung modal penuh tiap menu dan titik impas usaha' },
       { id: 'struk', title: 'Struk dan Printer', description: 'Printer Bluetooth, logo, dan isi struk' },

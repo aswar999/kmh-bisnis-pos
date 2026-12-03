@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import { DEMO_GROUPS, DEMO_SCENARIOS, DemoScenario } from '../data/demoScenarios';
 import {
   A11yButton,
   A11yCard,
+  A11yChoice,
   A11yField,
   A11yForm,
   A11yText,
@@ -18,6 +20,8 @@ import { notify } from '../services/a11yFeedback';
  */
 export const BusinessSetupScreen: React.FC = () => {
   const { completeBusinessSetup } = useKmhStore();
+  const router = useRouter();
+  const [stage, setStage] = useState<'baru' | 'berjalan'>('baru');
   const { palette } = useAccessibleTheme();
   const [businessName, setBusinessName] = useState('');
   const [nameErr, setNameErr] = useState('');
@@ -31,6 +35,8 @@ export const BusinessSetupScreen: React.FC = () => {
     // Simulasi memakai nama contohnya sendiri, supaya jelas ini bukan data asli.
     completeBusinessSetup(mode === 'demo' ? '' : businessName, mode, scenario);
     notify(mode === 'demo' ? 'Simulasi dimuat' : 'Usaha siap dipakai', 'success');
+    // Usaha yang sudah berjalan langsung diajak mengisi saldo awal (setelah tab utama siap).
+    if (mode === 'clean' && stage === 'berjalan') setTimeout(() => router.push('/saldo-awal'), 400);
   };
 
   return (
@@ -60,6 +66,16 @@ export const BusinessSetupScreen: React.FC = () => {
             }}
             autoCapitalize="words"
             onSubmitEditing={() => start('clean')}
+          />
+
+          <A11yChoice<'baru' | 'berjalan'>
+            label="Usaha ini..."
+            value={stage}
+            onChange={setStage}
+            options={[
+              { value: 'baru', label: 'Baru mulai atau sedang belajar usaha', description: 'Mulai dari nol. Ada Bantu Hitung untuk menghitung harga, gaji, dan bagi hasil.' },
+              { value: 'berjalan', label: 'Sudah berjalan sebelum memakai PeKa', description: 'Sesudah ini Anda diajak mengisi saldo awal: uang, stok, alat, piutang, dan utang yang sudah ada.' },
+            ]}
           />
 
           <A11yButton label="Mulai Pembukuan Usaha" onPress={() => start('clean')} />

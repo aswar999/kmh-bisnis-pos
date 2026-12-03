@@ -15,6 +15,7 @@ import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models
 import { ItemAction, runAction } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
 import { listPlaces, profitByPlace } from '../utils/eventShare';
+import { checkEquity } from '../utils/openingBalances';
 import { getThemePalette } from '../theme/themeTokens';
 import {
   formatRp,
@@ -107,6 +108,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     addManualCashEntry,
     transferBetweenWallets,
     settleCustomerReceivable,
+    settleOpeningReceivable,
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
@@ -157,6 +159,8 @@ export const FinanceAndSakScreen: React.FC = () => {
     () => state.sales.filter((s) => !s.voidedAt && isDelivered(s) && s.remainingDebt > 0),
     [state.sales]
   );
+  const openingDebts = useMemo(() => (state.openingReceivables || []).filter((r) => r.totalAmount > r.paidAmount), [state.openingReceivables]);
+  const equity = useMemo(() => checkEquity(state, walletBalances), [state, walletBalances]);
   const openOrders = useMemo(() => state.sales.filter((s) => !s.voidedAt && !isDelivered(s)), [state.sales]);
 
   const unpaidPayables = useMemo(
@@ -616,6 +620,18 @@ export const FinanceAndSakScreen: React.FC = () => {
             ) : null}
             <LedgerRow label="Total Utang" value={formatRp(report.totalLiabilities)} bold />
             <LedgerRow label="Modal Bersih (Ekuitas)" value={formatRp(report.netEquity)} bold />
+            {equity ? (
+              <View accessible style={{ marginTop: 8 }}>
+                <A11yText variant="caption" color={palette.textSecondary}>
+                  Cek rumus modal: modal awal {formatRp(equity.openingEquity)}, ditambah laba {formatRp(equity.profit)}, ditambah
+                  setoran {formatRp(equity.ownerIn)}, dikurangi pengambilan {formatRp(equity.ownerOut)}, seharusnya{' '}
+                  {formatRp(equity.expected)}.{' '}
+                  {Math.abs(equity.difference) <= 1000
+                    ? 'Cocok dengan neraca.'
+                    : `Selisih ${formatRp(equity.difference)} dengan neraca. Biasanya karena stok atau saldo awal diubah setelah ada transaksi. Periksa Hitung Ulang Stok dan Saldo Awal.`}
+                </A11yText>
+              </View>
+            ) : null}
           </A11yCard>
 
           <A11yButton
@@ -802,9 +818,9 @@ export const FinanceAndSakScreen: React.FC = () => {
           )}
 
           <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
-            Piutang Pelanggan ({unpaidPoSales.length})
+            Piutang Pelanggan ({unpaidPoSales.length + openingDebts.length})
           </A11yText>
-          {unpaidPoSales.length === 0 ? (
+          {unpaidPoSales.length + openingDebts.length === 0 ? (
             <A11yCard>
               <A11yText>Semua piutang pelanggan sudah lunas.</A11yText>
             </A11yCard>
@@ -842,6 +858,48 @@ export const FinanceAndSakScreen: React.FC = () => {
               </A11yCard>
             ))
           )}
+
+          {openingDebts.map((r) => {
+            const rem = r.totalAmount - r.paidAmount;
+            return (
+              <A11yCard key={r.id}>
+                <View accessible accessibilityLabel={`${r.customerName}, piutang lama dari saldo awal, sisa ${formatRpLisan(rem)}`}>
+                  <A11yText variant="subheading" a11yHidden>
+                    {r.customerName} (piutang lama)
+                  </A11yText>
+                  <A11yText variant="body" bold color={palette.warnText} a11yHidden>
+                    Sisa Belum Dibayar: {formatRp(rem)}
+                  </A11yText>
+                </View>
+                <View style={[styles.wrapRow, { marginTop: 8 }]}>
+                  {[
+                    { w: walletIdOfType(state.wallets, 'tunai'), label: 'Terima tunai' },
+                    { w: walletIdOfType(state.wallets, 'bank'), label: 'Terima transfer' },
+                  ].map((o, i) => (
+                    <A11yButton
+                      key={o.label}
+                      compact
+                      variant={i === 0 ? 'primary' : 'secondary'}
+                      label={o.label}
+                      accessibilityLabel={`${o.label} pelunasan ${r.customerName} ${formatRpLisan(rem)}`}
+                      onPress={() =>
+                        runAction({
+                          key: o.label,
+                          label: o.label,
+                          confirm: `Catat ${formatRp(rem)} dari ${r.customerName} masuk?`,
+                          onPress: () => {
+                            settleOpeningReceivable(r.id, rem, o.w);
+                            notify(`Piutang ${r.customerName} dicatat lunas`, 'success', 'paid');
+                          },
+                        })
+                      }
+                      style={{ marginRight: 8, marginBottom: 6 }}
+                    />
+                  ))}
+                </View>
+              </A11yCard>
+            );
+          })}
 
           <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
             Utang ke Pemasok dan Penitip ({unpaidPayables.length})

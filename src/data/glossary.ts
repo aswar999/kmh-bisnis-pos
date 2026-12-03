@@ -105,6 +105,13 @@ export const GLOSSARY: GlossaryEntry[] = [
       'Hasil penjualan dikurangi modal barang terjual dan semua biaya. Hasilnya positif berarti untung, negatif berarti rugi.',
   },
   {
+    term: 'Modal awal',
+    aka: 'Ekuitas awal',
+    meaning:
+      'Harta usaha saat mulai memakai PeKa dikurangi utangnya, yaitu bagian usaha yang benar-benar milik pemilik. Sesudah itu, modal berubah karena laba atau rugi, setoran pemilik, dan uang yang diambil pemilik.',
+    example: 'Uang Rp3,5 juta, stok Rp180 ribu, gerobak Rp2,4 juta, utang Rp1,2 juta: modal awal Rp4,88 juta.',
+  },
+  {
     term: 'Modal penuh',
     meaning:
       'Modal bahan ditambah bagian biaya lain dan bagi hasil petugas untuk satu porsi. Harga jual di bawah modal penuh berarti setiap penjualan sebenarnya rugi, walau terlihat untung dari modal bahannya saja.',
@@ -167,6 +174,11 @@ export const GLOSSARY: GlossaryEntry[] = [
     aka: 'Modal pemilik',
     meaning:
       'Uang pribadi pemilik yang dimasukkan ke usaha. Menambah modal usaha, tetapi bukan laba, karena tidak berasal dari jualan.',
+  },
+  {
+    term: 'Saldo awal',
+    meaning:
+      'Catatan uang, stok, alat, piutang, utang, dan pinjaman yang sudah ada saat usaha mulai memakai PeKa. Saldo awal bukan penjualan dan bukan biaya, jadi tidak mengubah laba. Diisi di Pengaturan, Saldo Awal.',
   },
   {
     term: 'SAK EMKM',
