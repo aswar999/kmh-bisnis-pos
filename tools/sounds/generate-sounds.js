@@ -260,35 +260,4 @@ function writeWav(name, samples, peak) {
 
 // Tambah barang ke keranjang (paling sering): satu ketukan koin kecil berpadu ketukan kayu, pelan
 writeWav('add', layer([[0, coinHit(3300, 120, { dull: 0.3 })], [0, marimba(N.D6, 110, { soft: 0.7 }), 0.6]]), 0.2);
-// Kurangi barang: ketukan koin yang lebih rendah dan redup
-writeWav('remove', layer([[0, coinHit(2450, 100, { dull: 0.6 })], [0, marimba(N.B5, 110, { soft: 0.7 }), 0.6]]), 0.17);
-// Tersimpan: dua nada naik (G lalu D)
-writeWav('saved', layer([[0, marimba(N.G5, 220)], [80, marimba(N.D6, 280)]]), 0.34);
-// Terkirim (struk, laporan, tiket): dua nada cepat dan ringan, naik tinggi
-writeWav('sent', layer([[0, marimba(N.B5, 160, { soft: 0.5 })], [55, marimba(N.G6, 220, { soft: 0.5 })]]), 0.3);
-// Berhasil: tiga nada naik G-B-D
-writeWav(
-  'success',
-  layer([
-    [0, marimba(N.G5, 220)],
-    [70, marimba(N.B5, 220)],
-    [140, marimba(N.D6, 320)],
-  ]),
-  0.36
-);
-// Lunas (momen istimewa, sekali per transaksi): dua nada kayu naik, lalu krincing koin masuk laci
-writeWav(
-  'paid',
-  layer([
-    [0, marimba(N.G5, 220, { ring: 1.2 }), 0.6],
-    [70, marimba(N.D6, 320, { ring: 1.2 }), 0.6],
-    [80, jingle(3), 1],
-  ]),
-  0.42
-);
-// Peringatan: dua nada tengah yang sama, netral
-writeWav('warning', layer([[0, marimba(N.B5, 160, { soft: 0.2 })], [170, marimba(N.B5, 220, { soft: 0.2 })]]), 0.34);
-// Gagal: dua nada turun yang lembut (D lalu A rendah), tidak menakutkan
-writeWav('error', layer([[0, marimba(N.D5, 220, { soft: 0.5 })], [150, marimba(N.A4, 360, { soft: 0.5, ring: 1.2 })]]), 0.4);
-// Kabar baru (balasan Tiket Bantuan): dua nada tinggi turun, seperti panggilan halus
-writeWav('notify', layer([[0, marimba(N.G6, 220, { soft: 0.3 })], [110, marimba(N.D6, 320, { soft: 0.3 })]]), 0.32);
+// Suara lain kini dari tools/sounds/cut-recordings.py (rekaman CC0) dan tools/sounds/system-sounds.js.
