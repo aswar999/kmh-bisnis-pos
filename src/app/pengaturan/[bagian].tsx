@@ -27,8 +27,13 @@ function Tentang() {
           PeKa mencatat penjualan, stok, modal, dan laba khusus untuk usaha, baik usaha produk maupun jasa. Uang usaha
           dicatat terpisah dari uang pribadi.
         </A11yText>
-        <A11yText>
-          Dibuat oleh Aswar, dirancang supaya bisa dipakai semua orang, termasuk pengguna pembaca layar.
+        <A11yText>Dirancang supaya bisa dipakai semua orang, termasuk pengguna pembaca layar.</A11yText>
+      </A11yCard>
+      <A11yCard>
+        {/* Tulisan bergaya KePeKaAn (memuat nama PeKa); pembaca layar membacanya sebagai kata biasa
+            supaya tidak dieja huruf demi huruf. */}
+        <A11yText bold accessibilityLabel="Dibuat dengan kepekaan hati oleh Aswar">
+          Dibuat dengan KePeKaAn Hati oleh Aswar
         </A11yText>
       </A11yCard>
     </ScrollView>
