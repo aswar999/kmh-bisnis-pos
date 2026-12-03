@@ -17,6 +17,12 @@ export const GLOSSARY: GlossaryEntry[] = [
       'Catatan dari mana uang usaha datang dan ke mana uang itu pergi. Dibagi tiga: kegiatan jualan sehari-hari (operasi), membeli alat (investasi), dan modal atau pinjaman (pendanaan).',
   },
   {
+    term: 'Batas bawah gaji',
+    aka: 'Upah usaha mikro dan kecil',
+    meaning:
+      'Usaha mikro dan kecil tidak wajib membayar UMP atau UMK. Gaji disepakati bersama, tetapi paling sedikit setengah dari rata-rata pengeluaran satu orang di provinsi itu, dan paling sedikit 25 persen di atas garis kemiskinan provinsi (PP 36 Tahun 2021 Pasal 36). Angkanya dari BPS.',
+  },
+  {
     term: 'Biaya lain',
     aka: 'Overhead, biaya tidak langsung',
     meaning:
@@ -41,6 +47,12 @@ export const GLOSSARY: GlossaryEntry[] = [
     example: 'Pijat Rp100.000 dengan bagi hasil 60%: Rp60.000 untuk terapis, Rp40.000 untuk usaha.',
   },
   {
+    term: 'Bagi hasil acara',
+    meaning:
+      'Pembagian laba satu acara, misalnya bazar atau pernikahan, kepada tim yang bekerja. Laba acara dihitung dulu, sebagian disisihkan untuk kas usaha, lalu sisanya dibagi menurut beban kerja. Bila acara rugi, tidak ada yang dibagi, karena membagi uang saat rugi sama dengan memakai modal usaha.',
+    example: 'Laba bazar Rp500.000, kas usaha 30% atau Rp150.000, tim Rp350.000 dibagi menurut jam kerja dan peran.',
+  },
+  {
     term: 'Bahan olahan',
     meaning:
       'Bahan yang dibuat dari bahan lain dan tidak disimpan sebagai stok sendiri. Saat menu terjual, yang dipotong adalah stok bahan dasarnya.',
@@ -55,6 +67,12 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: 'Gudang dan toko',
     meaning:
       'Dua lokasi stok. Gudang adalah tempat menyimpan persediaan, toko atau stan adalah tempat berjualan. Stok bisa dipindah di antara keduanya.',
+  },
+  {
+    term: 'Harga karyawan dan jatah karyawan',
+    meaning:
+      'Harga karyawan adalah harga tetap bila karyawan membeli sendiri; penjualannya dicatat sebesar harga biasa dan selisihnya sebagai potongan. Jatah karyawan adalah barang gratis untuk karyawan, misalnya satu kopi per shift; ini bukan penjualan, dan modal barangnya dicatat sebagai biaya karyawan.',
+    example: 'Kopi Rp15.000, harga karyawan Rp10.000: penjualan Rp15.000, potongan Rp5.000.',
   },
   {
     term: 'Hibah',
@@ -124,6 +142,12 @@ export const GLOSSARY: GlossaryEntry[] = [
     example: 'Cicilan Rp1.639.000 terdiri dari pokok Rp1.389.000 dan bunga Rp250.000. Hanya Rp250.000 yang mengurangi laba.',
   },
   {
+    term: 'Potongan harga',
+    aka: 'Diskon',
+    meaning:
+      'Pengurang penjualan, bukan biaya. Laporan menampilkan penjualan kotor, total potongan (termasuk promo dan harga karyawan), lalu penjualan bersih.',
+  },
+  {
     term: 'Prive',
     aka: 'Ambil uang untuk pribadi',
     meaning:
@@ -167,6 +191,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     meaning:
       'Uang yang dibayar pelanggan untuk barang atau jasa yang baru diserahkan nanti. Selama belum diserahkan, uang itu masih titipan pelanggan, jadi dicatat sebagai utang, bukan penjualan. Penjualan baru dihitung saat pesanan ditandai sudah diserahkan.',
     example: 'Rias pengantin Rp3,5 juta dengan uang muka Rp1 juta untuk acara bulan depan: bulan ini tercatat utang Rp1 juta, bulan depan tercatat penjualan Rp3,5 juta.',
+  },
+  {
+    term: 'Untung dari harga jual',
+    aka: 'Margin, berbeda dengan markup',
+    meaning:
+      'Untung 30 persen dari harga jual berarti dari setiap Rp10.000 yang dibayar pembeli, Rp3.000 adalah untung. Ini berbeda dengan menaikkan modal 30 persen (markup), yang hasilnya lebih kecil. Panduan Hitung Harga Jual menanyakan untung dalam rupiah atau persen dari harga jual supaya tidak tertukar.',
+    example: 'Modal Rp7.000. Untung 30% dari harga jual: harga Rp10.000. Modal dinaikkan 30%: harga Rp9.100.',
   },
   {
     term: 'Upah pemilik',

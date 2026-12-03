@@ -143,6 +143,10 @@ export interface CatalogMenuItem {
   active: boolean;
   /** Lama pengerjaan jasa dalam menit, untuk membagi biaya lain sesuai waktu kerja. */
   durationMinutes?: number;
+  /** Harga tetap untuk karyawan. Kosong = tidak ada harga karyawan. */
+  staffPrice?: number;
+  /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */
+  staffFreePerShift?: number;
 }
 
 // ==================== PILAR 3: KASIR LIVE & PRINTER BLUETOOTH ====================
@@ -164,6 +168,10 @@ export interface CartLine {
   operatorName?: string;
   operatorSharePercent: number;
   note?: string;
+  /** Harga normal saat baris ini memakai harga karyawan atau jatah gratis. */
+  listPrice?: number;
+  /** Jatah gratis karyawan: bukan penjualan; modalnya dicatat sebagai biaya karyawan. */
+  staffFree?: boolean;
 }
 
 export interface SaleLineRecord extends CartLine {
@@ -203,6 +211,9 @@ export interface SaleTransaction {
   paymentStatus: 'lunas' | 'belum_lunas';
   customerName?: string;
   customerPhone?: string;
+  /** Pembelian oleh karyawan (harga karyawan atau jatah gratis). */
+  staffOperatorId?: string;
+  staffName?: string;
   notes?: string;
   installments: DebtInstallment[];
   syncedToSheets?: boolean;
@@ -265,11 +276,13 @@ export type CashCategory =
   | 'sewa_dan_bazar'
   | 'transport_logistik'
   | 'bagi_hasil_anggota'
+  | 'bagi_hasil_acara'
   | 'listrik_internet_air'
   | 'gaji_karyawan'
   | 'selisih_kas'
   | 'prive_pemilik'
   | 'kemasan_umum'
+  | 'perbaikan_alat'
   | 'pembelian_alat_aset'
   | 'modal_dan_hibah' // setoran modal pemilik (nama lama dipertahankan agar data lama tetap terbaca)
   | 'hibah_bantuan'
@@ -297,6 +310,8 @@ export interface CashLedgerEntry {
   coversMonths?: number;
   /** Biaya sekali bayar (renovasi, perbaikan besar): masuk laba rugi, tidak dihitung sebagai biaya bulanan. */
   oneOff?: boolean;
+  /** Nama acara (bazar, pernikahan) bila biaya ini untuk acara tertentu. */
+  eventName?: string;
   syncedToSheets?: boolean;
 }
 
@@ -373,6 +388,8 @@ export interface KmhAppState {
   fixedAssets?: FixedAsset[];
   /** Jawaban pengguna di halaman Hitung Biaya Lain. */
   overheadSettings?: OverheadSettings;
+  /** Pengaturan bagi hasil acara: porsi kas dan bobot peran. */
+  eventShareSettings?: import('../utils/eventShare').EventShareSettings;
 }
 
 /** Jawaban untuk biaya yang belum tercatat; sisanya dihitung dari catatan. */

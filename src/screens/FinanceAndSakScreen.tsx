@@ -13,6 +13,7 @@ import {
 import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models';
 import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
+import { listEvents } from '../utils/eventShare';
 import {
   formatRp,
   formatRpLisan,
@@ -28,6 +29,7 @@ const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: stri
   { id: 'transport_logistik', act: 'operasi', label: 'Transport dan Pengiriman' },
   { id: 'bagi_hasil_anggota', act: 'operasi', label: 'Pencairan Bagi Hasil Petugas' },
   { id: 'kemasan_umum', act: 'operasi', label: 'Kemasan dan Perlengkapan Umum' },
+  { id: 'perbaikan_alat', act: 'operasi', label: 'Perbaikan dan Perawatan Alat' },
   { id: 'pembelian_alat_aset', act: 'investasi', label: 'Beli Alat Usaha (dicatat sebagai aset)' },
   { id: 'lainnya', act: 'operasi', label: 'Pengeluaran Lainnya' },
   { id: 'cicilan_pinjaman', act: 'pendanaan', label: 'Bayar Cicilan Pinjaman' },
@@ -35,7 +37,7 @@ const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: stri
 ];
 
 /** Biaya yang bisa rutin atau sekali bayar (renovasi, perbaikan besar, pasang spanduk). */
-const MAYBE_ONE_OFF: CashCategory[] = ['lainnya', 'kemasan_umum', 'transport_logistik'];
+const MAYBE_ONE_OFF: CashCategory[] = ['perbaikan_alat', 'lainnya', 'kemasan_umum', 'transport_logistik'];
 
 /** Biaya yang biasa dibayar di muka untuk beberapa bulan. */
 const PREPAYABLE: CashCategory[] = ['sewa_dan_bazar', 'listrik_internet_air', 'lainnya'];
@@ -48,6 +50,8 @@ const INCOME_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: strin
 ];
 
 const CATEGORY_HELP: Partial<Record<CashCategory, string>> = {
+  perbaikan_alat:
+    'Servis atau ganti suku cadang alat yang sudah ada, misalnya kabel sealer putus atau servis mesin kopi. Mengurangi laba hari itu. Bila membeli alat baru yang awet lebih dari setahun, pilih Beli Alat Usaha.',
   prive_pemilik: 'Uang usaha yang dipakai untuk keperluan pribadi tidak mengurangi laba, tapi mengurangi modal usaha.',
   modal_dan_hibah: 'Uang pribadi pemilik yang dimasukkan ke usaha. Menambah modal, bukan laba.',
   hibah_bantuan:
@@ -128,6 +132,9 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [assetLifeMonths, setAssetLifeMonths] = useState<number>(48);
   const [coversMonths, setCoversMonths] = useState<number>(1);
   const [oneOff, setOneOff] = useState(false);
+  /** Biaya untuk acara tertentu (bazar, pernikahan): dipakai di Bagi Hasil Acara. */
+  const [cashEventName, setCashEventName] = useState('');
+  const eventNames = useMemo(() => listEvents(state).slice(0, 6), [state]);
   const isOneOff = cashModalDir === 'out' && oneOff && MAYBE_ONE_OFF.includes(cashCategory);
   const [interestInput, setInterestInput] = useState<string>('');
 
@@ -178,6 +185,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     }
     setCashAmountInput('');
     setInterestInput('');
+    setCashEventName(state.shifts.find((s) => s.status === 'open')?.eventName || '');
     setOneOff(false);
     setCoversMonths(1);
     setCashDescInput('');
@@ -224,6 +232,7 @@ export const FinanceAndSakScreen: React.FC = () => {
       usefulLifeMonths: cashCategory === 'pembelian_alat_aset' ? assetLifeMonths : undefined,
       coversMonths: cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? coversMonths : undefined,
       oneOff: isOneOff || undefined,
+      eventName: cashModalDir === 'out' && cashActivity === 'operasi' && cashEventName ? cashEventName : undefined,
     });
     setCoversMonths(1);
     setOneOff(false);
@@ -295,6 +304,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             <tr><td><strong>Laba Kotor (Gross Profit)</strong></td><td class="num">${formatRp(report.grossProfit)}</td></tr>
             <tr><td>Ditambah: Pendapatan Lain</td><td class="num">${formatRp(report.otherIncome)}</td></tr>
             <tr><td>Dikurangi: Bagi Hasil Petugas / Mitra</td><td class="num">(${formatRp(report.operatorShareExpense)})</td></tr>
+            ${report.staffAllowanceCost > 0 ? `<tr><td>Dikurangi: Jatah Gratis Karyawan (modal barang)</td><td class="num">(${formatRp(report.staffAllowanceCost)})</td></tr>` : ''}
             <tr><td>Dikurangi: Beban Operasional</td><td class="num">(${formatRp(report.operatingExpenses)})</td></tr>
             <tr><td>Dikurangi: Beban Penyusutan Peralatan</td><td class="num">(${formatRp(report.depreciationExpense)})</td></tr>
             <tr><td><strong>Laba / Rugi dari Kegiatan Usaha</strong></td><td class="num">${formatRp(report.operatingProfit)}</td></tr>
@@ -434,6 +444,12 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
             <LedgerRow label="Pendapatan Kotor" value={formatRp(report.grossRevenue)} />
             <LedgerRow label="Potongan Diskon" value={`- ${formatRp(report.totalDiscounts)}`} />
+            {report.staffPriceDiscounts > 0 ? (
+              <LedgerRow
+                label="Termasuk potongan harga karyawan"
+                value={formatRp(report.staffPriceDiscounts)}
+              />
+            ) : null}
             <LedgerRow
               label="Pendapatan Usaha Bersih (Omzet)"
               value={formatRp(report.netRevenue)}
@@ -467,6 +483,12 @@ export const FinanceAndSakScreen: React.FC = () => {
               label="Hak Bagi Hasil Petugas / Mitra"
               value={`- ${formatRp(report.operatorShareExpense)}`}
             />
+            {report.staffAllowanceCost > 0 ? (
+              <LedgerRow
+                label="Jatah Gratis Karyawan (modal barangnya)"
+                value={`- ${formatRp(report.staffAllowanceCost)}`}
+              />
+            ) : null}
             <LedgerRow
               label="Beban Operasional (Sewa, Transport, Listrik)"
               value={`- ${formatRp(report.operatingExpenses)}`}
@@ -875,6 +897,8 @@ export const FinanceAndSakScreen: React.FC = () => {
                 onPress={() => {
                   setCashCategory(c.id);
                   setCashActivity(c.act);
+                  // Perbaikan alat biasanya sekali saja; pengguna tetap bisa mengubahnya.
+                  setOneOff(c.id === 'perbaikan_alat');
                 }}
                 style={{ marginBottom: 6 }}
               />
@@ -952,6 +976,17 @@ export const FinanceAndSakScreen: React.FC = () => {
               </>
             ) : null}
 
+            {cashModalDir === 'out' && cashActivity === 'operasi' && eventNames.length > 0 ? (
+              <A11yChoice<string>
+                label="Untuk acara tertentu?"
+                value={cashEventName || 'tidak'}
+                onChange={(v) => setCashEventName(v === 'tidak' ? '' : v)}
+                options={[
+                  { value: 'tidak', label: 'Bukan untuk acara tertentu' },
+                  ...eventNames.map((n) => ({ value: n, label: `Untuk acara ${n}` })),
+                ]}
+              />
+            ) : null}
             {cashModalDir === 'out' && MAYBE_ONE_OFF.includes(cashCategory) ? (
               <>
                 <A11yChoice<string>

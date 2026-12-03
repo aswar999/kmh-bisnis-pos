@@ -31,6 +31,7 @@ import { createDemoState, DemoScenario } from '../data/demoScenarios';
 import { computeSakReportFor, ReportPeriod, SakReportSummary } from '../utils/report';
 import { applyMarkDelivered, applyRestockGood, deductStockForSale, isDelivered, RestockGoodPayload, splitByUnit } from '../utils/ledgerOps';
 import { nextShopHeader } from '../utils/escpos';
+import type { EventShareSettings } from '../utils/eventShare';
 import { setFeedbackPrefs } from '../services/sounds';
 import {
   loadA11ySettings,
@@ -65,6 +66,8 @@ interface CheckoutPayload {
   amountPaid: number;
   customerName?: string;
   customerPhone?: string;
+  staffOperatorId?: string;
+  staffName?: string;
   notes?: string;
   cashierName: string;
   eventName: string;
@@ -135,6 +138,7 @@ interface KmhContextValue {
     usefulLifeMonths?: number; // untuk pembelian alat: masa manfaat (bulan)
     coversMonths?: number; // biaya dibayar di muka (mis. sewa setahun): dibebankan rata per bulan
     oneOff?: boolean; // biaya sekali bayar: tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain
+    eventName?: string; // biaya untuk acara tertentu
   }) => void;
   transferBetweenWallets: (fromWalletId: string, toWalletId: string, amount: number, note: string) => void;
   settleCustomerReceivable: (saleId: string, amount: number, walletId: string) => void;
@@ -150,6 +154,9 @@ interface KmhContextValue {
   updateBusinessName: (name: string) => void;
   /** Simpan jawaban halaman Hitung Biaya Lain (digabung dengan jawaban sebelumnya). */
   updateOverheadSettings: (patch: OverheadSettings) => void;
+  updateEventShareSettings: (next: EventShareSettings) => void;
+  /** Mencatat pencairan bagi hasil acara: satu uang keluar per orang. */
+  recordEventPayout: (eventName: string, walletId: string, rows: { name: string; amount: number }[], recordedBy: string) => void;
   addBusinessUnit: (name: string, type: BusinessUnitType) => string;
   renameBusinessUnit: (unitId: string, name: string) => void;
   // Menu + komposisi bahan (resep sederhana) dalam satu langkah
@@ -171,6 +178,8 @@ export interface MenuItemDraft {
   ingredients: { rawMaterialId: string; amount: number }[];
   active?: boolean; // tampil di kasir
   durationMinutes?: number; // lama pengerjaan jasa, untuk membagi biaya lain
+  staffPrice?: number; // harga tetap untuk karyawan
+  staffFreePerShift?: number; // jatah gratis karyawan per shift
 }
 
 const KmhContext = createContext<KmhContextValue | null>(null);
@@ -412,6 +421,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         fulfillment: payload.isPreorder ? 'pesanan' : undefined,
         customerName: payload.customerName?.trim() || undefined,
         customerPhone: payload.customerPhone?.trim() || undefined,
+        staffOperatorId: payload.staffOperatorId,
+        staffName: payload.staffName,
         notes: payload.notes?.trim() || undefined,
         installments:
           isPoDebt && paidRaw > 0
@@ -984,6 +995,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       usefulLifeMonths?: number;
       coversMonths?: number;
       oneOff?: boolean;
+      eventName?: string;
     }) => {
       const cleanAmount = Math.max(0, Math.round(params.amount || 0));
       if (cleanAmount <= 0) return;
@@ -1261,6 +1273,38 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState, followBusinessName]
   );
 
+  const updateEventShareSettings = useCallback(
+    (next: EventShareSettings) => {
+      commitState((prev) => ({ ...prev, eventShareSettings: next }));
+    },
+    [commitState]
+  );
+
+  const recordEventPayout = useCallback(
+    (eventName: string, walletId: string, rows: { name: string; amount: number }[], recordedBy: string) => {
+      const nowIso = new Date().toISOString();
+      const entries: CashLedgerEntry[] = rows
+        .filter((r) => r.amount > 0)
+        .map((r) => ({
+          id: makeUid('led'),
+          createdAt: nowIso,
+          direction: 'out',
+          activity: 'operasi',
+          category: 'bagi_hasil_acara',
+          unitId: 'all',
+          walletId,
+          amount: Math.round(r.amount),
+          description: `Bagi hasil acara ${eventName} untuk ${r.name}`,
+          recordedBy,
+          eventName,
+          syncedToSheets: false,
+        }));
+      if (entries.length === 0) return;
+      commitState((prev) => ({ ...prev, cashLedger: [...entries, ...prev.cashLedger] }), true);
+    },
+    [commitState]
+  );
+
   const updateOverheadSettings = useCallback(
     (patch: OverheadSettings) => {
       commitState((prev) => {
@@ -1395,6 +1439,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           operatorSharePercent: Math.min(100, Math.max(0, draft.operatorSharePercent || 0)),
           active: draft.active ?? existing?.active ?? true,
           durationMinutes: draft.kind === 'jasa_layanan' && (draft.durationMinutes || 0) > 0 ? Math.round(draft.durationMinutes as number) : undefined,
+          staffPrice: (draft.staffPrice || 0) > 0 ? Math.round(draft.staffPrice as number) : undefined,
+          staffFreePerShift: (draft.staffFreePerShift || 0) > 0 ? Math.round(draft.staffFreePerShift as number) : undefined,
         };
 
         return {
@@ -1469,6 +1515,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       completeBusinessSetup,
       updateBusinessName,
       updateOverheadSettings,
+      updateEventShareSettings,
+      recordEventPayout,
       addBusinessUnit,
       renameBusinessUnit,
       saveMenuItem,
@@ -1511,6 +1559,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       completeBusinessSetup,
       updateBusinessName,
       updateOverheadSettings,
+      updateEventShareSettings,
+      recordEventPayout,
       addBusinessUnit,
       renameBusinessUnit,
       saveMenuItem,

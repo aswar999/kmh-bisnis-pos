@@ -93,6 +93,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [manualHppText, setManualHppText] = useState('');
   const [shortName, setShortName] = useState('');
   const [shareText, setShareText] = useState('0');
+  const [staffPriceText, setStaffPriceText] = useState('');
+  const [staffFreeText, setStaffFreeText] = useState('');
   const [active, setActive] = useState(true);
   const [rows, setRows] = useState<IngredientRow[]>([]);
   const [showMore, setShowMore] = useState(false);
@@ -133,6 +135,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setShortName(item?.shortSpokenName || '');
     setShareText(String(item?.operatorSharePercent ?? 0));
     setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
+    setStaffPriceText(item?.staffPrice ? String(item.staffPrice) : '');
+    setStaffFreeText(item?.staffFreePerShift ? String(item.staffFreePerShift) : '');
     setActive(item?.active ?? true);
     setRows(
       (recipe?.ingredients || []).map((ing) => ({
@@ -319,6 +323,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
         : [],
       active,
       durationMinutes: kind === 'jasa_layanan' ? parseDecimalInput(durationText) || undefined : undefined,
+      staffPrice: parseDecimalInput(staffPriceText) || undefined,
+      staffFreePerShift: parseDecimalInput(staffFreeText) || undefined,
     });
     notify(item ? `Menu ${name.trim()} diperbarui` : `Menu ${name.trim()} ditambahkan ke kasir`, 'success');
     onClose();
@@ -369,6 +375,19 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
             value={priceText}
             onChangeText={setPriceText}
           />
+          {!item ? (
+            <A11yButton
+              compact
+              variant="outline"
+              label="Belum tahu harganya? Bantu Hitung Harga"
+              accessibilityHint="Menutup editor ini lalu membuka panduan Hitung Harga Jual"
+              onPress={() => {
+                onClose();
+                router.push('/hitung-harga');
+              }}
+              style={{ marginBottom: 12 }}
+            />
+          ) : null}
 
           <A11yText variant="body" bold style={{ marginBottom: 6 }}>
             Jenis
@@ -586,6 +605,20 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                 keyboardType="number-pad"
                 value={shareText}
                 onChangeText={setShareText}
+              />
+              <A11yField
+                label="Harga karyawan (boleh kosong)"
+                helperText="Harga tetap bila yang membeli karyawan sendiri. Kosongkan bila karyawan membayar harga biasa."
+                keyboardType="number-pad"
+                value={staffPriceText}
+                onChangeText={setStaffPriceText}
+              />
+              <A11yField
+                label="Jatah gratis karyawan per shift"
+                helperText="Misalnya 1 berarti tiap karyawan boleh mengambil 1 gratis setiap shift. Bila tidak ada shift, dihitung per hari. Kosongkan bila tidak ada jatah."
+                keyboardType="number-pad"
+                value={staffFreeText}
+                onChangeText={setStaffFreeText}
               />
               <A11yButton
                 compact

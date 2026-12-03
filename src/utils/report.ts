@@ -20,6 +20,10 @@ export function inPeriod(iso: string, period?: ReportPeriod): boolean {
 export interface SakReportSummary {
   grossRevenue: number;
   totalDiscounts: number;
+  /** Bagian dari totalDiscounts: selisih harga karyawan dari harga biasa. */
+  staffPriceDiscounts: number;
+  /** Modal jatah gratis karyawan: biaya karyawan, bukan penjualan dan bukan HPP. */
+  staffAllowanceCost: number;
   netRevenue: number;
   soldItemsHpp: number;
   wasteMaterialCost: number;
@@ -81,6 +85,8 @@ export function computeSakReportFor(
 
   let grossRevenue = 0;
   let totalDiscounts = 0;
+  let staffPriceDiscounts = 0;
+  let staffAllowanceCost = 0;
   let soldItemsHpp = 0;
   let operatorShareExpense = 0;
   let hasEstimatedOrUnsetHpp = false;
@@ -94,11 +100,20 @@ export function computeSakReportFor(
       if (matchingLines.length === 0) return;
 
       const sub = matchingLines.reduce((acc, l) => acc + l.subtotal, 0);
-      grossRevenue += sub;
+      matchingLines.forEach((l) => {
+        if (l.staffFree) {
+          // Jatah gratis karyawan: bukan penjualan; modalnya biaya karyawan.
+          staffAllowanceCost += l.totalHpp;
+          return;
+        }
+        const list = l.listPrice && l.listPrice > l.unitPrice ? l.listPrice : l.unitPrice;
+        grossRevenue += list * l.quantity;
+        staffPriceDiscounts += (list - l.unitPrice) * l.quantity;
+        soldItemsHpp += l.totalHpp;
+      });
       if (sale.subtotal > 0 && sale.discountAmount > 0) {
         totalDiscounts += Math.round((sale.discountAmount * sub) / sale.subtotal);
       }
-      soldItemsHpp += matchingLines.reduce((acc, l) => acc + l.totalHpp, 0);
       operatorShareExpense += matchingLines.reduce((acc, l) => acc + l.operatorShareAmount, 0);
       if (matchingLines.some((l) => !l.hppKnown)) {
         hasEstimatedOrUnsetHpp = true;
@@ -119,6 +134,7 @@ export function computeSakReportFor(
       0
     );
 
+  totalDiscounts += staffPriceDiscounts;
   const netRevenue = Math.max(0, grossRevenue - totalDiscounts);
   const totalCogsHpp = soldItemsHpp + wasteMaterialCost;
   const grossProfit = netRevenue - totalCogsHpp;
@@ -177,7 +193,8 @@ export function computeSakReportFor(
     .filter((a) => ledgerMatchesUnit(a.unitId))
     .reduce((acc, a) => acc + depreciationInPeriod(a, period?.from, periodEnd), 0);
 
-  const operatingProfit = grossProfit + otherIncome - operatorShareExpense - operatingExpenses - depreciationExpense;
+  const operatingProfit =
+    grossProfit + otherIncome - operatorShareExpense - operatingExpenses - staffAllowanceCost - depreciationExpense;
 
   // 4. Di luar kegiatan usaha: bunga pinjaman (beban) dan hibah (pendapatan).
   const interestExpense = state.cashLedger
@@ -276,6 +293,8 @@ export function computeSakReportFor(
   return {
     grossRevenue,
     totalDiscounts,
+    staffPriceDiscounts,
+    staffAllowanceCost,
     netRevenue,
     soldItemsHpp,
     wasteMaterialCost,

@@ -26,6 +26,7 @@ export const OVERHEAD_CATEGORIES: CashCategory[] = [
   'gaji_karyawan',
   'transport_logistik',
   'kemasan_umum',
+  'perbaikan_alat',
   'bunga_pinjaman',
   'lainnya',
 ];
@@ -177,7 +178,10 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   sales.forEach((s) => {
     revenue += s.totalAmount;
     variableCost += s.totalHpp + s.totalOperatorShare;
-    s.lines.forEach((l) => soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + l.quantity));
+    s.lines.forEach((l) => {
+      // Jatah gratis karyawan bukan penjualan, jadi tidak ikut menanggung biaya lain.
+      if (!l.staffFree) soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + l.quantity);
+    });
   });
   const units = Array.from(soldQty.values()).reduce((a, b) => a + b, 0);
   const revenueMonthly = round(revenue * scale);

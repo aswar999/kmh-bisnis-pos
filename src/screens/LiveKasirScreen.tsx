@@ -14,7 +14,8 @@ import {
   A11yField,
   A11yText,
   useAccessibleTheme,
-  A11ySwitchRow, A11yGroup } from '../components/A11yPrimitives';
+  A11ySwitchRow, A11yGroup, A11yChoice } from '../components/A11yPrimitives';
+import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
   formatRp,
@@ -65,6 +66,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [paidErr, setPaidErr] = useState('');
   const [isPreorder, setIsPreorder] = useState(false);
   const [customerName, setCustomerName] = useState<string>('');
+  /** Pembeli karyawan: harga karyawan dan jatah gratis. Kosong = pelanggan biasa. */
+  const [staffBuyerId, setStaffBuyerId] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [saleNotes, setSaleNotes] = useState<string>('');
 
@@ -120,11 +123,34 @@ export const LiveKasirScreen: React.FC = () => {
     () => cart.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0),
     [cart]
   );
+  const cartHasStaffTerms = cart.some((l) => hasStaffTerms(state.catalog.find((c) => c.id === l.catalogItemId)));
+  const staffBuyer = staffBuyerId ? state.operators.find((o) => o.id === staffBuyerId) : undefined;
+  const staffPricing = useMemo(
+    () =>
+      staffBuyer && cartHasStaffTerms
+        ? applyStaffPricing(cart, state.catalog, usedFreeAllowance(state.sales, staffBuyer.id, activeShift?.id))
+        : null,
+    [staffBuyer, cartHasStaffTerms, cart, state.catalog, state.sales, activeShift?.id]
+  );
+  const billLines = staffPricing?.lines ?? cart;
+  const billSubtotal = billLines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0);
   const discountNum = Math.min(
-    cartSubtotal,
+    billSubtotal,
     Math.max(0, parseInt(discountInput.replace(/\D/g, '') || '0', 10))
   );
-  const finalBillTotal = Math.max(0, cartSubtotal - discountNum);
+  const finalBillTotal = Math.max(0, billSubtotal - discountNum);
+
+  /** Ganti pembeli mengubah total: uang diterima ikut disesuaikan. */
+  const chooseBuyer = (buyerId: string) => {
+    setStaffBuyerId(buyerId);
+    if (paymentMethod === 'piutang_po') return;
+    const lines = buyerId
+      ? applyStaffPricing(cart, state.catalog, usedFreeAllowance(state.sales, buyerId, activeShift?.id)).lines
+      : cart;
+    const sub = lines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0);
+    const disc = Math.min(sub, Math.max(0, parseInt(discountInput.replace(/\D/g, '') || '0', 10)));
+    setPaidInput(String(Math.max(0, sub - disc)));
+  };
 
   /**
    * ATURAN BICARA TALKBACK RINGKAS SAAT TAMBAH / KURANG ITEM:
@@ -232,6 +258,7 @@ export const LiveKasirScreen: React.FC = () => {
       return;
     }
     setPaymentMethod('tunai');
+    setStaffBuyerId('');
     setDiscountInput('0');
     setPaidInput(String(cartSubtotal));
     setCheckoutOpen(true);
@@ -273,13 +300,15 @@ export const LiveKasirScreen: React.FC = () => {
         : 'wal-bank';
 
     const sale = recordCheckoutSale({
-      lines: cart,
+      lines: billLines,
       discountAmount: discountNum,
       paymentMethod,
       walletId,
       amountPaid: paymentMethod === 'tunai' ? paidAmountNum : paymentMethod === 'piutang_po' ? paidAmountNum : finalBillTotal,
       customerName,
       customerPhone,
+      staffOperatorId: staffPricing ? staffBuyer?.id : undefined,
+      staffName: staffPricing ? staffBuyer?.name : undefined,
       notes: saleNotes,
       cashierName: activeShift?.cashierName || 'Kasir',
       eventName: activeShift?.eventName || 'Toko',
@@ -290,6 +319,7 @@ export const LiveKasirScreen: React.FC = () => {
     setCart([]);
     setIsPreorder(false);
     setCustomerName('');
+    setStaffBuyerId('');
     setCustomerPhone('');
     setSaleNotes('');
     setCheckoutOpen(false);
@@ -745,6 +775,38 @@ export const LiveKasirScreen: React.FC = () => {
             </A11yText>
           </A11yCard>
 
+          {cartHasStaffTerms && state.operators.length > 0 ? (
+            <View style={{ marginBottom: 14 }}>
+              <A11yChoice<string>
+                label="Siapa yang membeli?"
+                value={staffBuyerId || 'pelanggan'}
+                onChange={(v) => {
+                  chooseBuyer(v === 'pelanggan' ? '' : v);
+                  announceShort(v === 'pelanggan' ? 'Pelanggan, harga biasa' : 'Karyawan, harga karyawan');
+                }}
+                options={[
+                  { value: 'pelanggan', label: 'Pelanggan, harga biasa' },
+                  ...state.operators.map((o) => ({ value: o.id, label: `Karyawan: ${o.name}` })),
+                ]}
+              />
+              {staffPricing ? (
+                <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+                  <A11yText variant="body" bold>
+                    Hitungan untuk {staffBuyer?.name}
+                  </A11yText>
+                  {staffPricing.explanations.map((t) => (
+                    <A11yText key={t} variant="body">
+                      {t}
+                    </A11yText>
+                  ))}
+                  <A11yText variant="caption" color={palette.textSecondary}>
+                    Hemat {formatRp(staffPricing.savings)} dari harga biasa. Jatah gratis tidak dihitung sebagai penjualan; modalnya dicatat sebagai biaya karyawan.
+                  </A11yText>
+                </A11yCard>
+              ) : null}
+            </View>
+          ) : null}
+
           <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
             1. Pilih Metode Pembayaran
           </A11yText>
@@ -782,6 +844,17 @@ export const LiveKasirScreen: React.FC = () => {
             keyboardType="numeric"
             value={discountInput}
             onChangeText={setDiscountInput}
+          />
+
+          <A11yField
+            label={
+              paymentMethod === 'piutang_po'
+                ? 'Nama Pelanggan (wajib untuk bayar nanti)'
+                : 'Nama Pelanggan (boleh kosong, tercetak di struk)'
+            }
+            placeholder="Misal: Pak Budi / Ibu Rina"
+            value={customerName}
+            onChangeText={setCustomerName}
           />
 
           {paymentMethod === 'tunai' ? (
@@ -847,12 +920,6 @@ export const LiveKasirScreen: React.FC = () => {
                 description="Nyalakan bila barang atau jasa belum diserahkan hari ini, mis. rias pengantin atau pesanan kue. Uang muka dicatat sebagai titipan pelanggan, dan penjualan baru dihitung saat diserahkan."
                 value={isPreorder}
                 onValueChange={setIsPreorder}
-              />
-              <A11yField
-                label="Nama Pelanggan (wajib untuk bayar nanti)"
-                placeholder="Misal: Pak Budi / Ibu Rina"
-                value={customerName}
-                onChangeText={setCustomerName}
               />
               <A11yField
                 label="Nomor WhatsApp Pemesan"

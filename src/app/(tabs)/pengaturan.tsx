@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { BookOpen, Calculator, Database, Info, LifeBuoy, Palette, Printer, RefreshCw, Store, CloudUpload, Volume2, type LucideIcon } from 'lucide-react-native';
+import { BookOpen, Calculator, Lightbulb, Database, Info, LifeBuoy, Palette, Printer, RefreshCw, Store, CloudUpload, Volume2, type LucideIcon } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { ScrollView } from 'react-native';
 
@@ -18,6 +18,7 @@ const ICONS: Record<string, LucideIcon> = {
   bantuan: LifeBuoy,
   glosarium: BookOpen,
   'biaya-lain': Calculator,
+  'bantu-hitung': Lightbulb,
   tentang: Info,
 };
 
@@ -49,6 +50,8 @@ export default function PengaturanTab() {
                     ? router.push('/glosarium')
                     : item.id === 'biaya-lain'
                     ? router.push('/biaya-lain')
+                    : item.id === 'bantu-hitung'
+                    ? router.push('/bantu-hitung')
                     : router.push({ pathname: '/pengaturan/[bagian]', params: { bagian: item.id } })
                 }
               />

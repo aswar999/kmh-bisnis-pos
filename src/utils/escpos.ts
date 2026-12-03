@@ -55,6 +55,9 @@ export function buildPlainReceiptText(
   if (sale.customerName) {
     lines.push(padLeftRight('Pelanggan:', sale.customerName, width));
   }
+  if (sale.staffName) {
+    lines.push(padLeftRight('Karyawan:', sale.staffName, width));
+  }
   lines.push(sep);
 
   for (const item of sale.lines) {
@@ -62,6 +65,7 @@ export function buildPlainReceiptText(
     const qtyPrice = `  ${item.quantity} x ${formatAngka(item.unitPrice)}`;
     const sub = `Rp${formatAngka(item.subtotal)}`;
     lines.push(padLeftRight(qtyPrice, sub, width));
+    if (staffLineTag(item)) lines.push(`  ${staffLineTag(item)}`.slice(0, width));
     if (showWorker(item)) {
       lines.push(`  Dikerjakan: ${item.operatorName}`.slice(0, width));
     }
@@ -214,10 +218,12 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
   out.push(`Waktu: ${formatWaktuSingkat(sale.createdAt)}`);
   out.push(`Kasir: ${sale.cashierName}`);
   if (sale.customerName) out.push(`Pelanggan: ${sale.customerName}`);
+  if (sale.staffName) out.push(`Karyawan: ${sale.staffName}`);
   out.push('');
   out.push('Pesanan:');
   sale.lines.forEach((l, i) => {
     let line = `${i + 1}. ${l.name}, ${formatAngka(l.quantity)} ${l.unitLabel} kali ${rp(l.unitPrice)}, jumlah ${rp(l.subtotal)}`;
+    if (staffLineTag(l)) line += `, ${staffLineTag(l).toLowerCase()}`;
     if (showWorker(l)) line += `, dikerjakan oleh ${l.operatorName}`;
     if (l.note) line += `, catatan: ${l.note}`;
     out.push(line);
@@ -257,4 +263,11 @@ export function nextShopHeader(current: string, oldBusinessName: string, newBusi
   const cur = (current || '').trim().toUpperCase();
   const followsName = !cur || cur === (oldBusinessName || '').trim().toUpperCase() || cur.endsWith('(CONTOH)');
   return followsName ? newBusinessName.trim().toUpperCase() : current;
+}
+
+/** Keterangan baris pembelian karyawan di struk. */
+export function staffLineTag(line: { staffFree?: boolean; listPrice?: number; unitPrice: number }): string {
+  if (line.staffFree) return 'Jatah karyawan';
+  if (line.listPrice && line.listPrice > line.unitPrice) return 'Harga karyawan';
+  return '';
 }
