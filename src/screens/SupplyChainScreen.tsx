@@ -13,10 +13,11 @@ import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 import { notify } from '../services/a11yFeedback';
-import { actionProps, useActionSheet } from '../components/actions';
+import { actionProps, useActionSheet, useDuplicateHidden } from '../components/actions';
 
 export const SupplyChainScreen: React.FC = () => {
   const actionSheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
   const {
     state,
     restockRawMaterial,
@@ -262,8 +263,7 @@ export const SupplyChainScreen: React.FC = () => {
 
                 {/* Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada kartu */}
                 <View
-                  importantForAccessibility="no-hide-descendants" aria-hidden
-                  accessibilityElementsHidden
+                  {...dupHidden}
                   style={[styles.wrapRow, { marginTop: 10 }]}
                 >
                   <A11yButton

@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  AccessibilityInfo,
   Modal,
   Pressable,
   ScrollView,
@@ -22,6 +23,37 @@ import { useAccessibleTheme } from './A11yPrimitives';
  * `confirm` meminta konfirmasi dulu untuk tindakan yang tidak bisa dibatalkan.
  */
 export type ItemAction = { key: string; label: string; onPress: () => void; confirm?: string; destructive?: boolean };
+
+/** Menyala selama pembaca layar (TalkBack) aktif, dan ikut berubah saat dinyalakan atau dimatikan. */
+export function useScreenReaderOn(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isScreenReaderEnabled()
+      .then((v) => alive && setOn(v))
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setOn);
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+  return on;
+}
+
+/**
+ * Untuk tombol yang mengulang isi menu Tindakan sebuah kartu. Hanya disembunyikan dari alat
+ * bantu saat pembaca layar aktif (supaya satu kartu satu fokus). Saat TalkBack mati, tombol
+ * tetap terbaca oleh Voice Access, Switch Access, dan keyboard, jadi bisa disebut namanya.
+ */
+export function useDuplicateHidden(): {
+  importantForAccessibility?: 'no-hide-descendants';
+  'aria-hidden'?: boolean;
+  accessibilityElementsHidden?: boolean;
+} {
+  const on = useScreenReaderOn();
+  return on ? { importantForAccessibility: 'no-hide-descendants', 'aria-hidden': true, accessibilityElementsHidden: true } : {};
+}
 
 type Sheet = { open: (title: string, actions: ItemAction[]) => void; run: (a: ItemAction) => void };
 const ActionsContext = createContext<Sheet>({ open: () => {}, run: (a) => a.onPress() });
@@ -132,6 +164,7 @@ export function ActionItem({
   children: ReactNode;
 }) {
   const sheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
   const { palette, scale, fontSemibold } = useAccessibleTheme();
   return (
     <View style={[styles.row, style]}>
@@ -147,10 +180,11 @@ export function ActionItem({
         {children}
       </Pressable>
       {actions.length ? (
-        // Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada baris, jadi tombol ini disembunyikan.
+        // Saat TalkBack aktif tombol ini disembunyikan: TalkBack memakai menu Tindakan pada baris.
         <Pressable
-          importantForAccessibility="no-hide-descendants" aria-hidden
-          accessibilityElementsHidden
+          {...dupHidden}
+          accessibilityRole="button"
+          accessibilityLabel={`Tindakan lain untuk ${title}`}
           onPress={() => sheet.open(title, actions)}
           hitSlop={4}
           style={[styles.more, { borderColor: palette.border, minHeight: Math.round(48 * scale) }]}

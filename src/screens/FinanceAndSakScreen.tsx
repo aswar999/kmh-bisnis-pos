@@ -12,7 +12,7 @@ import {
   useAccessibleTheme,
 } from '../components/A11yPrimitives';
 import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models';
-import { actionProps, ItemAction, useActionSheet } from '../components/actions';
+import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
 import {
   formatRp,
@@ -95,6 +95,7 @@ function resolvePeriod(key: PeriodKey): ReportPeriod | undefined {
 
 export const FinanceAndSakScreen: React.FC = () => {
   const actionSheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
   const {
     state,
     walletBalances,
@@ -719,7 +720,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                       </A11yText>
                     ) : null}
                   </Pressable>
-                  <View importantForAccessibility="no-hide-descendants" aria-hidden accessibilityElementsHidden style={[styles.wrapRow, { marginTop: 8 }]}>
+                  <View {...dupHidden} style={[styles.wrapRow, { marginTop: 8 }]}>
                     {actions.map((a, i) => (
                       <A11yButton
                         key={a.key}
@@ -767,8 +768,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 ) : null}
                 </Pressable>
                 <View
-                  importantForAccessibility="no-hide-descendants" aria-hidden
-                  accessibilityElementsHidden
+                  {...dupHidden}
                   style={[styles.wrapRow, { marginTop: 8 }]}
                 >
                   {receivableActions(s).map((a, i) => (
@@ -813,7 +813,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                     {p.description}
                   </A11yText>
                   </Pressable>
-                  <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>
+                  <View {...dupHidden}>
                     <A11yButton
                       compact
                       variant="primary"

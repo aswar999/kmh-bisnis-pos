@@ -14,7 +14,7 @@ import { CatalogMenuItem, RecipeSop } from '../types/models';
 import { formatRp, formatRpLisan, resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 import { computeOverhead, explainItemCost } from '../utils/overhead';
 import { useRouter } from 'expo-router';
-import { actionProps, ItemAction, useActionSheet } from '../components/actions';
+import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { RestockGoodSheet } from '../components/RestockGoodSheet';
 import { CostExplainSheet } from '../components/CostExplainSheet';
 
@@ -32,6 +32,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
   const { state, sheetsConfig } = useKmhStore();
   const router = useRouter();
   const actionSheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
   const [restockItem, setRestockItem] = useState<CatalogMenuItem | null>(null);
   const [explain, setExplain] = useState<{ title: string; lines: string[] } | null>(null);
   // Modal penuh hanya ditampilkan setelah pemilik menghitung biaya lainnya
@@ -251,9 +252,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
             {actions.length ? (
               // Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada kartu
               <View
-                importantForAccessibility="no-hide-descendants"
-                aria-hidden
-                accessibilityElementsHidden
+                {...dupHidden}
                 style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -4, marginBottom: 12 }}
               >
                 {actions.map((a) => (

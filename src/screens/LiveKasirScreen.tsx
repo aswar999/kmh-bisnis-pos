@@ -24,7 +24,7 @@ import {
 } from '../utils/formatters';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
-import { actionProps, useActionSheet } from '../components/actions';
+import { actionProps, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { captureRef } from 'react-native-view-shot';
 import { ReceiptSnapshot, ReceiptSnapshotHandle } from '../components/ReceiptSnapshot';
 import { announceShort, notify, triggerHaptic } from '../services/a11yFeedback';
@@ -84,6 +84,7 @@ export const LiveKasirScreen: React.FC = () => {
   const [shiftCashInput, setShiftCashInput] = useState('200000');
   const receiptShotRef = useRef<ReceiptSnapshotHandle>(null);
   const actionSheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
   const [shiftStockSource, setShiftStockSource] = useState<'booth' | 'basecamp'>('booth');
 
   const activeShift = useMemo(
@@ -514,8 +515,7 @@ export const LiveKasirScreen: React.FC = () => {
               {inCart ? (
                 // Tombol untuk pengguna awas. TalkBack memakai menu Tindakan pada kartu, supaya satu kartu satu fokus.
                 <View
-                  importantForAccessibility="no-hide-descendants" aria-hidden
-                  accessibilityElementsHidden
+                  {...dupHidden}
                   style={[styles.cartInlineControls, { borderTopColor: palette.border }]}
                 >
                   <View style={styles.stepperRow}>

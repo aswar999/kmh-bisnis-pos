@@ -11,7 +11,7 @@ import {
 } from './A11yPrimitives';
 import { SaleTransaction } from '../types/models';
 import { formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
-import { actionProps, ItemAction, useActionSheet } from './actions';
+import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from './actions';
 import { notify, confirmAction } from '../services/a11yFeedback';
 import { printSaleReceiptBluetooth } from '../services/bluetoothPrinter';
 
@@ -68,6 +68,8 @@ export const SalesHistorySheet: React.FC<{
   };
 
   const actionSheet = useActionSheet();
+
+  const dupHidden = useDuplicateHidden();
   const saleActions = (sale: SaleTransaction): ItemAction[] => [
     {
       key: 'cetak',
@@ -171,8 +173,7 @@ export const SalesHistorySheet: React.FC<{
                 {!isVoid && !isVoiding ? (
                   // Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada nota
                   <View
-                    importantForAccessibility="no-hide-descendants" aria-hidden
-                    accessibilityElementsHidden
+                    {...dupHidden}
                     style={[styles.rowBetween, { marginTop: 10 }]}
                   >
                     <A11yButton
