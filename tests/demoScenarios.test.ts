@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoState, DEMO_SCENARIOS } from '../src/data/demoScenarios';
 import { isIntermediateMaterial } from '../src/utils/bom';
+import { computeOverhead } from '../src/utils/overhead';
+import { computeSakReportFor } from '../src/utils/report';
 
 const NOW = Date.parse('2026-12-02T12:00:00+07:00');
 
@@ -60,11 +62,45 @@ for (const sc of DEMO_SCENARIOS) {
 test('simulasi produk memotong bahan dasar Kopsuren lewat espresso', () => {
   const s = createDemoState('produk', NOW);
   const kopiUsed = s.stockMutations
-    .filter((m) => m.rawMaterialId === 'mat-kopi')
+    .filter((m) => m.rawMaterialId === 'mat-kopi' && m.mutationType === 'pakai_kasir_resep')
     .reduce((a, m) => a - m.quantityRecipeUnit, 0);
-  // 10 Kopsuren + 4 Americano terjual, masing-masing 40 ml espresso = 13 g kopi
-  assert.equal(Math.round(kopiUsed), 14 * 13);
+  // Setiap Kopsuren dan Americano memakai 40 ml espresso = 13 g kopi
+  const cups = s.sales
+    .flatMap((x) => x.lines)
+    .filter((l) => l.catalogItemId === 'cat-kopsuren' || l.catalogItemId === 'cat-americano')
+    .reduce((a, l) => a + l.quantity, 0);
+  assert.ok(cups > 100, 'kopi terjual setiap hari');
+  assert.ok(Math.abs(kopiUsed - cups * 13) < 1, `kopi terpakai ${kopiUsed}, seharusnya ${cups * 13}`);
 });
+
+/** Hari-hari lampau, supaya laporan tidak terpotong tanggal hari ini. */
+const DATES = ['2026-10-01T09:00:00+07:00', '2026-11-15T14:00:00+07:00', '2026-11-30T20:00:00+07:00'].map(Date.parse);
+const PROFITABLE: Record<string, boolean> = {
+  produk: true,
+  produk_besar: true,
+  jasa: false,
+  jasa_besar: true,
+  campuran: true,
+  campuran_besar: false,
+};
+
+for (const sc of DEMO_SCENARIOS) {
+  test(`simulasi ${sc.label}: 30 hari penuh, hasil ${PROFITABLE[sc.id] ? 'untung' : 'rugi'} di tanggal mana pun`, () => {
+    for (const t of DATES) {
+      const s = createDemoState(sc.id, t);
+      const bal: Record<string, number> = {};
+      s.wallets.forEach((w) => (bal[w.id] = w.openingBalance));
+      s.cashLedger.forEach((l) => (bal[l.walletId] += l.direction === 'in' ? l.amount : -l.amount));
+      const r = computeSakReportFor(s, bal, 'all', { from: new Date(t - 30 * 86_400_000).toISOString(), to: new Date(t).toISOString() });
+      assert.equal(r.operatingProfit > 0, PROFITABLE[sc.id], `${new Date(t).toISOString()} laba usaha ${r.operatingProfit}`);
+      const o = computeOverhead(s, t);
+      assert.ok(o.daysOfData >= 28, `data ${o.daysOfData} hari`);
+      assert.equal(o.provisional, false);
+      // Sewa, listrik, dan gaji tercatat sekali dalam 30 hari
+      assert.equal(s.cashLedger.filter((l) => l.category === 'sewa_dan_bazar').length, 1);
+    }
+  });
+}
 
 test('simulasi jasa punya pelanggan yang bayar saat ambil', () => {
   const s = createDemoState('jasa', NOW);
@@ -84,7 +120,8 @@ test('setiap jenis usaha punya skala kecil dan skala besar', () => {
     assert.equal(inGroup.length, 2, group);
     const [kecil, besar] = inGroup.map((s) => createDemoState(s.id, NOW));
     assert.ok(besar.sales.length >= 100, `${group}: skala besar punya ratusan nota (${besar.sales.length})`);
-    assert.ok(besar.sales.length > kecil.sales.length * 5, `${group}: besar jauh lebih ramai`);
+    const omzet = (st: typeof kecil) => st.sales.reduce((a, x) => a + x.totalAmount, 0);
+    assert.ok(omzet(besar) > omzet(kecil) * 2.5, `${group}: omzet skala besar jauh lebih tinggi`);
     assert.ok(besar.catalog.length > kecil.catalog.length, `${group}: menu skala besar lebih banyak`);
   }
 });

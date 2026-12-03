@@ -16,7 +16,8 @@ import {
   Supplier,
   WalletAccount,
 } from '../types/models';
-import { explodeMaterialUsage } from '../utils/bom';
+import { explodeMaterialUsage, isIntermediateMaterial } from '../utils/bom';
+import { splitByUnit } from '../utils/ledgerOps';
 import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 
 /**
@@ -25,7 +26,11 @@ import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
  * - jasa / jasa_besar          : laundry kiloan; salon dan spa dengan enam terapis
  * - campuran / campuran_besar  : pijat dan toko herbal; bengkel motor dan suku cadang
  *
- * Penjualan beberapa hari terakhir dibuat dengan aturan yang sama seperti kasir:
+ * Setiap simulasi berisi kegiatan 30 hari terakhir, kapan pun dibuka: penjualan harian,
+ * belanja ulang stok, sewa, listrik, gaji, dan pencairan bagi hasil. Kedai kopi, toko herbal,
+ * toko sembako, dan salon untung; laundry kecil dan bengkel besar masih rugi.
+ *
+ * Penjualan dibuat dengan aturan yang sama seperti kasir:
  * stok bahan dipotong lewat resep (bahan olahan dipecah ke bahan dasar), uang masuk
  * ke dompet per unit, dan bagi hasil dihitung setelah diskon.
  */
@@ -43,7 +48,7 @@ export const DEMO_SCENARIOS: { id: DemoScenario; group: DemoGroup; label: string
     id: 'produk',
     group: 'Usaha Produk',
     label: 'Produk Skala Kecil',
-    description: 'Kedai kopi satu orang: menu racikan dengan resep, bahan olahan seperti espresso, dan camilan bersetok.',
+    description: 'Kedai kopi dengan satu barista yang sudah untung: menu racikan dengan resep, bahan olahan seperti espresso, camilan titipan, dan bantuan usaha dari pemerintah.',
   },
   {
     id: 'produk_besar',
@@ -55,7 +60,7 @@ export const DEMO_SCENARIOS: { id: DemoScenario; group: DemoGroup; label: string
     id: 'jasa',
     group: 'Usaha Jasa',
     label: 'Jasa Skala Kecil',
-    description: 'Laundry kiloan: jasa yang memakai bahan habis pakai, dan pelanggan membayar saat mengambil cucian.',
+    description: 'Laundry kiloan yang baru buka empat bulan: pelanggan belum banyak, sewa ruko dan listrik mesin besar, sehingga masih rugi. Banyak pelanggan membayar saat mengambil cucian.',
   },
   {
     id: 'jasa_besar',
@@ -73,7 +78,7 @@ export const DEMO_SCENARIOS: { id: DemoScenario; group: DemoGroup; label: string
     id: 'campuran_besar',
     group: 'Produk dan Jasa',
     label: 'Produk dan Jasa Skala Besar',
-    description: 'Bengkel motor dan toko suku cadang: empat mekanik dengan bagi hasil, servis yang memakai oli, dan penjualan suku cadang.',
+    description: 'Bengkel motor dan toko suku cadang yang baru pindah ke jalan raya: sewa mahal dan pelanggan belum kembali ramai, sehingga masih rugi. Empat mekanik dengan bagi hasil.',
   },
 ];
 
@@ -97,14 +102,9 @@ interface Draft {
   sales: SaleTransaction[];
 }
 
-/**
- * Waktu transaksi simulasi. Selalu jatuh di bulan berjalan (laporan bawaannya "Bulan Ini"),
- * dan tidak melewati jam sekarang.
- */
+/** Waktu kejadian simulasi beberapa hari lalu, tidak pernah melewati jam sekarang. */
 function at(daysAgo: number, hour: number, now: number): string {
-  const today = new Date(now);
-  const days = Math.min(daysAgo, today.getDate() - 1);
-  const d = new Date(now - days * DAY);
+  const d = new Date(now - daysAgo * DAY);
   d.setHours(hour, (daysAgo * 7 + hour * 3) % 60, 0, 0);
   if (d.getTime() > now) d.setTime(now - (daysAgo + 1) * 60_000);
   return d.toISOString();
@@ -481,234 +481,13 @@ function emptyDraft(businessName: string): Draft {
   };
 }
 
-// ==================== 1. Usaha Produk: Kedai Kopi ====================
+// ==================== Mesin simulasi 30 hari ====================
+//
+// Semua simulasi berisi kegiatan 30 hari terakhir, kapan pun dibuka, supaya Hitung Biaya
+// Lain dan laporan tidak bergantung pada tanggal. Setiap hari: belanja pagi bila stok
+// menipis, penjualan sesuai jam buka (akhir pekan lebih ramai), dan setor uang laci ke bank.
 
-function buildProduk(now: number): KmhAppState {
-  const d = emptyDraft('Kedai Kopi Sejahtera (Contoh)');
-  const U = 'unit-utama';
-  d.units = [{ id: U, code: 'KEDAI', name: 'Kedai Kopi', type: 'produk', description: 'Minuman kopi, teh, dan camilan', defaultSharePercent: 0 }];
-  d.operators = [{ id: 'op-dina', name: 'Dina', role: 'barista', unitId: U }];
-  d.suppliers = [
-    { id: 'sup-kopi', name: 'Roastery Kopi Lokal', phone: '', materialsNote: 'Biji kopi' },
-    { id: 'sup-grosir', name: 'Toko Grosir Bahan Minuman', phone: '', materialsNote: 'Susu, creamer, gula aren, teh, cup' },
-  ];
-  d.wallets[0].openingBalance = 300_000;
-  d.wallets[1].openingBalance = 150_000;
-  d.wallets[2].openingBalance = 2_500_000;
-
-  d.materials = [
-    mat('mat-kopi', 'BHN-01', 'Biji Kopi', U, 'kg (1.000 gram)', 'gram', 1000, 180_000, 2400, 500, { supplierId: 'sup-kopi' }),
-    mat('mat-uht', 'BHN-02', 'Susu UHT', U, 'liter (1.000 ml)', 'ml', 1000, 18_000, 9000, 2000, { supplierId: 'sup-grosir' }),
-    mat('mat-creamer', 'BHN-03', 'Creamer Bubuk', U, 'kg (1.000 gram)', 'gram', 1000, 60_000, 900, 200, { supplierId: 'sup-grosir' }),
-    mat('mat-aren', 'BHN-04', 'Gula Aren Cair', U, 'liter (1.000 ml)', 'ml', 1000, 40_000, 1600, 300, { supplierId: 'sup-grosir' }),
-    mat('mat-es', 'BHN-05', 'Es Batu', U, 'karung (10 kg)', 'gram', 10000, 15_000, 12000, 3000),
-    mat('mat-teh', 'BHN-06', 'Teh Seduh', U, 'pak (100 kantong)', 'kantong', 100, 25_000, 60, 20, { supplierId: 'sup-grosir' }),
-    mat('mat-gula', 'BHN-07', 'Gula Pasir', U, 'kg (1.000 gram)', 'gram', 1000, 17_000, 1500, 300),
-    mat('mat-cup', 'KMS-01', 'Cup, Tutup, dan Sedotan', U, 'slop (50 pcs)', 'pcs', 50, 45_000, 180, 50, { category: 'kemasan', supplierId: 'sup-grosir' }),
-    olahan('mat-espresso', 'Espresso', U, 'ml', [{ rawMaterialId: 'mat-kopi', amount: 13 }], 40),
-    olahan('mat-susucreamer', 'Susu Creamer', U, 'ml', [
-      { rawMaterialId: 'mat-uht', amount: 1000 },
-      { rawMaterialId: 'mat-creamer', amount: 100 },
-    ], 1050),
-  ];
-  d.recipes = [
-    recipe('rcp-kopsuren', U, 'Kopsuren', d.materials, [['mat-espresso', 40], ['mat-susucreamer', 120], ['mat-es', 100], ['mat-aren', 20], ['mat-cup', 1]]),
-    recipe('rcp-americano', U, 'Es Americano', d.materials, [['mat-espresso', 40], ['mat-es', 150], ['mat-cup', 1]]),
-    recipe('rcp-esteh', U, 'Es Teh Manis', d.materials, [['mat-teh', 1], ['mat-gula', 20], ['mat-es', 150], ['mat-cup', 1]]),
-  ];
-  d.catalog = [
-    item('cat-kopsuren', 'KD-01', 'Kopsuren (Kopi Susu Gula Aren)', 'Kopsuren', U, 'racikan_resep', 18_000, 'gelas', { recipeId: 'rcp-kopsuren' }),
-    item('cat-americano', 'KD-02', 'Es Americano', 'Americano', U, 'racikan_resep', 15_000, 'gelas', { recipeId: 'rcp-americano' }),
-    item('cat-esteh', 'KD-03', 'Es Teh Manis', 'Es Teh', U, 'racikan_resep', 6_000, 'gelas', { recipeId: 'rcp-esteh' }),
-    item('cat-keripik', 'KD-04', 'Keripik Pisang 100 g', 'Keripik Pisang', U, 'barang_jadi', 12_000, 'bungkus', { hppMode: 'manual', manualHpp: 8_000, finishedStock: 30 }),
-    item('cat-bubuk', 'KD-05', 'Kopi Bubuk 200 g', 'Kopi Bubuk', U, 'barang_jadi', 55_000, 'bungkus', { hppMode: 'manual', manualHpp: 38_000, finishedStock: 12 }),
-  ];
-  d.fixedAssets = [
-    { id: 'ast-mesin', name: 'Mesin Espresso dan Grinder', unitId: U, purchasedAt: past(120, now), cost: 6_000_000, usefulLifeMonths: 48 },
-  ];
-  d.payables = [
-    { id: 'pay-keripik', createdAt: at(6, 9, now), creditorName: 'Bu Ani (titip keripik)', unitId: U, description: '40 bungkus keripik pisang @ Rp 8.000', totalAmount: 320_000, paidAmount: 0, status: 'belum_lunas' },
-  ];
-
-  expense(d, 'led-belanja', at(6, 9, now), 'belanja_bahan_baku', U, 'wal-bank', 540_000, 'Belanja biji kopi 1 kg, susu UHT 12 liter, creamer, gula aren');
-  expense(d, 'led-sewa', at(5, 10, now), 'sewa_dan_bazar', U, 'wal-bank', 750_000, 'Sewa tempat bulan ini');
-  expense(d, 'led-listrik', at(3, 11, now), 'listrik_internet_air', U, 'wal-tunai', 150_000, 'Token listrik');
-  income(d, 'led-hibah', at(4, 10, now), 'hibah_bantuan', U, 'wal-bank', 2_000_000, 'Bantuan usaha mikro dari Dinas Koperasi');
-
-  const seq = { n: 1 };
-  const plan: [number, number, [string, number][], PaymentMethod][] = [
-    [5, 9, [['cat-kopsuren', 2], ['cat-keripik', 1]], 'tunai'],
-    [5, 15, [['cat-americano', 1], ['cat-esteh', 2]], 'qris'],
-    [4, 10, [['cat-kopsuren', 3]], 'qris'],
-    [4, 16, [['cat-bubuk', 1]], 'transfer'],
-    [3, 9, [['cat-esteh', 4], ['cat-keripik', 2]], 'tunai'],
-    [2, 11, [['cat-kopsuren', 2], ['cat-americano', 2]], 'qris'],
-    [1, 14, [['cat-kopsuren', 1], ['cat-esteh', 1]], 'tunai'],
-    [0, 9, [['cat-kopsuren', 2]], 'qris'],
-    [0, 10, [['cat-americano', 1], ['cat-keripik', 1]], 'tunai'],
-  ];
-  plan.forEach(([daysAgo, hour, lines, method]) =>
-    sell(
-      d,
-      seq,
-      at(daysAgo, hour, now),
-      lines.map(([itemId, qty]) => ({ itemId, qty, operatorId: 'op-dina' })),
-      { method, walletId: method === 'tunai' ? 'wal-tunai' : method === 'qris' ? 'wal-qris' : 'wal-bank' },
-      'Dina'
-    )
-  );
-  return finish(d, now, 'Dina', 200_000, {
-    extraMonthly: { gaji: 1_800_000, lainnya: 100_000 },
-    ownerWageMonthly: 3_000_000,
-  });
-}
-
-// ==================== 2. Usaha Jasa: Laundry ====================
-
-function buildJasa(now: number): KmhAppState {
-  const d = emptyDraft('Laundry Bersih Kilat (Contoh)');
-  const U = 'unit-utama';
-  d.units = [{ id: U, code: 'LAUNDRY', name: 'Laundry Kiloan', type: 'jasa', description: 'Cuci, setrika, dan cuci satuan', defaultSharePercent: 0 }];
-  d.operators = [{ id: 'op-rudi', name: 'Rudi', role: 'kasir', unitId: U }];
-  d.suppliers = [{ id: 'sup-sabun', name: 'Distributor Sabun Laundry', phone: '', materialsNote: 'Deterjen, pewangi, plastik' }];
-  d.wallets[0].openingBalance = 200_000;
-  d.wallets[2].openingBalance = 1_500_000;
-
-  d.materials = [
-    mat('mat-deterjen', 'BHN-01', 'Deterjen Cair', U, 'jeriken (5 liter)', 'ml', 5000, 85_000, 9000, 2000, { category: 'habis_pakai_jasa', supplierId: 'sup-sabun' }),
-    mat('mat-pewangi', 'BHN-02', 'Pewangi Pakaian', U, 'jeriken (5 liter)', 'ml', 5000, 95_000, 4000, 1000, { category: 'habis_pakai_jasa', supplierId: 'sup-sabun' }),
-    mat('mat-plastik', 'KMS-01', 'Plastik Kemasan Laundry', U, 'pak (100 lembar)', 'lembar', 100, 30_000, 140, 40, { category: 'kemasan', supplierId: 'sup-sabun' }),
-  ];
-  d.recipes = [
-    recipe('rcp-ckl', U, 'Cuci Kering Lipat per kg', d.materials, [['mat-deterjen', 30], ['mat-pewangi', 15], ['mat-plastik', 0.25]]),
-    recipe('rcp-cks', U, 'Cuci Kering Setrika per kg', d.materials, [['mat-deterjen', 30], ['mat-pewangi', 20], ['mat-plastik', 0.25]]),
-    recipe('rcp-bedcover', U, 'Cuci Bedcover', d.materials, [['mat-deterjen', 120], ['mat-pewangi', 40], ['mat-plastik', 1]]),
-  ];
-  d.catalog = [
-    item('cat-ckl', 'LD-01', 'Cuci Kering Lipat', 'Cuci Lipat', U, 'jasa_layanan', 6_000, 'kg', { recipeId: 'rcp-ckl' }),
-    item('cat-cks', 'LD-02', 'Cuci Kering Setrika', 'Cuci Setrika', U, 'jasa_layanan', 8_000, 'kg', { recipeId: 'rcp-cks' }),
-    item('cat-setrika', 'LD-03', 'Setrika Saja', 'Setrika', U, 'jasa_layanan', 5_000, 'kg'),
-    item('cat-bedcover', 'LD-04', 'Cuci Bedcover', 'Bedcover', U, 'jasa_layanan', 30_000, 'buah', { recipeId: 'rcp-bedcover' }),
-    item('cat-ekspres', 'LD-05', 'Tambahan Ekspres 6 Jam', 'Ekspres', U, 'jasa_layanan', 10_000, 'order'),
-  ];
-  d.fixedAssets = [
-    { id: 'ast-mesincuci', name: 'Mesin Cuci dan Pengering', unitId: U, purchasedAt: past(200, now), cost: 9_600_000, usefulLifeMonths: 60 },
-  ];
-  expense(d, 'led-belanja', at(6, 9, now), 'belanja_bahan_baku', U, 'wal-bank', 310_000, 'Deterjen 5 liter, pewangi 5 liter, plastik 200 lembar');
-  expense(d, 'led-sewa', at(5, 10, now), 'sewa_dan_bazar', U, 'wal-bank', 600_000, 'Sewa ruko bulan ini');
-  expense(d, 'led-air', at(2, 11, now), 'listrik_internet_air', U, 'wal-tunai', 220_000, 'Listrik dan air');
-
-  const seq = { n: 1 };
-  // Laundry: sebagian bayar lunas saat antar, sebagian bayar saat ambil (piutang)
-  const plan: [number, number, [string, number][], PaymentMethod, number | undefined, string | undefined][] = [
-    [5, 8, [['cat-ckl', 4]], 'tunai', undefined, undefined],
-    [5, 13, [['cat-cks', 3], ['cat-ekspres', 1]], 'qris', undefined, undefined],
-    [4, 9, [['cat-bedcover', 2]], 'tunai', undefined, undefined],
-    [3, 10, [['cat-ckl', 6]], 'piutang_po', 0, 'Pak Hendra'],
-    [2, 15, [['cat-setrika', 3]], 'tunai', undefined, undefined],
-    [1, 9, [['cat-cks', 5]], 'piutang_po', 10_000, 'Bu Lina'],
-    [0, 8, [['cat-ckl', 3], ['cat-bedcover', 1]], 'qris', undefined, undefined],
-  ];
-  plan.forEach(([daysAgo, hour, lines, method, paid, customer]) =>
-    sell(
-      d,
-      seq,
-      at(daysAgo, hour, now),
-      lines.map(([itemId, qty]) => ({ itemId, qty })),
-      { method, walletId: method === 'qris' ? 'wal-qris' : 'wal-tunai', paid, customer },
-      'Rudi'
-    )
-  );
-  return finish(d, now, 'Rudi', 150_000, {
-    extraMonthly: { gaji: 0, lainnya: 150_000 },
-    ownerWageMonthly: 2_500_000,
-  });
-}
-
-// ==================== 3. Produk & Jasa: Pijat + Toko Herbal ====================
-
-function buildCampuran(now: number): KmhAppState {
-  const d = emptyDraft('Rumah Sehat Pijat dan Herbal (Contoh)');
-  const J = 'unit-pijat';
-  const P = 'unit-herbal';
-  d.units = [
-    { id: J, code: 'PIJAT', name: 'Jasa Pijat', type: 'jasa', description: 'Pijat kebugaran oleh terapis', defaultSharePercent: 60 },
-    { id: P, code: 'HERBAL', name: 'Toko Herbal', type: 'produk', description: 'Minyak urut, jamu, dan produk herbal', defaultSharePercent: 0 },
-  ];
-  d.operators = [
-    { id: 'op-arif', name: 'Arif', role: 'terapis', unitId: J },
-    { id: 'op-sinta', name: 'Sinta', role: 'terapis', unitId: J },
-    { id: 'op-wati', name: 'Bu Wati', role: 'kasir', unitId: P },
-  ];
-  d.suppliers = [{ id: 'sup-herbal', name: 'Pemasok Herbal', phone: '', materialsNote: 'Minyak urut, kunyit, asam jawa, gula merah, botol' }];
-  d.wallets[0].openingBalance = 250_000;
-  d.wallets[1].openingBalance = 100_000;
-  d.wallets[2].openingBalance = 1_800_000;
-
-  d.materials = [
-    mat('mat-minyak', 'BHN-01', 'Minyak Urut Curah', J, 'liter (1.000 ml)', 'ml', 1000, 90_000, 2500, 500, { category: 'habis_pakai_jasa', supplierId: 'sup-herbal' }),
-    mat('mat-handuk', 'BHN-02', 'Handuk Sekali Pakai', J, 'pak (50 lembar)', 'lembar', 50, 60_000, 90, 30, { category: 'habis_pakai_jasa' }),
-    mat('mat-kunyit', 'BHN-03', 'Kunyit Segar', P, 'kg (1.000 gram)', 'gram', 1000, 20_000, 1800, 400, { supplierId: 'sup-herbal' }),
-    mat('mat-asam', 'BHN-04', 'Asam Jawa', P, 'kg (1.000 gram)', 'gram', 1000, 30_000, 900, 200, { supplierId: 'sup-herbal' }),
-    mat('mat-gulamerah', 'BHN-05', 'Gula Merah', P, 'kg (1.000 gram)', 'gram', 1000, 22_000, 1500, 300, { supplierId: 'sup-herbal' }),
-    mat('mat-botol', 'KMS-01', 'Botol Plastik 250 ml', P, 'pak (25 pcs)', 'pcs', 25, 37_500, 70, 25, { category: 'kemasan' }),
-    olahan('mat-jamu', 'Sari Kunyit Asam', P, 'ml', [
-      { rawMaterialId: 'mat-kunyit', amount: 250 },
-      { rawMaterialId: 'mat-asam', amount: 100 },
-      { rawMaterialId: 'mat-gulamerah', amount: 200 },
-    ], 1500),
-  ];
-  d.recipes = [
-    recipe('rcp-pijat30', J, 'Pijat 30 Menit', d.materials, [['mat-minyak', 15], ['mat-handuk', 1]]),
-    recipe('rcp-pijat60', J, 'Pijat 60 Menit', d.materials, [['mat-minyak', 30], ['mat-handuk', 1]]),
-    recipe('rcp-jamu', P, 'Jamu Kunyit Asam 250 ml', d.materials, [['mat-jamu', 250], ['mat-botol', 1]]),
-  ];
-  d.catalog = [
-    item('cat-pijat30', 'PJ-01', 'Pijat Kebugaran 30 Menit', 'Pijat 30', J, 'jasa_layanan', 50_000, 'sesi', { durationMinutes: 30, recipeId: 'rcp-pijat30', operatorSharePercent: 60 }),
-    item('cat-pijat60', 'PJ-02', 'Pijat Kebugaran 60 Menit', 'Pijat 60', J, 'jasa_layanan', 90_000, 'sesi', { durationMinutes: 60, recipeId: 'rcp-pijat60', operatorSharePercent: 60 }),
-    item('cat-refleksi', 'PJ-03', 'Refleksi Kaki 30 Menit', 'Refleksi', J, 'jasa_layanan', 45_000, 'sesi', { durationMinutes: 30, operatorSharePercent: 60 }),
-    item('cat-jamu', 'HB-01', 'Jamu Kunyit Asam 250 ml', 'Jamu', P, 'racikan_resep', 10_000, 'botol', { recipeId: 'rcp-jamu' }),
-    item('cat-minyakbotol', 'HB-02', 'Minyak Urut Botol 60 ml', 'Minyak Urut', P, 'barang_jadi', 25_000, 'botol', { hppMode: 'manual', manualHpp: 13_000, finishedStock: 20 }),
-    item('cat-koyo', 'HB-03', 'Koyo Herbal isi 10', 'Koyo', P, 'barang_jadi', 15_000, 'pak', { hppMode: 'manual', manualHpp: 9_000, finishedStock: 25 }),
-  ];
-  d.fixedAssets = [
-    { id: 'ast-kasur', name: 'Kasur Pijat dan Kursi Refleksi', unitId: J, purchasedAt: past(150, now), cost: 4_800_000, usefulLifeMonths: 48 },
-  ];
-  d.payables = [
-    { id: 'pay-koyo', createdAt: at(5, 9, now), creditorName: 'Pemasok Herbal', unitId: P, description: '30 pak koyo herbal, bayar akhir bulan', totalAmount: 270_000, paidAmount: 0, status: 'belum_lunas' },
-  ];
-  expense(d, 'led-belanja', at(6, 9, now), 'belanja_bahan_baku', 'all', 'wal-bank', 380_000, 'Minyak urut 3 liter, kunyit, asam jawa, gula merah, botol');
-  expense(d, 'led-sewa', at(5, 10, now), 'sewa_dan_bazar', 'all', 'wal-bank', 800_000, 'Sewa tempat bulan ini');
-  expense(d, 'led-listrik', at(3, 11, now), 'listrik_internet_air', 'all', 'wal-bank', 220_000, 'Listrik dan air');
-  expense(d, 'led-bagihasil', at(1, 18, now), 'bagi_hasil_anggota', J, 'wal-tunai', 150_000, 'Pencairan bagi hasil terapis minggu lalu');
-
-  const seq = { n: 1 };
-  const plan: [number, number, { itemId: string; qty: number; operatorId?: string }[], PaymentMethod][] = [
-    [5, 10, [{ itemId: 'cat-pijat60', qty: 1, operatorId: 'op-arif' }, { itemId: 'cat-jamu', qty: 1 }], 'tunai'],
-    [5, 14, [{ itemId: 'cat-pijat30', qty: 2, operatorId: 'op-sinta' }], 'qris'],
-    [4, 11, [{ itemId: 'cat-minyakbotol', qty: 2 }, { itemId: 'cat-koyo', qty: 1 }], 'tunai'],
-    [3, 16, [{ itemId: 'cat-refleksi', qty: 1, operatorId: 'op-sinta' }, { itemId: 'cat-jamu', qty: 2 }], 'qris'],
-    [2, 10, [{ itemId: 'cat-pijat60', qty: 1, operatorId: 'op-arif' }, { itemId: 'cat-minyakbotol', qty: 1 }], 'transfer'],
-    [1, 15, [{ itemId: 'cat-pijat30', qty: 1, operatorId: 'op-arif' }, { itemId: 'cat-koyo', qty: 2 }], 'tunai'],
-    [0, 10, [{ itemId: 'cat-pijat60', qty: 1, operatorId: 'op-sinta' }, { itemId: 'cat-jamu', qty: 1 }], 'qris'],
-  ];
-  plan.forEach(([daysAgo, hour, lines, method]) =>
-    sell(
-      d,
-      seq,
-      at(daysAgo, hour, now),
-      lines,
-      { method, walletId: method === 'tunai' ? 'wal-tunai' : method === 'qris' ? 'wal-qris' : 'wal-bank' },
-      'Bu Wati'
-    )
-  );
-  return finish(d, now, 'Bu Wati', 200_000, {
-    extraMonthly: { gaji: 1_500_000, lainnya: 100_000 },
-    ownerWageMonthly: 2_500_000,
-  });
-}
-
-// ==================== Pembantu skala besar ====================
+const SIM_DAYS = 30;
 
 /** Angka acak yang selalu sama untuk benih yang sama, supaya simulasi bisa diuji. */
 function rng(seed: number): () => number {
@@ -724,14 +503,6 @@ function rng(seed: number): () => number {
 
 type Line = { itemId: string; qty: number; operatorId?: string };
 
-/** Ambil barang jadi hanya bila stoknya cukup (seperti penjaga stok di kasir). */
-function inStock(d: Draft, itemId: string, qty: number, cart: Line[]): boolean {
-  const c = d.catalog.find((x) => x.id === itemId) as CatalogMenuItem;
-  if (c.kind !== 'barang_jadi') return true;
-  const already = cart.filter((l) => l.itemId === itemId).reduce((a, l) => a + l.qty, 0);
-  return c.finishedStock >= already + qty;
-}
-
 function walletFor(method: PaymentMethod): string {
   return method === 'tunai' ? 'wal-tunai' : method === 'qris' ? 'wal-qris' : method === 'transfer' ? 'wal-bank' : 'wal-tunai';
 }
@@ -740,7 +511,472 @@ function choose<T>(r: () => number, arr: T[]): T {
   return arr[Math.floor(r() * arr.length)];
 }
 
-// ==================== 4. Produk skala besar: Toko Sembako ====================
+/** Pilih menurut bobot: [nilai, bobot][]. */
+function weighted<T>(r: () => number, options: [T, number][]): T {
+  const total = options.reduce((a, [, w]) => a + w, 0);
+  let x = r() * total;
+  for (const [v, w] of options) {
+    x -= w;
+    if (x <= 0) return v;
+  }
+  return options[options.length - 1][0];
+}
+
+interface Sim {
+  d: Draft;
+  now: number;
+  r: () => number;
+  seq: { n: number };
+  ref: { n: number };
+  /** Stok awal tiap bahan dan barang jadi: belanja mengisi kembali sampai jumlah ini. */
+  target: Map<string, number>;
+}
+
+function newSim(d: Draft, now: number, seed: number): Sim {
+  const target = new Map<string, number>();
+  d.materials.forEach((m) => target.set(m.id, m.stockBasecamp + m.stockBooth));
+  d.catalog.forEach((c) => c.kind === 'barang_jadi' && target.set(c.id, c.finishedStock));
+  return { d, now, r: rng(seed), seq: { n: 1 }, ref: { n: 1 }, target };
+}
+
+const uid = (sim: Sim, p: string) => `${p}-demo-${sim.ref.n++}`;
+
+/** Waktu pada hari tertentu, atau null bila belum terjadi (hari ini, jam yang akan datang). */
+function when(sim: Sim, daysAgo: number, hour: number, minute = 0): string | null {
+  const t = new Date(sim.now - daysAgo * DAY);
+  t.setHours(hour, minute, 0, 0);
+  return t.getTime() <= sim.now ? t.toISOString() : null;
+}
+
+/** Sabtu dan Minggu lebih ramai. */
+function isWeekend(sim: Sim, daysAgo: number): boolean {
+  const day = new Date(sim.now - daysAgo * DAY).getDay();
+  return day === 0 || day === 6;
+}
+
+function balanceOf(d: Draft, walletId: string): number {
+  const w = d.wallets.find((x) => x.id === walletId);
+  return d.cashLedger.reduce(
+    (acc, l) => (l.walletId !== walletId ? acc : acc + (l.direction === 'in' ? l.amount : -l.amount)),
+    w?.openingBalance || 0
+  );
+}
+
+/** Dompet yang cukup untuk membayar: bank dulu, lalu QRIS, lalu laci. */
+function payFrom(d: Draft, amount: number, order = ['wal-bank', 'wal-qris', 'wal-tunai']): string | null {
+  return order.find((w) => balanceOf(d, w) >= amount) || null;
+}
+
+/**
+ * Dompet untuk membayar. Bila tidak ada yang cukup, pemilik menyetor modal tambahan ke bank
+ * lebih dulu, seperti yang terjadi pada usaha yang sedang rugi.
+ */
+function fund(sim: Sim, t: string, amount: number, what: string, order?: string[]): string {
+  const wallet = payFrom(sim.d, amount, order);
+  if (wallet) return wallet;
+  const short = Math.ceil((amount - balanceOf(sim.d, 'wal-bank')) / 500_000) * 500_000;
+  income(sim.d, uid(sim, 'led'), t, 'modal_dan_hibah', 'all', 'wal-bank', short, `Setoran modal pemilik: kas kurang untuk ${what}`);
+  return 'wal-bank';
+}
+
+/** Tagihan rutin (sewa, listrik, gaji). */
+function bill(
+  sim: Sim,
+  daysAgo: number,
+  hour: number,
+  category: CashLedgerEntry['category'],
+  unitId: string,
+  amount: number,
+  description: string,
+  activity: CashLedgerEntry['activity'] = 'operasi'
+): void {
+  const t = when(sim, daysAgo, hour);
+  if (!t) return;
+  const wallet = fund(sim, t, amount, description.toLowerCase());
+  expense(sim.d, uid(sim, 'led'), t, category, unitId, wallet, amount, description, activity);
+}
+
+/** Belanja pagi: bahan dan barang jadi yang menipis dibeli lagi sampai stok awal. */
+function restock(sim: Sim, daysAgo: number, by: string): void {
+  const t = when(sim, daysAgo, 7, 30);
+  if (!t) return;
+  const { d } = sim;
+  d.materials.forEach((m) => {
+    if (isIntermediateMaterial(m)) return;
+    const have = m.stockBasecamp + m.stockBooth;
+    const full = sim.target.get(m.id) || 0;
+    if (have >= Math.max(m.minStockAlert * 1.5, full * 0.4)) return;
+    const packs = Math.ceil((full - have) / m.conversionFactor);
+    const cost = packs * m.lastPurchasePackPrice;
+    if (packs <= 0) return;
+    const wallet = fund(sim, t, cost, 'belanja bahan');
+    const added = packs * m.conversionFactor;
+    m.costPerRecipeUnit = Math.round(((have * m.costPerRecipeUnit + cost) / (have + added)) * 10000) / 10000;
+    m.stockBasecamp += added;
+    const supplier = d.suppliers.find((s) => s.id === m.supplierId)?.name || 'Toko bahan';
+    d.stockMutations.unshift({
+      id: uid(sim, 'mut'),
+      createdAt: t,
+      rawMaterialId: m.id,
+      rawMaterialName: m.name,
+      mutationType: 'restock_beli',
+      quantityRecipeUnit: added,
+      recipeUnit: m.recipeUnit,
+      totalCostImpact: cost,
+      location: 'basecamp',
+      note: `Restock ${packs} ${m.purchaseUnit} @ Rp ${m.lastPurchasePackPrice}`,
+      recordedBy: by,
+    });
+    expense(d, uid(sim, 'led'), t, 'belanja_bahan_baku', m.unitId, wallet, cost, `Belanja ${packs}x ${m.name} (${supplier})`);
+  });
+  d.catalog.forEach((c) => {
+    if (c.kind !== 'barang_jadi') return;
+    const full = sim.target.get(c.id) || 0;
+    if (c.finishedStock >= Math.max(c.minFinishedStock * 1.5, full * 0.4)) return;
+    const qty = full - c.finishedStock;
+    const cost = qty * c.manualHpp;
+    if (qty <= 0) return;
+    const wallet = fund(sim, t, cost, 'belanja barang');
+    c.finishedStock = full;
+    expense(d, uid(sim, 'led'), t, 'belanja_bahan_baku', c.unitId, wallet, cost, `Belanja ${qty} ${c.unitLabel} ${c.name}`);
+    d.cashLedger[0].referenceId = c.id;
+  });
+}
+
+/** Ambil barang jadi hanya bila stoknya cukup (seperti penjaga stok di kasir). */
+function inStock(d: Draft, itemId: string, qty: number, cart: Line[]): boolean {
+  const c = d.catalog.find((x) => x.id === itemId) as CatalogMenuItem;
+  if (c.kind !== 'barang_jadi') return true;
+  const already = cart.filter((l) => l.itemId === itemId).reduce((a, l) => a + l.qty, 0);
+  return c.finishedStock >= already + qty;
+}
+
+/** Jam-jam transaksi dalam sehari, tersebar merata di jam buka dengan menit acak. */
+function hoursOfDay(sim: Sim, count: number, open: number, close: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let k = 0; k < count; k++) {
+    const pos = open + ((close - open) * (k + sim.r())) / count;
+    out.push([Math.floor(pos), Math.floor((pos % 1) * 60)]);
+  }
+  return out;
+}
+
+/** Jumlah transaksi hari itu: rata-rata dikali ramai akhir pekan, naik turun sedikit. */
+function dailyCount(sim: Sim, daysAgo: number, base: number, weekendBoost: number): number {
+  return Math.max(0, Math.round(base * (isWeekend(sim, daysAgo) ? weekendBoost : 1) * (0.8 + sim.r() * 0.4)));
+}
+
+function moveMoney(sim: Sim, t: string, from: string, to: string, amount: number, description: string): void {
+  if (amount <= 0) return;
+  const base = { createdAt: t, activity: 'operasi' as const, category: 'transfer_antar_dompet' as const, unitId: 'all', amount, description, recordedBy: 'Pemilik', isInternalTransfer: true, syncedToSheets: false };
+  sim.d.cashLedger.unshift(
+    { ...base, id: uid(sim, 'led-out'), direction: 'out', walletId: from },
+    { ...base, id: uid(sim, 'led-in'), direction: 'in', walletId: to }
+  );
+}
+
+/** Malam hari: uang laci di atas modal kembalian disetor ke bank, saldo QRIS dicairkan ke bank. */
+function depositCash(sim: Sim, daysAgo: number, keep: number): void {
+  const t = when(sim, daysAgo, 21, 30);
+  if (!t) return;
+  moveMoney(sim, t, 'wal-tunai', 'wal-bank', Math.floor((balanceOf(sim.d, 'wal-tunai') - keep) / 50_000) * 50_000, 'Setor uang laci ke rekening bank');
+  moveMoney(sim, t, 'wal-qris', 'wal-bank', balanceOf(sim.d, 'wal-qris'), 'Pencairan saldo QRIS ke rekening bank');
+}
+
+/** Pencairan bagi hasil: semua hak petugas sampai hari itu dibayar, dicatat per unit. */
+function payShares(sim: Sim, daysAgo: number): void {
+  const t = when(sim, daysAgo, 19);
+  if (!t) return;
+  const { d } = sim;
+  const owed = new Map<string, number>();
+  d.sales
+    .filter((s) => s.createdAt <= t && s.fulfillment !== 'pesanan')
+    .forEach((s) => s.lines.forEach((l) => owed.set(l.unitId, (owed.get(l.unitId) || 0) + l.operatorShareAmount)));
+  d.cashLedger
+    .filter((l) => l.category === 'bagi_hasil_anggota' && l.direction === 'out')
+    .forEach((l) => owed.set(l.unitId, (owed.get(l.unitId) || 0) - l.amount));
+  owed.forEach((amount, unitId) => {
+    if (amount <= 0) return;
+    const wallet = fund(sim, t, amount, 'bagi hasil', ['wal-tunai', 'wal-bank', 'wal-qris']);
+    expense(d, uid(sim, 'led'), t, 'bagi_hasil_anggota', unitId, wallet, amount, 'Pencairan bagi hasil petugas minggu ini');
+  });
+}
+
+/** Pelanggan melunasi utangnya beberapa hari setelah transaksi. */
+function collectDebts(sim: Sim, daysAgo: number, afterDays: number): void {
+  const t = when(sim, daysAgo, 16, 30);
+  if (!t) return;
+  const limit = new Date(new Date(t).getTime() - afterDays * DAY).toISOString();
+  sim.d.sales
+    .filter((s) => s.remainingDebt > 0 && s.fulfillment !== 'pesanan' && s.createdAt <= limit)
+    .forEach((s) => {
+      const pay = s.remainingDebt;
+      const walletId = sim.r() < 0.5 ? 'wal-tunai' : 'wal-qris';
+      s.amountPaid += pay;
+      s.remainingDebt = 0;
+      s.paymentStatus = 'lunas';
+      s.installments.push({ id: uid(sim, 'inst'), paidAt: t, amount: pay, walletId, note: 'Pelunasan PO / Piutang' });
+      splitByUnit(s.lines, pay).forEach(([unitId, share]) =>
+        sim.d.cashLedger.unshift({
+          id: uid(sim, 'led'),
+          createdAt: t,
+          direction: 'in',
+          activity: 'operasi',
+          category: 'pelunasan_piutang',
+          unitId,
+          walletId,
+          amount: share,
+          description: `Pelunasan Piutang Nota ${s.invoiceNumber} (${s.customerName || 'Pelanggan'})`,
+          referenceId: s.id,
+          recordedBy: 'Kasir',
+          syncedToSheets: false,
+        })
+      );
+    });
+}
+
+/** Satu nota pada jam tertentu; dilewati bila jamnya belum tiba. */
+function sellAt(sim: Sim, daysAgo: number, hm: [number, number], cart: Line[], payment: Parameters<typeof sell>[4], cashier: string): void {
+  const t = when(sim, daysAgo, hm[0], hm[1]);
+  if (!t || !cart.length) return;
+  sell(sim.d, sim.seq, t, cart, payment, cashier);
+}
+
+function randomPayment(sim: Sim, cash: number, qris: number): { method: PaymentMethod; walletId: string } {
+  const x = sim.r();
+  const method: PaymentMethod = x < cash ? 'tunai' : x < cash + qris ? 'qris' : 'transfer';
+  return { method, walletId: walletFor(method) };
+}
+
+// ==================== 1. Usaha Produk: Kedai Kopi (untung) ====================
+
+function buildProduk(now: number): KmhAppState {
+  const d = emptyDraft('Kedai Kopi Sejahtera (Contoh)');
+  const U = 'unit-utama';
+  d.units = [{ id: U, code: 'KEDAI', name: 'Kedai Kopi', type: 'produk', description: 'Minuman kopi, teh, dan camilan', defaultSharePercent: 0 }];
+  d.operators = [{ id: 'op-dina', name: 'Dina', role: 'barista', unitId: U }];
+  d.suppliers = [
+    { id: 'sup-kopi', name: 'Roastery Kopi Lokal', phone: '', materialsNote: 'Biji kopi' },
+    { id: 'sup-grosir', name: 'Toko Grosir Bahan Minuman', phone: '', materialsNote: 'Susu, creamer, gula aren, teh, cup' },
+  ];
+  d.wallets[0].openingBalance = 300_000;
+  d.wallets[1].openingBalance = 150_000;
+  d.wallets[2].openingBalance = 4_500_000;
+
+  d.materials = [
+    mat('mat-kopi', 'BHN-01', 'Biji Kopi', U, 'kg (1.000 gram)', 'gram', 1000, 180_000, 3000, 600, { supplierId: 'sup-kopi' }),
+    mat('mat-uht', 'BHN-02', 'Susu UHT', U, 'liter (1.000 ml)', 'ml', 1000, 18_000, 24000, 5000, { supplierId: 'sup-grosir' }),
+    mat('mat-creamer', 'BHN-03', 'Creamer Bubuk', U, 'kg (1.000 gram)', 'gram', 1000, 60_000, 2000, 400, { supplierId: 'sup-grosir' }),
+    mat('mat-aren', 'BHN-04', 'Gula Aren Cair', U, 'liter (1.000 ml)', 'ml', 1000, 40_000, 4000, 800, { supplierId: 'sup-grosir' }),
+    mat('mat-es', 'BHN-05', 'Es Batu', U, 'karung (10 kg)', 'gram', 10000, 15_000, 30000, 8000),
+    mat('mat-teh', 'BHN-06', 'Teh Seduh', U, 'pak (100 kantong)', 'kantong', 100, 25_000, 200, 40, { supplierId: 'sup-grosir' }),
+    mat('mat-gula', 'BHN-07', 'Gula Pasir', U, 'kg (1.000 gram)', 'gram', 1000, 17_000, 4000, 800),
+    mat('mat-cup', 'KMS-01', 'Cup, Tutup, dan Sedotan', U, 'slop (50 pcs)', 'pcs', 50, 45_000, 400, 100, { category: 'kemasan', supplierId: 'sup-grosir' }),
+    olahan('mat-espresso', 'Espresso', U, 'ml', [{ rawMaterialId: 'mat-kopi', amount: 13 }], 40),
+    olahan('mat-susucreamer', 'Susu Creamer', U, 'ml', [
+      { rawMaterialId: 'mat-uht', amount: 1000 },
+      { rawMaterialId: 'mat-creamer', amount: 100 },
+    ], 1050),
+  ];
+  d.recipes = [
+    recipe('rcp-kopsuren', U, 'Kopsuren', d.materials, [['mat-espresso', 40], ['mat-susucreamer', 120], ['mat-es', 100], ['mat-aren', 20], ['mat-cup', 1]]),
+    recipe('rcp-americano', U, 'Es Americano', d.materials, [['mat-espresso', 40], ['mat-es', 150], ['mat-cup', 1]]),
+    recipe('rcp-esteh', U, 'Es Teh Manis', d.materials, [['mat-teh', 1], ['mat-gula', 20], ['mat-es', 150], ['mat-cup', 1]]),
+  ];
+  d.catalog = [
+    item('cat-kopsuren', 'KD-01', 'Kopsuren (Kopi Susu Gula Aren)', 'Kopsuren', U, 'racikan_resep', 18_000, 'gelas', { recipeId: 'rcp-kopsuren' }),
+    item('cat-americano', 'KD-02', 'Es Americano', 'Americano', U, 'racikan_resep', 15_000, 'gelas', { recipeId: 'rcp-americano' }),
+    item('cat-esteh', 'KD-03', 'Es Teh Manis', 'Es Teh', U, 'racikan_resep', 6_000, 'gelas', { recipeId: 'rcp-esteh' }),
+    item('cat-keripik', 'KD-04', 'Keripik Pisang 100 g', 'Keripik Pisang', U, 'barang_jadi', 12_000, 'bungkus', { hppMode: 'manual', manualHpp: 8_000, finishedStock: 40 }),
+    item('cat-bubuk', 'KD-05', 'Kopi Bubuk 200 g', 'Kopi Bubuk', U, 'barang_jadi', 55_000, 'bungkus', { hppMode: 'manual', manualHpp: 38_000, finishedStock: 12 }),
+  ];
+  d.fixedAssets = [
+    { id: 'ast-mesin', name: 'Mesin Espresso dan Grinder', unitId: U, purchasedAt: past(120, now), cost: 6_000_000, usefulLifeMonths: 48 },
+  ];
+  d.payables = [
+    { id: 'pay-keripik', createdAt: at(6, 9, now), creditorName: 'Bu Ani (titip keripik)', unitId: U, description: '40 bungkus keripik pisang @ Rp 8.000', totalAmount: 320_000, paidAmount: 0, status: 'belum_lunas' },
+  ];
+
+  const sim = newSim(d, now, 3);
+  for (let day = SIM_DAYS - 1; day >= 0; day--) {
+    if (day === 26) bill(sim, day, 10, 'sewa_dan_bazar', U, 1_500_000, 'Sewa tempat bulan ini');
+    if (day === 20) bill(sim, day, 11, 'listrik_internet_air', U, 450_000, 'Listrik, air, dan internet');
+    if (day === 12) {
+      const t = when(sim, day, 10);
+      if (t) income(d, 'led-hibah', t, 'hibah_bantuan', U, 'wal-bank', 2_000_000, 'Bantuan usaha mikro dari Dinas Koperasi');
+    }
+    if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 2_500_000, 'Ambil uang untuk kebutuhan rumah', 'pendanaan');
+    if (day === 1) bill(sim, day, 21, 'gaji_karyawan', U, 2_000_000, 'Gaji Dina bulan ini');
+    restock(sim, day, 'Dina');
+    hoursOfDay(sim, dailyCount(sim, day, 26, 1.35), 7, 21).forEach((hm) => {
+      const cart: Line[] = [];
+      const lines = sim.r() < 0.35 ? 2 : 1;
+      for (let i = 0; i < lines; i++) {
+        const id = weighted(sim.r, [['cat-kopsuren', 42], ['cat-americano', 16], ['cat-esteh', 26], ['cat-keripik', 12], ['cat-bubuk', 4]]);
+        const qty = id === 'cat-bubuk' ? 1 : sim.r() < 0.3 ? 2 : 1;
+        if (inStock(d, id, qty, cart)) cart.push({ itemId: id, qty, operatorId: 'op-dina' });
+      }
+      sellAt(sim, day, hm, cart, randomPayment(sim, 0.45, 0.5), 'Dina');
+    });
+    depositCash(sim, day, 300_000);
+  }
+  return finish(d, now, 'Dina', 300_000, {
+    extraMonthly: { lainnya: 100_000 },
+    ownerWageMonthly: 3_000_000,
+  });
+}
+
+// ==================== 2. Usaha Jasa: Laundry (rugi) ====================
+
+function buildJasa(now: number): KmhAppState {
+  const d = emptyDraft('Laundry Bersih Kilat (Contoh)');
+  const U = 'unit-utama';
+  d.units = [{ id: U, code: 'LAUNDRY', name: 'Laundry Kiloan', type: 'jasa', description: 'Cuci, setrika, dan cuci satuan', defaultSharePercent: 0 }];
+  d.operators = [{ id: 'op-rudi', name: 'Rudi', role: 'kasir', unitId: U }];
+  d.suppliers = [{ id: 'sup-sabun', name: 'Distributor Sabun Laundry', phone: '', materialsNote: 'Deterjen, pewangi, plastik' }];
+  d.wallets[0].openingBalance = 200_000;
+  d.wallets[2].openingBalance = 3_000_000;
+
+  d.materials = [
+    mat('mat-deterjen', 'BHN-01', 'Deterjen Cair', U, 'jeriken (5 liter)', 'ml', 5000, 85_000, 10000, 2000, { category: 'habis_pakai_jasa', supplierId: 'sup-sabun' }),
+    mat('mat-pewangi', 'BHN-02', 'Pewangi Pakaian', U, 'jeriken (5 liter)', 'ml', 5000, 95_000, 5000, 1000, { category: 'habis_pakai_jasa', supplierId: 'sup-sabun' }),
+    mat('mat-plastik', 'KMS-01', 'Plastik Kemasan Laundry', U, 'pak (100 lembar)', 'lembar', 100, 30_000, 200, 40, { category: 'kemasan', supplierId: 'sup-sabun' }),
+  ];
+  d.recipes = [
+    recipe('rcp-ckl', U, 'Cuci Kering Lipat per kg', d.materials, [['mat-deterjen', 30], ['mat-pewangi', 15], ['mat-plastik', 0.25]]),
+    recipe('rcp-cks', U, 'Cuci Kering Setrika per kg', d.materials, [['mat-deterjen', 30], ['mat-pewangi', 20], ['mat-plastik', 0.25]]),
+    recipe('rcp-bedcover', U, 'Cuci Bedcover', d.materials, [['mat-deterjen', 120], ['mat-pewangi', 40], ['mat-plastik', 1]]),
+  ];
+  d.catalog = [
+    item('cat-ckl', 'LD-01', 'Cuci Kering Lipat', 'Cuci Lipat', U, 'jasa_layanan', 6_000, 'kg', { recipeId: 'rcp-ckl' }),
+    item('cat-cks', 'LD-02', 'Cuci Kering Setrika', 'Cuci Setrika', U, 'jasa_layanan', 8_000, 'kg', { recipeId: 'rcp-cks' }),
+    item('cat-setrika', 'LD-03', 'Setrika Saja', 'Setrika', U, 'jasa_layanan', 5_000, 'kg'),
+    item('cat-bedcover', 'LD-04', 'Cuci Bedcover', 'Bedcover', U, 'jasa_layanan', 30_000, 'buah', { recipeId: 'rcp-bedcover' }),
+    item('cat-ekspres', 'LD-05', 'Tambahan Ekspres 6 Jam', 'Ekspres', U, 'jasa_layanan', 10_000, 'order'),
+  ];
+  d.fixedAssets = [
+    { id: 'ast-mesincuci', name: 'Mesin Cuci dan Pengering', unitId: U, purchasedAt: past(120, now), cost: 9_600_000, usefulLifeMonths: 60 },
+  ];
+
+  const sim = newSim(d, now, 5);
+  const customers = ['Pak Hendra', 'Bu Lina', 'Mbak Tari', 'Mas Yoga', 'Bu Endang', 'Kos Melati'];
+  for (let day = SIM_DAYS - 1; day >= 0; day--) {
+    if (day === 25) bill(sim, day, 10, 'sewa_dan_bazar', U, 2_500_000, 'Sewa ruko bulan ini');
+    if (day === 18) bill(sim, day, 11, 'listrik_internet_air', U, 1_100_000, 'Listrik mesin cuci dan pengering, air PDAM');
+    if (day === 14) bill(sim, day, 10, 'kemasan_umum', U, 150_000, 'Hanger, kertas nota, dan kantong besar');
+    if (day === 10) {
+      const t = when(sim, day, 9);
+      if (t) income(d, 'led-modal', t, 'modal_dan_hibah', U, 'wal-bank', 2_000_000, 'Tambahan modal pemilik untuk menutup sewa dan gaji');
+    }
+    if (day === 1) bill(sim, day, 20, 'gaji_karyawan', U, 1_800_000, 'Gaji Rudi bulan ini');
+    restock(sim, day, 'Rudi');
+    hoursOfDay(sim, dailyCount(sim, day, 5, 1.3), 7, 20).forEach((hm) => {
+      const id = weighted(sim.r, [['cat-ckl', 45], ['cat-cks', 35], ['cat-setrika', 8], ['cat-bedcover', 12]]);
+      const qty = id === 'cat-bedcover' ? 1 + Math.floor(sim.r() * 2) : 2 + Math.floor(sim.r() * 5);
+      const cart: Line[] = [{ itemId: id, qty }];
+      if (sim.r() < 0.15) cart.push({ itemId: 'cat-ekspres', qty: 1 });
+      // Lebih dari separuh pelanggan membayar saat mengambil cucian
+      const payment = sim.r() < 0.55
+        ? { method: 'piutang_po' as PaymentMethod, walletId: 'wal-tunai', paid: 0, customer: choose(sim.r, customers) }
+        : randomPayment(sim, 0.6, 0.4);
+      sellAt(sim, day, hm, cart, payment, 'Rudi');
+    });
+    collectDebts(sim, day, 2);
+    depositCash(sim, day, 200_000);
+  }
+  return finish(d, now, 'Rudi', 150_000, {
+    extraMonthly: { lainnya: 150_000 },
+    ownerWageMonthly: 2_500_000,
+  });
+}
+
+// ==================== 3. Produk & Jasa: Pijat + Toko Herbal (untung tipis) ====================
+
+function buildCampuran(now: number): KmhAppState {
+  const d = emptyDraft('Rumah Sehat Pijat dan Herbal (Contoh)');
+  const J = 'unit-pijat';
+  const P = 'unit-herbal';
+  d.units = [
+    { id: J, code: 'PIJAT', name: 'Jasa Pijat', type: 'jasa', description: 'Pijat kebugaran oleh terapis', defaultSharePercent: 50 },
+    { id: P, code: 'HERBAL', name: 'Toko Herbal', type: 'produk', description: 'Minyak urut, jamu, dan produk herbal', defaultSharePercent: 0 },
+  ];
+  d.operators = [
+    { id: 'op-arif', name: 'Arif', role: 'terapis', unitId: J },
+    { id: 'op-sinta', name: 'Sinta', role: 'terapis', unitId: J },
+    { id: 'op-wati', name: 'Bu Wati', role: 'kasir', unitId: P },
+  ];
+  d.suppliers = [{ id: 'sup-herbal', name: 'Pemasok Herbal', phone: '', materialsNote: 'Minyak urut, kunyit, asam jawa, gula merah, botol' }];
+  d.wallets[0].openingBalance = 250_000;
+  d.wallets[1].openingBalance = 100_000;
+  d.wallets[2].openingBalance = 3_000_000;
+
+  d.materials = [
+    mat('mat-minyak', 'BHN-01', 'Minyak Urut Curah', J, 'liter (1.000 ml)', 'ml', 1000, 90_000, 4000, 800, { category: 'habis_pakai_jasa', supplierId: 'sup-herbal' }),
+    mat('mat-handuk', 'BHN-02', 'Handuk Sekali Pakai', J, 'pak (50 lembar)', 'lembar', 50, 60_000, 200, 40, { category: 'habis_pakai_jasa' }),
+    mat('mat-kunyit', 'BHN-03', 'Kunyit Segar', P, 'kg (1.000 gram)', 'gram', 1000, 20_000, 3000, 600, { supplierId: 'sup-herbal' }),
+    mat('mat-asam', 'BHN-04', 'Asam Jawa', P, 'kg (1.000 gram)', 'gram', 1000, 30_000, 1500, 300, { supplierId: 'sup-herbal' }),
+    mat('mat-gulamerah', 'BHN-05', 'Gula Merah', P, 'kg (1.000 gram)', 'gram', 1000, 22_000, 2500, 500, { supplierId: 'sup-herbal' }),
+    mat('mat-botol', 'KMS-01', 'Botol Plastik 250 ml', P, 'pak (25 pcs)', 'pcs', 25, 37_500, 100, 25, { category: 'kemasan' }),
+    olahan('mat-jamu', 'Sari Kunyit Asam', P, 'ml', [
+      { rawMaterialId: 'mat-kunyit', amount: 250 },
+      { rawMaterialId: 'mat-asam', amount: 100 },
+      { rawMaterialId: 'mat-gulamerah', amount: 200 },
+    ], 1500),
+  ];
+  d.recipes = [
+    recipe('rcp-pijat30', J, 'Pijat 30 Menit', d.materials, [['mat-minyak', 15], ['mat-handuk', 1]]),
+    recipe('rcp-pijat60', J, 'Pijat 60 Menit', d.materials, [['mat-minyak', 30], ['mat-handuk', 1]]),
+    recipe('rcp-jamu', P, 'Jamu Kunyit Asam 250 ml', d.materials, [['mat-jamu', 250], ['mat-botol', 1]]),
+  ];
+  d.catalog = [
+    item('cat-pijat30', 'PJ-01', 'Pijat Kebugaran 30 Menit', 'Pijat 30', J, 'jasa_layanan', 50_000, 'sesi', { durationMinutes: 30, recipeId: 'rcp-pijat30', operatorSharePercent: 50 }),
+    item('cat-pijat60', 'PJ-02', 'Pijat Kebugaran 60 Menit', 'Pijat 60', J, 'jasa_layanan', 90_000, 'sesi', { durationMinutes: 60, recipeId: 'rcp-pijat60', operatorSharePercent: 50 }),
+    item('cat-refleksi', 'PJ-03', 'Refleksi Kaki 30 Menit', 'Refleksi', J, 'jasa_layanan', 45_000, 'sesi', { durationMinutes: 30, operatorSharePercent: 50 }),
+    item('cat-jamu', 'HB-01', 'Jamu Kunyit Asam 250 ml', 'Jamu', P, 'racikan_resep', 10_000, 'botol', { recipeId: 'rcp-jamu' }),
+    item('cat-minyakbotol', 'HB-02', 'Minyak Urut Botol 60 ml', 'Minyak Urut', P, 'barang_jadi', 25_000, 'botol', { hppMode: 'manual', manualHpp: 13_000, finishedStock: 30 }),
+    item('cat-koyo', 'HB-03', 'Koyo Herbal isi 10', 'Koyo', P, 'barang_jadi', 15_000, 'pak', { hppMode: 'manual', manualHpp: 9_000, finishedStock: 30 }),
+  ];
+  d.fixedAssets = [
+    { id: 'ast-kasur', name: 'Kasur Pijat dan Kursi Refleksi', unitId: J, purchasedAt: past(150, now), cost: 4_800_000, usefulLifeMonths: 48 },
+  ];
+  d.payables = [
+    { id: 'pay-koyo', createdAt: at(5, 9, now), creditorName: 'Pemasok Herbal', unitId: P, description: '30 pak koyo herbal, bayar akhir bulan', totalAmount: 270_000, paidAmount: 0, status: 'belum_lunas' },
+  ];
+
+  const sim = newSim(d, now, 7);
+  const therapists = ['op-arif', 'op-sinta'];
+  const herbal = (): Line => {
+    const id = weighted(sim.r, [['cat-jamu', 50], ['cat-minyakbotol', 25], ['cat-koyo', 25]]);
+    return { itemId: id, qty: id === 'cat-minyakbotol' ? 1 : 1 + Math.floor(sim.r() * 2) };
+  };
+  for (let day = SIM_DAYS - 1; day >= 0; day--) {
+    if (day === 26) bill(sim, day, 10, 'sewa_dan_bazar', 'all', 1_200_000, 'Sewa tempat bulan ini');
+    if (day === 19) bill(sim, day, 11, 'listrik_internet_air', 'all', 350_000, 'Listrik dan air');
+    if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 1_500_000, 'Ambil uang untuk kebutuhan rumah', 'pendanaan');
+    if (day === 1) bill(sim, day, 20, 'gaji_karyawan', P, 1_500_000, 'Gaji Bu Wati bulan ini');
+    restock(sim, day, 'Bu Wati');
+    hoursOfDay(sim, dailyCount(sim, day, 6, 1.4), 9, 20).forEach((hm) => {
+      const cart: Line[] = [{ itemId: weighted(sim.r, [['cat-pijat60', 35], ['cat-pijat30', 35], ['cat-refleksi', 30]]), qty: 1, operatorId: choose(sim.r, therapists) }];
+      if (sim.r() < 0.3) {
+        const h = herbal();
+        if (inStock(d, h.itemId, h.qty, cart)) cart.push(h);
+      }
+      sellAt(sim, day, hm, cart, randomPayment(sim, 0.55, 0.4), 'Bu Wati');
+    });
+    hoursOfDay(sim, dailyCount(sim, day, 4, 1.2), 9, 20).forEach((hm) => {
+      const h = herbal();
+      sellAt(sim, day, hm, inStock(d, h.itemId, h.qty, []) ? [h] : [], randomPayment(sim, 0.6, 0.4), 'Bu Wati');
+    });
+    if (day % 7 === 1) payShares(sim, day);
+    depositCash(sim, day, 250_000);
+  }
+  return finish(d, now, 'Bu Wati', 200_000, {
+    extraMonthly: { lainnya: 100_000 },
+    ownerWageMonthly: 2_500_000,
+  });
+}
+
+// ==================== 4. Produk skala besar: Toko Sembako (untung) ====================
 
 function buildProdukBesar(now: number): KmhAppState {
   const d = emptyDraft('Toko Sembako Makmur Jaya (Contoh)');
@@ -762,26 +998,26 @@ function buildProdukBesar(now: number): KmhAppState {
   ];
   d.wallets[0].openingBalance = 3_000_000;
   d.wallets[1].openingBalance = 800_000;
-  d.wallets[2].openingBalance = 40_000_000;
+  d.wallets[2].openingBalance = 25_000_000;
 
   const bj = (id: string, sku: string, name: string, spoken: string, unit: string, price: number, hpp: number, stock: number, label: string) =>
     item(id, sku, name, spoken, unit, 'barang_jadi', price, label, { hppMode: 'manual', manualHpp: hpp, finishedStock: stock, minFinishedStock: Math.round(stock / 10) });
   d.catalog = [
-    bj('cat-beras5', 'EC-01', 'Beras Premium 5 kg', 'Beras 5 kilo', R, 76_000, 69_000, 220, 'karung'),
-    bj('cat-minyak1', 'EC-02', 'Minyak Goreng 1 liter', 'Minyak 1 liter', R, 18_500, 16_000, 450, 'pouch'),
-    bj('cat-gula1', 'EC-03', 'Gula Pasir 1 kg', 'Gula 1 kilo', R, 17_500, 15_000, 320, 'bungkus'),
-    bj('cat-telur', 'EC-04', 'Telur Ayam 1 kg', 'Telur', R, 29_000, 26_000, 160, 'kg'),
-    bj('cat-mi', 'EC-05', 'Mi Instan Goreng', 'Mi goreng', R, 3_500, 2_900, 1600, 'bungkus'),
-    bj('cat-kopi', 'EC-06', 'Kopi Sachet isi 10', 'Kopi sachet', R, 15_000, 12_500, 300, 'renceng'),
-    bj('cat-sabun', 'EC-07', 'Sabun Mandi Batang', 'Sabun', R, 4_500, 3_600, 420, 'batang'),
-    bj('cat-air', 'EC-08', 'Air Mineral 600 ml', 'Air mineral', R, 4_000, 2_800, 900, 'botol'),
-    bj('cat-tehkotak', 'EC-09', 'Teh Kotak 300 ml', 'Teh kotak', R, 5_000, 3_800, 520, 'kotak'),
-    bj('cat-gas', 'EC-10', 'Gas Elpiji 3 kg', 'Gas melon', R, 23_000, 19_500, 130, 'tabung'),
-    bj('cat-berasK', 'GR-01', 'Beras Medium Karung 25 kg', 'Beras karung', G, 330_000, 305_000, 70, 'karung'),
-    bj('cat-minyakD', 'GR-02', 'Minyak Goreng Dus 12 liter', 'Minyak dus', G, 205_000, 187_000, 90, 'dus'),
-    bj('cat-gulaK', 'GR-03', 'Gula Pasir Karung 50 kg', 'Gula karung', G, 710_000, 665_000, 25, 'karung'),
-    bj('cat-miD', 'GR-04', 'Mi Instan Dus isi 40', 'Mi dus', G, 116_000, 108_000, 120, 'dus'),
-    bj('cat-airD', 'GR-05', 'Air Mineral Dus isi 24', 'Air dus', G, 48_000, 40_000, 140, 'dus'),
+    bj('cat-beras5', 'EC-01', 'Beras Premium 5 kg', 'Beras 5 kilo', R, 76_000, 69_000, 150, 'karung'),
+    bj('cat-minyak1', 'EC-02', 'Minyak Goreng 1 liter', 'Minyak 1 liter', R, 18_500, 16_000, 300, 'pouch'),
+    bj('cat-gula1', 'EC-03', 'Gula Pasir 1 kg', 'Gula 1 kilo', R, 17_500, 15_000, 250, 'bungkus'),
+    bj('cat-telur', 'EC-04', 'Telur Ayam 1 kg', 'Telur', R, 29_000, 26_000, 120, 'kg'),
+    bj('cat-mi', 'EC-05', 'Mi Instan Goreng', 'Mi goreng', R, 3_500, 2_900, 1000, 'bungkus'),
+    bj('cat-kopi', 'EC-06', 'Kopi Sachet isi 10', 'Kopi sachet', R, 15_000, 12_500, 200, 'renceng'),
+    bj('cat-sabun', 'EC-07', 'Sabun Mandi Batang', 'Sabun', R, 4_500, 3_600, 300, 'batang'),
+    bj('cat-air', 'EC-08', 'Air Mineral 600 ml', 'Air mineral', R, 4_000, 2_800, 600, 'botol'),
+    bj('cat-tehkotak', 'EC-09', 'Teh Kotak 300 ml', 'Teh kotak', R, 5_000, 3_800, 400, 'kotak'),
+    bj('cat-gas', 'EC-10', 'Gas Elpiji 3 kg', 'Gas melon', R, 23_000, 19_500, 80, 'tabung'),
+    bj('cat-berasK', 'GR-01', 'Beras Medium Karung 25 kg', 'Beras karung', G, 330_000, 305_000, 40, 'karung'),
+    bj('cat-minyakD', 'GR-02', 'Minyak Goreng Dus 12 liter', 'Minyak dus', G, 205_000, 187_000, 40, 'dus'),
+    bj('cat-gulaK', 'GR-03', 'Gula Pasir Karung 50 kg', 'Gula karung', G, 710_000, 665_000, 12, 'karung'),
+    bj('cat-miD', 'GR-04', 'Mi Instan Dus isi 40', 'Mi dus', G, 116_000, 108_000, 60, 'dus'),
+    bj('cat-airD', 'GR-05', 'Air Mineral Dus isi 24', 'Air dus', G, 48_000, 40_000, 60, 'dus'),
   ];
   d.fixedAssets = [
     { id: 'ast-pikap', name: 'Mobil Pikap Antar Barang', unitId: G, purchasedAt: past(400, now), cost: 135_000_000, usefulLifeMonths: 96 },
@@ -792,66 +1028,59 @@ function buildProdukBesar(now: number): KmhAppState {
     { id: 'pay-beras', createdAt: at(8, 9, now), creditorName: 'Distributor Beras Sumber Rejeki', unitId: G, description: '20 karung beras 25 kg, tempo 14 hari', totalAmount: 6_100_000, paidAmount: 2_000_000, status: 'belum_lunas' },
     { id: 'pay-minyak', createdAt: at(4, 10, now), creditorName: 'Agen Minyak dan Gula', unitId: G, description: '30 dus minyak goreng, tempo 7 hari', totalAmount: 5_610_000, paidAmount: 0, status: 'belum_lunas' },
   ];
+  income(d, 'led-kur', past(40, now), 'pinjaman_masuk', 'all', 'wal-bank', 50_000_000, 'Pinjaman KUR Bank untuk tambah stok, 36 bulan');
 
-  expense(d, 'led-belanja1', at(9, 8, now), 'belanja_bahan_baku', R, 'wal-bank', 8_500_000, 'Belanja stok barang eceran dari sales distributor');
-  expense(d, 'led-belanja2', at(7, 8, now), 'belanja_bahan_baku', G, 'wal-bank', 6_200_000, 'Belanja stok grosir: mi dus dan air mineral dus');
-  expense(d, 'led-sewa', at(8, 10, now), 'sewa_dan_bazar', 'all', 'wal-bank', 4_000_000, 'Sewa ruko dua lantai bulan ini');
-  expense(d, 'led-gaji', at(1, 17, now), 'gaji_karyawan', 'all', 'wal-bank', 7_500_000, 'Gaji tiga karyawan bulan ini');
-  expense(d, 'led-listrik', at(5, 11, now), 'listrik_internet_air', 'all', 'wal-tunai', 950_000, 'Listrik, internet, dan air');
-  expense(d, 'led-bensin', at(3, 15, now), 'transport_logistik', G, 'wal-tunai', 650_000, 'Bensin dan tol antar barang grosir');
-  expense(d, 'led-cicil', at(6, 9, now), 'pembayaran_utang_supplier', G, 'wal-bank', 2_000_000, 'Cicilan pertama utang beras');
-  income(d, 'led-kur', at(40, 10, now), 'pinjaman_masuk', 'all', 'wal-bank', 50_000_000, 'Pinjaman KUR Bank untuk tambah stok, 36 bulan');
-  expense(d, 'led-kur-pokok', at(2, 10, now), 'cicilan_pinjaman', 'all', 'wal-bank', 1_389_000, 'Cicilan KUR bulan ke-1 (pokok)', 'pendanaan');
-  expense(d, 'led-kur-bunga', at(2, 10, now), 'bunga_pinjaman', 'all', 'wal-bank', 250_000, 'Cicilan KUR bulan ke-1 (bunga)');
-
-  const r = rng(11);
-  const seq = { n: 1 };
+  const sim = newSim(d, now, 11);
   const eceran = d.catalog.filter((c) => c.unitId === R).map((c) => c.id);
   const grosir = d.catalog.filter((c) => c.unitId === G).map((c) => c.id);
   const warung = ['Warung Bu Sri', 'Warung Pak Darto', 'Toko Kelontong Barokah', 'Warung Mak Ijah'];
-  for (let day = 9; day >= 0; day--) {
-    for (let k = 0; k < 18; k++) {
+  for (let day = SIM_DAYS - 1; day >= 0; day--) {
+    if (day === 27) bill(sim, day, 10, 'sewa_dan_bazar', 'all', 4_000_000, 'Sewa ruko dua lantai bulan ini');
+    if (day === 20) bill(sim, day, 11, 'listrik_internet_air', 'all', 950_000, 'Listrik, internet, dan air');
+    if (day % 7 === 3) bill(sim, day, 15, 'transport_logistik', G, 300_000, 'Bensin dan tol antar barang grosir');
+    if (day === 6) bill(sim, day, 9, 'pembayaran_utang_supplier', G, 2_000_000, 'Cicilan pertama utang beras');
+    if (day === 2) {
+      bill(sim, day, 10, 'cicilan_pinjaman', 'all', 1_389_000, 'Cicilan KUR (pokok)', 'pendanaan');
+      bill(sim, day, 10, 'bunga_pinjaman', 'all', 250_000, 'Cicilan KUR (bunga)');
+      bill(sim, day, 20, 'prive_pemilik', 'all', 5_000_000, 'Ambil uang untuk kebutuhan keluarga', 'pendanaan');
+    }
+    if (day === 1) bill(sim, day, 17, 'gaji_karyawan', 'all', 7_500_000, 'Gaji tiga karyawan bulan ini');
+    restock(sim, day, 'Pak Udin');
+    const cashier = (k: number) => (k % 2 ? 'Rina' : 'Doni');
+    hoursOfDay(sim, dailyCount(sim, day, 45, 1.2), 7, 21).forEach((hm, k) => {
       const cart: Line[] = [];
-      const n = 1 + Math.floor(r() * 4);
+      const n = 1 + Math.floor(sim.r() * 4);
       for (let i = 0; i < n; i++) {
-        const id = choose(r, eceran);
-        const qty = 1 + Math.floor(r() * 3);
+        const id = choose(sim.r, eceran);
+        const qty = 1 + Math.floor(sim.r() * 3);
         if (inStock(d, id, qty, cart)) cart.push({ itemId: id, qty });
       }
-      if (!cart.length) continue;
-      const roll = r();
-      const method: PaymentMethod = roll < 0.55 ? 'tunai' : roll < 0.9 ? 'qris' : 'transfer';
-      sell(d, seq, at(day, 7 + Math.floor((k * 13) / 18), now), cart, { method, walletId: walletFor(method) }, k % 2 ? 'Rina' : 'Doni');
-    }
-    for (let k = 0; k < 3; k++) {
+      sellAt(sim, day, hm, cart, randomPayment(sim, 0.55, 0.35), cashier(k));
+    });
+    hoursOfDay(sim, dailyCount(sim, day, 3, 1), 8, 16).forEach((hm) => {
       const cart: Line[] = [];
-      const n = 1 + Math.floor(r() * 3);
+      const n = 1 + Math.floor(sim.r() * 3);
       for (let i = 0; i < n; i++) {
-        const id = choose(r, grosir);
-        const qty = 1 + Math.floor(r() * 4);
+        const id = choose(sim.r, grosir);
+        const qty = 1 + Math.floor(sim.r() * 4);
         if (inStock(d, id, qty, cart)) cart.push({ itemId: id, qty });
       }
-      if (!cart.length) continue;
-      const roll = r();
-      const method: PaymentMethod = roll < 0.55 ? 'transfer' : roll < 0.8 ? 'piutang_po' : 'tunai';
-      const isDebt = method === 'piutang_po';
-      sell(
-        d,
-        seq,
-        at(day, 9 + k * 3, now),
-        cart,
-        { method, walletId: isDebt ? 'wal-tunai' : walletFor(method), paid: isDebt ? (r() < 0.5 ? 0 : 200_000) : undefined, customer: isDebt ? choose(r, warung) : undefined },
-        'Pak Udin'
-      );
-    }
+      const debt = sim.r() < 0.3;
+      const payment = debt
+        ? { method: 'piutang_po' as PaymentMethod, walletId: 'wal-tunai', paid: sim.r() < 0.5 ? 0 : 200_000, customer: choose(sim.r, warung) }
+        : randomPayment(sim, 0.25, 0.15);
+      sellAt(sim, day, hm, cart, payment, 'Pak Udin');
+    });
+    collectDebts(sim, day, 7);
+    depositCash(sim, day, 1_000_000);
   }
-  return finish(d, now, 'Rina', 500_000, {
+  return finish(d, now, 'Rina', 1_000_000, {
     extraMonthly: { lainnya: 300_000 },
     ownerWageMonthly: 6_000_000,
   });
 }
 
-// ==================== 5. Jasa skala besar: Salon dan Spa ====================
+// ==================== 5. Jasa skala besar: Salon dan Spa (untung) ====================
 
 function buildJasaBesar(now: number): KmhAppState {
   const d = emptyDraft('Salon dan Spa Cantik Ayu (Contoh)');
@@ -890,7 +1119,7 @@ function buildJasaBesar(now: number): KmhAppState {
     hp('mat-masker', 'BHN-06', 'Masker Wajah', K, 'pot (500 gram)', 'gram', 500, 180_000, 3000, 500, 'sup-spa'),
     hp('mat-lulur', 'BHN-07', 'Lulur Tradisional', K, 'pot (1 kg)', 'gram', 1000, 95_000, 6000, 1000, 'sup-spa'),
     hp('mat-aroma', 'BHN-08', 'Minyak Aromaterapi', K, 'botol (1 liter)', 'ml', 1000, 210_000, 4000, 800, 'sup-spa'),
-    hp('mat-handuk', 'BHN-09', 'Handuk Sekali Pakai', 'unit-spa', 'pak (100 lembar)', 'lembar', 100, 110_000, 600, 100),
+    hp('mat-handuk', 'BHN-09', 'Handuk Sekali Pakai', K, 'pak (100 lembar)', 'lembar', 100, 110_000, 600, 100),
     hp('mat-kosmetik', 'BHN-10', 'Kosmetik Rias (per wajah)', W, 'paket (20 wajah)', 'wajah', 20, 1_600_000, 60, 10),
   ];
   d.recipes = [
@@ -925,42 +1154,39 @@ function buildJasaBesar(now: number): KmhAppState {
     { id: 'pay-salon', createdAt: at(5, 10, now), creditorName: 'Toko Perlengkapan Salon', unitId: S, description: 'Cat rambut dan krim smoothing, tempo 30 hari', totalAmount: 2_200_000, paidAmount: 0, status: 'belum_lunas' },
   ];
 
-  expense(d, 'led-belanja', at(9, 9, now), 'belanja_bahan_baku', 'all', 'wal-bank', 3_400_000, 'Belanja sampo, kondisioner, masker, lulur, dan handuk');
-  expense(d, 'led-sewa', at(8, 10, now), 'sewa_dan_bazar', 'all', 'wal-bank', 5_500_000, 'Sewa ruko bulan ini');
-  expense(d, 'led-listrik', at(4, 11, now), 'listrik_internet_air', 'all', 'wal-bank', 1_300_000, 'Listrik, AC, air, dan internet');
-  expense(d, 'led-bagihasil', at(1, 19, now), 'bagi_hasil_anggota', 'all', 'wal-bank', 3_000_000, 'Pencairan bagi hasil terapis minggu lalu');
-
-  const r = rng(23);
-  const seq = { n: 1 };
+  const sim = newSim(d, now, 23);
   const byUnit: Record<string, string[]> = {
     [S]: ['cat-potongW', 'cat-potongW', 'cat-potongP', 'cat-potongP', 'cat-creambath', 'cat-cat', 'cat-smoothing'],
     [K]: ['cat-facial', 'cat-facial', 'cat-lulur', 'cat-spa'],
   };
   const ops: Record<string, string[]> = { [S]: ['op-maya', 'op-lisa', 'op-ayu'], [K]: ['op-dewi', 'op-nia'] };
-  for (let day = 9; day >= 0; day--) {
-    for (let k = 0; k < 12; k++) {
-      const unit = r() < 0.65 ? S : K;
-      const cart: Line[] = [{ itemId: choose(r, byUnit[unit]), qty: 1, operatorId: choose(r, ops[unit]) }];
+  for (let day = SIM_DAYS - 1; day >= 0; day--) {
+    if (day === 26) bill(sim, day, 10, 'sewa_dan_bazar', 'all', 8_000_000, 'Sewa ruko tiga lantai bulan ini');
+    if (day === 19) bill(sim, day, 11, 'listrik_internet_air', 'all', 1_300_000, 'Listrik, AC, air, dan internet');
+    if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 4_000_000, 'Ambil uang untuk kebutuhan keluarga', 'pendanaan');
+    if (day === 1) bill(sim, day, 19, 'gaji_karyawan', 'all', 6_600_000, 'Gaji dua resepsionis dan satu petugas kebersihan');
+    restock(sim, day, 'Kasir Salon');
+    hoursOfDay(sim, dailyCount(sim, day, 11, 1.4), 9, 20).forEach((hm) => {
+      const unit = sim.r() < 0.65 ? S : K;
+      const cart: Line[] = [{ itemId: choose(sim.r, byUnit[unit]), qty: 1, operatorId: choose(sim.r, ops[unit]) }];
       // Sebagian pelanggan menambah layanan kedua
-      if (r() < 0.25) cart.push({ itemId: choose(r, byUnit[K]), qty: 1, operatorId: choose(r, ops[K]) });
-      const roll = r();
-      const method: PaymentMethod = roll < 0.4 ? 'tunai' : roll < 0.85 ? 'qris' : 'transfer';
-      sell(d, seq, at(day, 9 + Math.floor((k * 11) / 12), now), cart, { method, walletId: walletFor(method) }, 'Kasir Salon');
-    }
-    if (day % 3 === 0) {
-      sell(d, seq, at(day, 7, now), [{ itemId: 'cat-wisuda', qty: 2, operatorId: 'op-ratna' }], { method: 'qris', walletId: 'wal-qris' }, 'Kasir Salon');
-    }
+      if (sim.r() < 0.25) cart.push({ itemId: choose(sim.r, byUnit[K]), qty: 1, operatorId: choose(sim.r, ops[K]) });
+      sellAt(sim, day, hm, cart, randomPayment(sim, 0.4, 0.45), 'Kasir Salon');
+    });
+    if (day % 4 === 0) sellAt(sim, day, [7, 0], [{ itemId: 'cat-wisuda', qty: 2, operatorId: 'op-ratna' }], { method: 'qris', walletId: 'wal-qris' }, 'Kasir Salon');
+    // Rias pengantin: dipesan dengan uang muka, sisanya dibayar saat acara
+    if (day === 7) sellAt(sim, day, [13, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_000_000, customer: 'Keluarga Bapak Hartono' }, 'Kasir Salon');
+    if (day === 2) sellAt(sim, day, [14, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_500_000, customer: 'Mbak Kirana', preorder: true }, 'Kasir Salon');
+    if (day % 7 === 1) payShares(sim, day);
+    depositCash(sim, day, 500_000);
   }
-  // Rias pengantin: dipesan dengan uang muka, sisanya dibayar saat acara
-  sell(d, seq, at(7, 13, now), [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_000_000, customer: 'Keluarga Bapak Hartono' }, 'Kasir Salon');
-  sell(d, seq, at(2, 14, now), [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_500_000, customer: 'Mbak Kirana', preorder: true }, 'Kasir Salon');
   return finish(d, now, 'Kasir Salon', 300_000, {
-    extraMonthly: { gaji: 2_200_000, lainnya: 400_000 },
+    extraMonthly: { lainnya: 400_000 },
     ownerWageMonthly: 5_000_000,
   });
 }
 
-// ==================== 6. Produk dan jasa skala besar: Bengkel dan Suku Cadang ====================
+// ==================== 6. Produk dan jasa skala besar: Bengkel (rugi) ====================
 
 function buildCampuranBesar(now: number): KmhAppState {
   const d = emptyDraft('Bengkel dan Suku Cadang Maju Motor (Contoh)');
@@ -983,7 +1209,7 @@ function buildCampuranBesar(now: number): KmhAppState {
   ];
   d.wallets[0].openingBalance = 2_000_000;
   d.wallets[1].openingBalance = 500_000;
-  d.wallets[2].openingBalance = 22_000_000;
+  d.wallets[2].openingBalance = 30_000_000;
 
   d.materials = [
     mat('mat-olicurah', 'BHN-01', 'Oli Mesin Curah', V, 'drum (200 liter)', 'ml', 200000, 7_600_000, 150000, 30000, { category: 'habis_pakai_jasa', supplierId: 'sup-oli' }),
@@ -1010,59 +1236,59 @@ function buildCampuranBesar(now: number): KmhAppState {
     js('cat-injeksi', 'SV-04', 'Servis Injeksi', 'Servis injeksi', 85_000, 60, 'rcp-injeksi'),
     js('cat-tambal', 'SV-05', 'Tambal Ban', 'Tambal ban', 15_000, 20, 'rcp-tambal'),
     js('cat-turunmesin', 'SV-06', 'Turun Mesin', 'Turun mesin', 750_000, 480),
-    bj('cat-kampas', 'SC-01', 'Kampas Rem Depan', 'Kampas rem', 45_000, 32_000, 90, 'set'),
-    bj('cat-busi', 'SC-02', 'Busi', 'Busi', 25_000, 17_000, 140, 'pcs'),
-    bj('cat-banluar', 'SC-03', 'Ban Luar Ring 14', 'Ban luar', 250_000, 205_000, 45, 'pcs'),
-    bj('cat-bandalam', 'SC-04', 'Ban Dalam Ring 14', 'Ban dalam', 45_000, 33_000, 70, 'pcs'),
-    bj('cat-aki', 'SC-05', 'Aki Kering', 'Aki', 280_000, 235_000, 30, 'pcs'),
-    bj('cat-olibotol', 'SC-06', 'Oli Mesin Kemasan 1 liter', 'Oli botol', 60_000, 48_000, 120, 'botol'),
-    bj('cat-rantai', 'SC-07', 'Rantai dan Gir Set', 'Rantai set', 180_000, 140_000, 35, 'set'),
-    bj('cat-lampu', 'SC-08', 'Lampu Depan LED', 'Lampu depan', 35_000, 24_000, 60, 'pcs'),
+    bj('cat-kampas', 'SC-01', 'Kampas Rem Depan', 'Kampas rem', 45_000, 32_000, 60, 'set'),
+    bj('cat-busi', 'SC-02', 'Busi', 'Busi', 25_000, 17_000, 80, 'pcs'),
+    bj('cat-banluar', 'SC-03', 'Ban Luar Ring 14', 'Ban luar', 250_000, 205_000, 30, 'pcs'),
+    bj('cat-bandalam', 'SC-04', 'Ban Dalam Ring 14', 'Ban dalam', 45_000, 33_000, 50, 'pcs'),
+    bj('cat-aki', 'SC-05', 'Aki Kering', 'Aki', 280_000, 235_000, 20, 'pcs'),
+    bj('cat-olibotol', 'SC-06', 'Oli Mesin Kemasan 1 liter', 'Oli botol', 60_000, 48_000, 80, 'botol'),
+    bj('cat-rantai', 'SC-07', 'Rantai dan Gir Set', 'Rantai set', 180_000, 140_000, 25, 'set'),
+    bj('cat-lampu', 'SC-08', 'Lampu Depan LED', 'Lampu depan', 35_000, 24_000, 40, 'pcs'),
   ];
   d.fixedAssets = [
-    { id: 'ast-lift', name: 'Lift Motor Hidrolik (3 unit)', unitId: V, purchasedAt: past(420, now), cost: 21_000_000, usefulLifeMonths: 96 },
-    { id: 'ast-kompresor', name: 'Kompresor dan Peralatan Bengkel', unitId: V, purchasedAt: past(300, now), cost: 14_000_000, usefulLifeMonths: 60 },
-    { id: 'ast-etalase', name: 'Etalase dan Rak Suku Cadang', unitId: P, purchasedAt: past(420, now), cost: 6_500_000, usefulLifeMonths: 60 },
+    { id: 'ast-lift', name: 'Lift Motor Hidrolik (3 unit)', unitId: V, purchasedAt: past(120, now), cost: 21_000_000, usefulLifeMonths: 96 },
+    { id: 'ast-kompresor', name: 'Kompresor dan Peralatan Bengkel', unitId: V, purchasedAt: past(120, now), cost: 14_000_000, usefulLifeMonths: 60 },
+    { id: 'ast-etalase', name: 'Etalase dan Rak Suku Cadang', unitId: P, purchasedAt: past(120, now), cost: 6_500_000, usefulLifeMonths: 60 },
   ];
   d.payables = [
     { id: 'pay-part', createdAt: at(6, 9, now), creditorName: 'Distributor Suku Cadang Motor', unitId: P, description: 'Ban, aki, dan kampas rem, tempo 30 hari', totalAmount: 7_800_000, paidAmount: 3_000_000, status: 'belum_lunas' },
   ];
 
-  expense(d, 'led-belanja', at(9, 8, now), 'belanja_bahan_baku', V, 'wal-bank', 7_900_000, 'Belanja oli curah satu drum, cairan pembersih, gemuk, majun');
-  expense(d, 'led-sewa', at(8, 10, now), 'sewa_dan_bazar', 'all', 'wal-bank', 4_500_000, 'Sewa tempat bengkel bulan ini');
-  expense(d, 'led-gaji', at(1, 17, now), 'gaji_karyawan', P, 'wal-bank', 2_800_000, 'Gaji kasir toko suku cadang');
-  expense(d, 'led-listrik', at(4, 11, now), 'listrik_internet_air', 'all', 'wal-tunai', 850_000, 'Listrik kompresor dan lampu');
-  expense(d, 'led-bagihasil', at(1, 18, now), 'bagi_hasil_anggota', V, 'wal-bank', 2_400_000, 'Pencairan bagi hasil mekanik minggu lalu');
-  expense(d, 'led-cicil', at(5, 9, now), 'pembayaran_utang_supplier', P, 'wal-bank', 3_000_000, 'Cicilan utang suku cadang');
-
-  const r = rng(37);
-  const seq = { n: 1 };
-  const services = ['cat-ringan', 'cat-ringan', 'cat-oli', 'cat-oli', 'cat-oli', 'cat-tambal', 'cat-injeksi', 'cat-besar'];
+  const sim = newSim(d, now, 37);
+  const services: [string, number][] = [['cat-ringan', 25], ['cat-oli', 38], ['cat-tambal', 12], ['cat-injeksi', 15], ['cat-besar', 10]];
   const parts = d.catalog.filter((c) => c.unitId === P).map((c) => c.id);
   const mekanik = ['op-andi', 'op-budi', 'op-joko', 'op-rahmat'];
-  for (let day = 9; day >= 0; day--) {
-    for (let k = 0; k < 14; k++) {
+  for (let day = SIM_DAYS - 1; day >= 0; day--) {
+    if (day === 27) bill(sim, day, 10, 'sewa_dan_bazar', 'all', 7_500_000, 'Sewa tempat bengkel di jalan raya bulan ini');
+    if (day === 18) bill(sim, day, 11, 'listrik_internet_air', 'all', 1_100_000, 'Listrik kompresor, lampu, dan internet');
+    if (day === 12) bill(sim, day, 10, 'lainnya', 'all', 1_200_000, 'Pasang spanduk dan iklan media sosial lokasi baru');
+    if (day === 5) bill(sim, day, 9, 'pembayaran_utang_supplier', P, 3_000_000, 'Cicilan utang suku cadang');
+    if (day === 1) {
+      bill(sim, day, 17, 'gaji_karyawan', P, 2_800_000, 'Gaji Sari, kasir toko suku cadang');
+      bill(sim, day, 17, 'gaji_karyawan', 'all', 2_500_000, 'Gaji admin dan tukang parkir');
+    }
+    restock(sim, day, 'Sari');
+    hoursOfDay(sim, dailyCount(sim, day, 11, 1.3), 8, 17).forEach((hm) => {
       const cart: Line[] = [];
-      if (r() < 0.75) {
-        const mech = choose(r, mekanik);
-        cart.push({ itemId: choose(r, services), qty: 1, operatorId: mech });
-        if (r() < 0.4) {
-          const part = choose(r, parts);
+      if (sim.r() < 0.75) {
+        cart.push({ itemId: weighted(sim.r, services), qty: 1, operatorId: choose(sim.r, mekanik) });
+        if (sim.r() < 0.35) {
+          const part = choose(sim.r, parts);
           if (inStock(d, part, 1, cart)) cart.push({ itemId: part, qty: 1 });
         }
       } else {
-        const part = choose(r, parts);
-        const qty = 1 + Math.floor(r() * 2);
+        const part = choose(sim.r, parts);
+        const qty = 1 + Math.floor(sim.r() * 2);
         if (inStock(d, part, qty, cart)) cart.push({ itemId: part, qty });
       }
-      if (!cart.length) continue;
-      const roll = r();
-      const method: PaymentMethod = roll < 0.5 ? 'tunai' : roll < 0.9 ? 'qris' : 'transfer';
-      sell(d, seq, at(day, 8 + Math.floor((k * 9) / 14), now), cart, { method, walletId: walletFor(method) }, 'Sari');
-    }
+      sellAt(sim, day, hm, cart, randomPayment(sim, 0.5, 0.4), 'Sari');
+    });
+    // Turun mesin: dikerjakan beberapa hari, pelanggan membayar uang muka
+    if (day === 4) sellAt(sim, day, [10, 0], [{ itemId: 'cat-turunmesin', qty: 1, operatorId: 'op-rahmat' }, { itemId: 'cat-rantai', qty: 1 }], { method: 'piutang_po', walletId: 'wal-tunai', paid: 400_000, customer: 'Mas Fajar', preorder: true }, 'Sari');
+    if (day === 9) sellAt(sim, day, [9, 30], [{ itemId: 'cat-besar', qty: 1, operatorId: 'op-joko' }, { itemId: 'cat-aki', qty: 1 }], { method: 'piutang_po', walletId: 'wal-tunai', paid: 100_000, customer: 'Pak RT Slamet' }, 'Sari');
+    if (day % 7 === 1) payShares(sim, day);
+    depositCash(sim, day, 500_000);
   }
-  // Turun mesin: dikerjakan beberapa hari, pelanggan membayar uang muka
-  sell(d, seq, at(4, 10, now), [{ itemId: 'cat-turunmesin', qty: 1, operatorId: 'op-rahmat' }, { itemId: 'cat-rantai', qty: 1 }], { method: 'piutang_po', walletId: 'wal-tunai', paid: 400_000, customer: 'Mas Fajar', preorder: true }, 'Sari');
   return finish(d, now, 'Sari', 400_000, {
     extraMonthly: { lainnya: 250_000 },
     ownerWageMonthly: 5_000_000,

@@ -66,8 +66,12 @@ test('titik impas dan saran harga masuk akal', () => {
 });
 
 test('data sedikit ditandai perkiraan sementara', () => {
-  const s = createDemoState('produk', Date.parse('2026-12-02T12:00:00+07:00'));
-  const r = computeOverhead(s, Date.parse('2026-12-02T12:00:00+07:00'));
+  const t = Date.parse('2026-12-02T12:00:00+07:00');
+  const full = createDemoState('produk', t);
+  // Usaha yang baru mencatat lima hari
+  const since = new Date(t - 5 * 86_400_000).toISOString();
+  const s = { ...full, sales: full.sales.filter((x) => x.createdAt >= since) };
+  const r = computeOverhead(s, t);
   assert.equal(r.provisional, true);
   assert.ok(r.warnings.some((w) => w.includes('perkiraan sementara')));
 });
