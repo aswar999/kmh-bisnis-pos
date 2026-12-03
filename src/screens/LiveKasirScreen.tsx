@@ -24,7 +24,7 @@ import {
 } from '../utils/formatters';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
-import { actionProps, useActionSheet, useDuplicateHidden } from '../components/actions';
+import { actionProps, useActionSheet } from '../components/actions';
 import { captureRef } from 'react-native-view-shot';
 import { ReceiptSnapshot, ReceiptSnapshotHandle } from '../components/ReceiptSnapshot';
 import { announceShort, notify, triggerHaptic } from '../services/a11yFeedback';
@@ -84,7 +84,6 @@ export const LiveKasirScreen: React.FC = () => {
   const [shiftCashInput, setShiftCashInput] = useState('200000');
   const receiptShotRef = useRef<ReceiptSnapshotHandle>(null);
   const actionSheet = useActionSheet();
-  const dupHidden = useDuplicateHidden();
   const [shiftStockSource, setShiftStockSource] = useState<'booth' | 'basecamp'>('booth');
 
   const activeShift = useMemo(
@@ -318,6 +317,10 @@ export const LiveKasirScreen: React.FC = () => {
   };
 
   const lastRecordedSale = state.sales[0] || null;
+  /** Jasa dengan bagi hasil perlu tahu siapa yang mengerjakan. */
+  const needsWorker = (item: CatalogMenuItem) => item.kind === 'jasa_layanan' || item.operatorSharePercent > 0;
+  const dupHiddenAlways = { importantForAccessibility: 'no-hide-descendants' as const, accessibilityElementsHidden: true, 'aria-hidden': true };
+
   const swipeSummarySpokenText =
     totalItemsCount === 0
       ? 'Ringkasan transaksi: belum ada item dipilih.'
@@ -466,10 +469,12 @@ export const LiveKasirScreen: React.FC = () => {
                 accessibilityRole="button"
                 accessibilityLabel={`${item.name}, harga ${formatRpLisan(item.sellingPrice)}${
                   item.kind === 'barang_jadi' && item.finishedStock <= 0 ? ', stok habis' : ''
-                }${qty > 0 ? `, di keranjang ${qty} ${item.unitLabel}` : ''}`}
+                }${qty > 0 ? `, di keranjang ${qty} ${item.unitLabel}` : ''}${
+                  inCart && needsWorker(item) && inCart.operatorName ? `, dikerjakan ${inCart.operatorName}` : ''
+                }`}
                 accessibilityHint={
                   inCart
-                    ? 'Ketuk dua kali untuk menambah 1. Kurangi, hapus, atau atur petugas ada di menu Tindakan'
+                    ? 'Ketuk dua kali untuk menambah 1. Tombol Kurangi ada sesudah ini'
                     : 'Ketuk dua kali untuk menambah 1 ke pesanan'
                 }
                 onPress={() => handleAddOne(item)}
@@ -486,7 +491,7 @@ export const LiveKasirScreen: React.FC = () => {
                 )}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
               >
-                <View style={{ flex: 1, paddingRight: 10 }}>
+                <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1, paddingRight: 10 }}>
                   <A11yText variant="subheading">{item.name}</A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
                     {formatRp(item.sellingPrice)} / {item.unitLabel}
@@ -500,6 +505,7 @@ export const LiveKasirScreen: React.FC = () => {
                 </View>
 
                 <View
+                  importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden
                   style={[
                     styles.qtyBadge,
                     {
@@ -520,32 +526,31 @@ export const LiveKasirScreen: React.FC = () => {
 
               {/* Kontrol Kurangi / Tambah / Pilih Petugas hanya muncul saat item ada di keranjang */}
               {inCart ? (
-                // Tombol untuk pengguna awas. TalkBack memakai menu Tindakan pada kartu, supaya satu kartu satu fokus.
-                <View
-                  {...dupHidden}
-                  style={[styles.cartInlineControls, { borderTopColor: palette.border }]}
-                >
+                // Pembaca layar: kartu (tambah), lalu langsung tombol Kurangi. Tidak perlu membuka menu Tindakan.
+                <View style={[styles.cartInlineControls, { borderTopColor: palette.border }]}>
                   <View style={styles.stepperRow}>
                     <A11yButton
                       compact
                       variant="outline"
                       label="Kurangi (-)"
-                      accessibilityLabel={`Kurangi ${item.shortSpokenName}`}
+                      accessibilityLabel={qty > 1 ? `Kurangi ${item.shortSpokenName}, jadi ${qty - 1}` : `Hapus ${item.shortSpokenName} dari pesanan`}
                       onPress={() => handleDecreaseOne(item)}
                       style={{ flex: 1, marginRight: 8 }}
                     />
-                    <A11yButton
-                      compact
-                      variant="primary"
-                      label="Tambah (+)"
-                      accessibilityLabel={`Tambah ${item.shortSpokenName}`}
-                      onPress={() => handleAddOne(item)}
-                      style={{ flex: 1 }}
-                    />
+                    {/* Sama dengan mengetuk kartu, jadi tidak dibaca dua kali */}
+                    <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1 }}>
+                      <A11yButton
+                        compact
+                        variant="primary"
+                        label="Tambah (+)"
+                        onPress={() => handleAddOne(item)}
+                      />
+                    </View>
                   </View>
 
-                  <View style={[styles.rowBetween, { marginTop: 8 }]}>
-                    <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }}>
+                  {/* Petugas hanya untuk jasa (bagi hasil); barang cukup lewat menu Tindakan */}
+                  <View style={[styles.rowBetween, { marginTop: 8 }]} {...(needsWorker(item) ? {} : dupHiddenAlways)}>
+                    <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} {...dupHiddenAlways}>
                       Petugas: {inCart.operatorName || '-'}
                       {inCart.note ? ` | Catatan: ${inCart.note}` : ''}
                     </A11yText>
@@ -553,7 +558,7 @@ export const LiveKasirScreen: React.FC = () => {
                       compact
                       variant="secondary"
                       label="Petugas / Catatan"
-                      accessibilityLabel={`Atur petugas atau catatan untuk ${item.shortSpokenName}`}
+                      accessibilityLabel={`Ganti petugas atau catatan untuk ${item.shortSpokenName}`}
                       onPress={() => openLineDetailModal(inCart)}
                     />
                   </View>
@@ -589,7 +594,7 @@ export const LiveKasirScreen: React.FC = () => {
               },
             ]}
           >
-            <View style={{ flex: 1 }}>
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1 }}>
               <A11yText
                 variant="caption"
                 bold
@@ -613,8 +618,8 @@ export const LiveKasirScreen: React.FC = () => {
             <A11yButton
               compact
               variant="danger"
-              label="Reset"
-              accessibilityLabel="Kosongkan seluruh keranjang"
+              label="Kosongkan"
+              accessibilityLabel="Kosongkan keranjang"
               onPress={() => {
                 setCart([]);
                 notify('Keranjang dikosongkan', 'success');
