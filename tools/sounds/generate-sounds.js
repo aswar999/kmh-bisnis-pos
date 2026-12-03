@@ -1,6 +1,7 @@
 /**
  * Membuat suara antarmuka PeKa (WAV mono 16-bit 22050 Hz) dari nada sintetis.
  * Jalankan: node tools/sounds/generate-sounds.js
+ * Tema: alat pindai, kalkulator, koin, laci dan bel kasir, stempel buku, kertas.
  * Semua suara pendek dan pelan, supaya tidak menutupi suara TalkBack.
  */
 const fs = require('fs');
@@ -8,21 +9,6 @@ const path = require('path');
 
 const RATE = 22050;
 const PEAK = 0.42;
-
-/** Nada lonceng: nada dasar + harmoni, naik cepat lalu meluruh. */
-function bell(freq, ms, { harmonics = [1, 0.35, 0.12], decay = 6 } = {}) {
-  const n = Math.round((RATE * ms) / 1000);
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const t = i / RATE;
-    const attack = Math.min(1, i / (RATE * 0.004));
-    const env = attack * Math.exp((-decay * i) / n);
-    let v = 0;
-    harmonics.forEach((a, h) => (v += a * Math.sin(2 * Math.PI * freq * (h + 1) * t)));
-    out[i] = v * env;
-  }
-  return out;
-}
 
 /** Nada geser dari f1 ke f2. */
 function sweep(f1, f2, ms) {
@@ -88,36 +74,111 @@ function writeWav(name, samples) {
   console.log(name, Math.round((samples.length / RATE) * 1000) + ' ms');
 }
 
-// Barang masuk keranjang: letupan kecil
-writeWav('add', bell(1320, 70, { decay: 9, harmonics: [1, 0.2] }));
-// Barang dikurangi atau dihapus dari keranjang: geser turun
-writeWav('remove', sweep(900, 480, 110));
-// Berhasil: dua nada naik
-writeWav('success', layer([[0, bell(1047, 160)], [85, bell(1568, 220)]]));
-// Tersimpan: satu lonceng lembut
-writeWav('saved', bell(1319, 220, { decay: 7 }));
-// Terkirim (struk, laporan): geser naik
-writeWav('sent', sweep(620, 1400, 130));
-// Transaksi lunas: tiga nada naik seperti mesin kasir
+// ---------- Bahan suara bertema usaha dan keuangan ----------
+
+/** Pembangkit acak tetap, supaya hasil sama setiap dijalankan. */
+let seed = 7;
+const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1;
+
+/** Logam (koin, bel toko): beberapa nada tidak selaras, nada tinggi meluruh lebih cepat. */
+function metal(freq, ms, partials) {
+  const n = Math.round((RATE * ms) / 1000);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    const attack = Math.min(1, i / (RATE * 0.0015));
+    let v = 0;
+    partials.forEach(([ratio, amp, decay]) => (v += amp * Math.exp(-decay * t) * Math.sin(2 * Math.PI * freq * ratio * t)));
+    out[i] = v * attack;
+  }
+  return out;
+}
+
+/** Satu koin jatuh di meja. */
+const coin = (freq = 2200, ms = 260) =>
+  metal(freq, ms, [
+    [1, 1, 14],
+    [1.58, 0.6, 20],
+    [2.37, 0.35, 28],
+    [3.1, 0.2, 36],
+  ]);
+
+/** Bel kasir atau bel meja layanan. */
+const shopBell = (freq, ms) =>
+  metal(freq, ms, [
+    [1, 1, 5],
+    [2.32, 0.45, 9],
+    [4.25, 0.2, 16],
+  ]);
+
+/** Desis berwarna (kertas, laci): derau disaring, kecerahan bergeser dari b1 ke b2 (0..1). */
+function hiss(ms, b1, b2, shape = (p) => Math.sin(Math.PI * p)) {
+  const n = Math.round((RATE * ms) / 1000);
+  const out = new Float32Array(n);
+  let lp = 0;
+  for (let i = 0; i < n; i++) {
+    const p = i / n;
+    const k = 0.02 + 0.6 * (b1 + (b2 - b1) * p);
+    lp += k * (rand() - lp);
+    out[i] = lp * shape(p);
+  }
+  return out;
+}
+
+/** Hentakan rendah (cap stempel, laci tertutup). */
+function thud(freq, ms) {
+  const n = Math.round((RATE * ms) / 1000);
+  const out = new Float32Array(n);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    const f = freq * (1 + 0.6 * Math.exp(-t * 60));
+    phase += (2 * Math.PI * f) / RATE;
+    out[i] = Math.sin(phase) * Math.exp(-t * 28) * Math.min(1, i / (RATE * 0.001));
+  }
+  return out;
+}
+
+/** Bunyi bip alat pindai: nada rata, ujung dihaluskan supaya tidak klik. */
+function beep(freq, ms, { square = 0.15 } = {}) {
+  const n = Math.round((RATE * ms) / 1000);
+  const out = new Float32Array(n);
+  const edge = RATE * 0.006;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    const env = Math.min(1, i / edge, (n - i) / edge);
+    out[i] = (Math.sin(2 * Math.PI * freq * t) + square * Math.sin(2 * Math.PI * freq * 3 * t)) * env;
+  }
+  return out;
+}
+
+const scale = (p, g) => p.map((v) => v * g);
+
+// Barang masuk keranjang: bip alat pindai barcode
+writeWav('add', beep(1760, 70));
+// Barang dikurangi: dua ketukan tombol kalkulator, turun
+writeWav('remove', join(beep(1175, 35, { square: 0.3 }), silence(35), beep(784, 45, { square: 0.3 })));
+// Berhasil: satu koin jatuh dan memantul
+writeWav('success', layer([[0, coin(2200, 260)], [95, scale(coin(2350, 200), 0.45)]]));
+// Tersimpan di buku: cap stempel lalu ketukan pena
+writeWav('saved', layer([[0, thud(150, 130)], [0, scale(hiss(30, 0.5, 0.1), 0.5)], [120, scale(beep(1568, 40, { square: 0 }), 0.35)]]));
+// Terkirim (struk, laporan): kertas digeser, lalu nada naik kecil
+writeWav('sent', layer([[0, hiss(200, 0.15, 0.85)], [170, scale(sweep(900, 1500, 90), 0.5)]]));
+// Lunas: laci kasir terbuka, bel kasir, lalu koin
 writeWav(
   'paid',
   layer([
-    [0, bell(1047, 180)],
-    [80, bell(1319, 180)],
-    [160, bell(1568, 200)],
-    [240, bell(2093, 360, { decay: 5, harmonics: [1, 0.25] })],
+    [0, scale(hiss(70, 0.3, 0.05, (p) => Math.exp(-p * 4)), 0.9)],
+    [0, scale(thud(110, 90), 0.6)],
+    [60, shopBell(2637, 520)],
+    [260, scale(coin(2250, 220), 0.5)],
+    [340, scale(coin(2450, 200), 0.4)],
+    [420, scale(coin(2100, 220), 0.35)],
   ])
 );
-// Peringatan: nada tengah dua kali
-writeWav('warning', join(bell(660, 110, { decay: 4 }), silence(50), bell(660, 140, { decay: 4 })));
-// Gagal: dua nada rendah turun
-writeWav(
-  'error',
-  join(
-    bell(392, 150, { decay: 3, harmonics: [1, 0, 0.3] }),
-    silence(30),
-    bell(294, 220, { decay: 3, harmonics: [1, 0, 0.3] })
-  )
-);
-// Kabar baru (misalnya balasan Tiket Bantuan): lonceng dua nada turun
-writeWav('notify', layer([[0, bell(1568, 200)], [110, bell(1175, 300)]]));
+// Peringatan: dua bip kalkulator nada tengah
+writeWav('warning', join(beep(880, 110, { square: 0.25 }), silence(70), beep(880, 140, { square: 0.25 })));
+// Gagal: dengung rendah seperti kartu ditolak mesin EDC
+writeWav('error', join(beep(330, 160, { square: 0.5 }), silence(50), beep(247, 230, { square: 0.5 })));
+// Kabar baru (balasan Tiket Bantuan): bel meja layanan
+writeWav('notify', shopBell(2093, 650));

@@ -1,10 +1,11 @@
-import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
+import { Asset } from 'expo-asset';
 import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
+import { UiSounds } from '../../modules/ui-sounds';
 
 /**
  * Suara dan getar untuk hasil tindakan, mengikuti pola infiApp.
- * - Suara bercampur dengan TalkBack (mixWithOthers), tidak menghentikannya.
+ * - Suara bercampur dengan TalkBack dan ikut jalur suara aktif (headset Bluetooth).
  * - Ikut mode senyap HP. Getar tetap jalan untuk pengguna Tuli atau saat suara dimatikan.
  * - Suara dibuat oleh tools/sounds/generate-sounds.js.
  */
@@ -42,19 +43,41 @@ const prefs = { sound: true, haptic: true };
 export function setFeedbackPrefs(next: { sound: boolean; haptic: boolean }): void {
   prefs.sound = next.sound;
   prefs.haptic = next.haptic;
+  if (next.sound) preloadSounds().catch(() => {});
 }
 
-const players = new Map<Cue, AudioPlayer>();
-let modeSet = false;
+let loading: Promise<void> | null = null;
+const webAudio = new Map<Cue, HTMLAudioElement>();
 
-function player(name: Cue): AudioPlayer {
-  let p = players.get(name);
-  if (!p) {
-    p = createAudioPlayer(SOURCES[name]);
-    p.volume = VOLUME;
-    players.set(name, p);
-  }
-  return p;
+/**
+ * Muat semua suara sekali. Di Android lewat modul UiSounds (SoundPool): tidak mengambil
+ * fokus audio dan tidak memaksa speaker, jadi suara dan TalkBack tetap di headset Bluetooth.
+ */
+export function preloadSounds(): Promise<void> {
+  if (loading) return loading;
+  loading = (async () => {
+    const names = Object.keys(SOURCES) as Cue[];
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          const asset = Asset.fromModule(SOURCES[name]);
+          if (Platform.OS === 'web') {
+            if (typeof Audio === 'undefined') return;
+            const el = new Audio(asset.uri);
+            el.volume = VOLUME;
+            webAudio.set(name, el);
+            return;
+          }
+          if (!UiSounds) return;
+          await asset.downloadAsync();
+          if (asset.localUri) UiSounds.load(name, asset.localUri);
+        } catch {
+          // Suara hanya pelengkap.
+        }
+      })
+    );
+  })();
+  return loading;
 }
 
 /** Putar suara (bila dinyalakan) dan getar padanannya. Tidak pernah melempar. */
@@ -64,14 +87,21 @@ export function cue(name: Cue): void {
   }
   if (!prefs.sound) return;
   try {
-    if (!modeSet) {
-      modeSet = true;
-      setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers' }).catch(() => {});
+    if (Platform.OS === 'web') {
+      const el = webAudio.get(name);
+      if (el) {
+        el.currentTime = 0;
+        el.play().catch(() => {});
+      } else preloadSounds().catch(() => {});
+      return;
     }
-    const p = player(name);
-    p.seekTo(0)
-      .catch(() => {})
-      .finally(() => p.play());
+    if (!UiSounds) return;
+    if (!UiSounds.play(name, VOLUME)) {
+      // Belum termuat: muat lalu coba sekali lagi.
+      preloadSounds()
+        .then(() => UiSounds?.play(name, VOLUME))
+        .catch(() => {});
+    }
   } catch {
     // Suara hanya pelengkap: teks dan pengumuman tetap jalan.
   }

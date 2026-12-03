@@ -1,0 +1,7 @@
+{
+  "name": "ui-sounds",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Suara antarmuka pendek yang ikut jalur suara aktif (headset Bluetooth) dan tidak mengambil fokus audio TalkBack.",
+  "main": "index.ts"
+}

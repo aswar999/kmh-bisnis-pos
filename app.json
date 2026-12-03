@@ -50,13 +50,6 @@
       "./plugins/withDevClientSuffix.js",
       "expo-router",
       [
-        "expo-audio",
-        {
-          "recordAudioAndroid": false,
-          "enableBackgroundPlayback": false
-        }
-      ],
-      [
         "expo-image-picker",
         {
           "cameraPermission": false,
