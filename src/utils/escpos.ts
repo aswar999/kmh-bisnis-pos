@@ -62,8 +62,8 @@ export function buildPlainReceiptText(
     const qtyPrice = `  ${item.quantity} x ${formatAngka(item.unitPrice)}`;
     const sub = `Rp${formatAngka(item.subtotal)}`;
     lines.push(padLeftRight(qtyPrice, sub, width));
-    if (item.operatorName) {
-      lines.push(`  Petugas: ${item.operatorName}`.slice(0, width));
+    if (showWorker(item)) {
+      lines.push(`  Dikerjakan: ${item.operatorName}`.slice(0, width));
     }
     if (item.note) {
       lines.push(`  Catatan: ${item.note}`.slice(0, width));
@@ -218,7 +218,7 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
   out.push('Pesanan:');
   sale.lines.forEach((l, i) => {
     let line = `${i + 1}. ${l.name}, ${formatAngka(l.quantity)} ${l.unitLabel} kali ${rp(l.unitPrice)}, jumlah ${rp(l.subtotal)}`;
-    if (l.operatorName) line += `, petugas ${l.operatorName}`;
+    if (showWorker(l)) line += `, dikerjakan oleh ${l.operatorName}`;
     if (l.note) line += `, catatan: ${l.note}`;
     out.push(line);
   });
@@ -239,4 +239,22 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
     out.push(printer.footerMessage);
   }
   return out.join('\n');
+}
+
+/**
+ * Nama petugas hanya ditulis di struk untuk jasa (pijat, potong rambut, servis), supaya
+ * pelanggan tahu siapa yang mengerjakan. Untuk barang, nama petugas tidak berarti bagi pelanggan.
+ */
+export function showWorker(line: { operatorName?: string; kind?: string }): boolean {
+  return Boolean(line.operatorName) && line.kind === 'jasa_layanan';
+}
+
+/**
+ * Judul struk baru saat nama usaha berganti. Judul ikut berubah bila masih kosong, sama dengan
+ * nama usaha lama, atau berasal dari data contoh. Judul yang diisi sendiri tidak ditimpa.
+ */
+export function nextShopHeader(current: string, oldBusinessName: string, newBusinessName: string): string {
+  const cur = (current || '').trim().toUpperCase();
+  const followsName = !cur || cur === (oldBusinessName || '').trim().toUpperCase() || cur.endsWith('(CONTOH)');
+  return followsName ? newBusinessName.trim().toUpperCase() : current;
 }

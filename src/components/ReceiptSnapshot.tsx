@@ -2,6 +2,7 @@ import React, { forwardRef } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { PrinterSettings, SaleTransaction } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
+import { showWorker } from '../utils/escpos';
 
 interface Props {
   sale: SaleTransaction;
@@ -53,7 +54,7 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
         <View key={`${l.catalogItemId}-${i}`} style={{ marginBottom: 6 }}>
           <Text style={[styles.text, styles.bold]}>{l.name}</Text>
           <Row left={`${formatAngka(l.quantity)} ${l.unitLabel} x ${formatRp(l.unitPrice)}`} right={formatRp(l.subtotal)} />
-          {l.operatorName ? <Text style={styles.small}>Petugas: {l.operatorName}</Text> : null}
+          {showWorker(l) ? <Text style={styles.small}>Dikerjakan oleh {l.operatorName}</Text> : null}
           {l.note ? <Text style={styles.small}>Catatan: {l.note}</Text> : null}
         </View>
       ))}

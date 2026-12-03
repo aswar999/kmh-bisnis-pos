@@ -30,6 +30,7 @@ import {
 import { createDemoState, DemoScenario } from '../data/demoScenarios';
 import { computeSakReportFor, ReportPeriod, SakReportSummary } from '../utils/report';
 import { applyMarkDelivered, applyRestockGood, deductStockForSale, isDelivered, RestockGoodPayload, splitByUnit } from '../utils/ledgerOps';
+import { nextShopHeader } from '../utils/escpos';
 import { setFeedbackPrefs } from '../services/sounds';
 import {
   loadA11ySettings,
@@ -1209,17 +1210,28 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { ok: res.ok, message: res.message };
   }, [sheetsConfig, updateSheetsConfig]);
 
-  const resetDemoOrEmpty = useCallback((mode: 'demo' | 'clean', scenario: DemoScenario = 'produk') => {
-    setState((prev) => {
-      const fresh =
-        mode === 'demo'
-          ? createDemoState(scenario)
-          : createCleanProductionState(prev.businessName || 'Usaha Saya');
-      stateRef.current = fresh;
-      saveKmhState(fresh);
-      return fresh;
+  /** Judul struk ikut nama usaha, kecuali pemilik mengisinya sendiri. */
+  const followBusinessName = useCallback((oldName: string, newName: string) => {
+    setPrinter((prev) => {
+      const shopHeaderName = nextShopHeader(prev.shopHeaderName, oldName, newName);
+      if (shopHeaderName === prev.shopHeaderName) return prev;
+      const next = { ...prev, shopHeaderName };
+      savePrinterSettings(next);
+      return next;
     });
   }, []);
+
+  const resetDemoOrEmpty = useCallback((mode: 'demo' | 'clean', scenario: DemoScenario = 'produk') => {
+    const oldName = stateRef.current.businessName || '';
+    const fresh =
+      mode === 'demo'
+        ? createDemoState(scenario)
+        : createCleanProductionState(oldName || 'Usaha Saya');
+    stateRef.current = fresh;
+    saveKmhState(fresh);
+    setState(fresh);
+    followBusinessName(oldName, fresh.businessName);
+  }, [followBusinessName]);
 
   const completeBusinessSetup = useCallback(
     (businessName: string, mode: 'demo' | 'clean', scenario: DemoScenario = 'produk') => {
@@ -1229,21 +1241,18 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const fresh = demo ? { ...demo, businessName: name } : createCleanProductionState(name);
       setState(fresh);
       saveKmhState(fresh);
-      setPrinter((prev) => {
-        const next = { ...prev, shopHeaderName: prev.shopHeaderName || name.toUpperCase() };
-        savePrinterSettings(next);
-        return next;
-      });
+      followBusinessName(stateRef.current.businessName || '', name);
       setNeedsSetup(false);
     },
-    []
+    [followBusinessName]
   );
 
   const updateBusinessName = useCallback(
     (name: string) => {
+      followBusinessName(stateRef.current.businessName || '', name);
       commitState((prev) => ({ ...prev, businessName: name }));
     },
-    [commitState]
+    [commitState, followBusinessName]
   );
 
   const updateOverheadSettings = useCallback(

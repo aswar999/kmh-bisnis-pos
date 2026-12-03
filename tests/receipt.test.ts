@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base64ToBytes, buildEscPosBase64, buildReadableReceiptText, bytesToBase64 } from '../src/utils/escpos';
+import { base64ToBytes, buildEscPosBase64, buildReadableReceiptText, bytesToBase64, nextShopHeader } from '../src/utils/escpos';
 import { createDemoState } from '../src/data/demoScenarios';
 import { DEFAULT_PRINTER_SETTINGS } from '../src/data/seedData';
 
@@ -31,4 +31,24 @@ test('logo disisipkan di awal data cetak, rata tengah', () => {
   assert.deepEqual(bytes.slice(0, 14), [0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1d, 0x76, 0x30, 0x00, 1, 0, 1, 0, 0xff]);
   const plain = base64ToBytes(buildEscPosBase64(s.sales[0], DEFAULT_PRINTER_SETTINGS));
   assert.deepEqual(plain.slice(0, 5), [0x1b, 0x40, 0x1b, 0x61, 0x00]);
+});
+
+test('struk menulis siapa yang mengerjakan hanya untuk jasa', () => {
+  const s = createDemoState('campuran', NOW);
+  const sale = s.sales.find((x) => x.lines.some((l) => l.kind === 'jasa_layanan') && x.lines.some((l) => l.kind !== 'jasa_layanan'))!;
+  // Barang di nota ini juga diberi petugas, seperti yang dilakukan kasir
+  const withStaff = { ...sale, lines: sale.lines.map((l) => ({ ...l, operatorName: l.operatorName || 'Bu Wati' })) };
+  const text = buildReadableReceiptText(withStaff, DEFAULT_PRINTER_SETTINGS);
+  withStaff.lines.forEach((l) => {
+    const row = text.split('\n').find((r) => r.includes(l.name))!;
+    assert.equal(row.includes('dikerjakan oleh'), l.kind === 'jasa_layanan', row);
+  });
+  assert.ok(!text.includes('petugas'));
+});
+
+test('judul struk mengikuti nama usaha kecuali diisi sendiri', () => {
+  assert.equal(nextShopHeader('', 'Lama', 'Kedai Baru'), 'KEDAI BARU');
+  assert.equal(nextShopHeader('KEDAI LAMA', 'Kedai Lama', 'Kedai Baru'), 'KEDAI BARU');
+  assert.equal(nextShopHeader('KOMUNITAS MATA HATI (CONTOH)', 'Rumah Sehat (Contoh)', 'Laundry (Contoh)'), 'LAUNDRY (CONTOH)');
+  assert.equal(nextShopHeader('Warung Bu Sri Cabang 2', 'Warung Bu Sri', 'Warung Sri'), 'Warung Bu Sri Cabang 2');
 });
