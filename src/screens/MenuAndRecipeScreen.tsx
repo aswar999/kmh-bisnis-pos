@@ -13,7 +13,7 @@ import { CatalogMenuItem, RecipeSop } from '../types/models';
 import { formatRp, formatRpLisan, resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 import { computeOverhead, explainItemCost } from '../utils/overhead';
 import { useRouter } from 'expo-router';
-import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from '../components/actions';
+import { ItemAction } from '../components/actions';
 import { RestockGoodSheet } from '../components/RestockGoodSheet';
 import { CostExplainSheet } from '../components/CostExplainSheet';
 
@@ -30,8 +30,6 @@ const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
 export const MenuAndRecipeScreen: React.FC = () => {
   const { state, sheetsConfig } = useKmhStore();
   const router = useRouter();
-  const actionSheet = useActionSheet();
-  const dupHidden = useDuplicateHidden();
   const [restockItem, setRestockItem] = useState<CatalogMenuItem | null>(null);
   const [explain, setExplain] = useState<{ title: string; lines: string[] } | null>(null);
   // Modal penuh hanya ditampilkan setelah pemilik menghitung biaya lainnya
@@ -112,7 +110,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
             {overhead.provisional
               ? ` Ini perkiraan dari ${overhead.daysOfData} hari penjualan.`
               : ''}{' '}
-            Buka menu Tindakan pada menu itu, lalu pilih Kenapa rugi.
+            Ketuk tombol Kenapa rugi di bawah menu itu.
           </A11yText>
         ) : null}
 
@@ -211,13 +209,10 @@ export const MenuAndRecipeScreen: React.FC = () => {
               accessibilityHint={
                 isReadOnlyViewer
                   ? undefined
-                  : actions.length
-                  ? `Ketuk dua kali untuk mengubah. ${actions.map((a) => a.label.replace('?', '')).join(' dan ')} ada di menu Tindakan`
                   : 'Ketuk dua kali untuk mengubah'
               }
               disabled={isReadOnlyViewer}
               onPress={() => openEditor(item)}
-              {...actionProps(actionSheet, item.name, actions)}
               style={({ pressed }) => [
                 styles.menuCard,
                 {
@@ -249,13 +244,18 @@ export const MenuAndRecipeScreen: React.FC = () => {
               </A11yText>
             </A11yGroup></Pressable>
             {actions.length ? (
-              // Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada kartu
               <View
-                {...dupHidden}
                 style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -4, marginBottom: 12 }}
               >
                 {actions.map((a) => (
-                  <A11yButton key={a.key} compact variant="outline" label={a.label} onPress={a.onPress} />
+                  <A11yButton
+                    key={a.key}
+                    compact
+                    variant="outline"
+                    label={a.label}
+                    accessibilityLabel={`${a.label.replace('?', '')} ${item.name}`}
+                    onPress={a.onPress}
+                  />
                 ))}
               </View>
             ) : null}

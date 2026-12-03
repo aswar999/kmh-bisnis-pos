@@ -11,7 +11,6 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { A11yText, useAccessibleTheme } from '../components/A11yPrimitives';
-import { ActionsProvider } from '../components/actions';
 import { AppErrorBoundary } from '../components/AppErrorBoundary';
 import { NoticeHost } from '../components/NoticeHost';
 import { KmhStoreProvider, useKmhStore } from '../context/KmhStoreContext';
@@ -104,9 +103,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AppErrorBoundary>
         <KmhStoreProvider>
-          <ActionsProvider>
             <RootStack />
-          </ActionsProvider>
         </KmhStoreProvider>
       </AppErrorBoundary>
     </SafeAreaProvider>

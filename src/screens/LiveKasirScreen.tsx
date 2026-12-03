@@ -26,7 +26,7 @@ import {
 } from '../utils/formatters';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
-import { actionProps, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
+import { useDuplicateHidden, useScreenReaderOn } from '../components/actions';
 import { captureRef } from 'react-native-view-shot';
 import { ReceiptSnapshot, ReceiptSnapshotHandle } from '../components/ReceiptSnapshot';
 import { announceShort, notify, triggerHaptic } from '../services/a11yFeedback';
@@ -92,7 +92,6 @@ export const LiveKasirScreen: React.FC = () => {
   const [poDpWalletId, setPoDpWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
   const [shiftCashInput, setShiftCashInput] = useState('200000');
   const receiptShotRef = useRef<ReceiptSnapshotHandle>(null);
-  const actionSheet = useActionSheet();
   const dupHidden = useDuplicateHidden();
   const srOn = useScreenReaderOn();
   const [shiftStockSource, setShiftStockSource] = useState<'booth' | 'basecamp'>('booth');
@@ -274,12 +273,6 @@ export const LiveKasirScreen: React.FC = () => {
     setDiscountInput('0');
     setPaidInput(String(cartSubtotal));
     setCheckoutOpen(true);
-  };
-
-  const handleRemoveLine = (item: CatalogMenuItem) => {
-    cue('remove');
-    setCart((prev) => prev.filter((p) => p.catalogItemId !== item.id));
-    announceShort(`${item.shortSpokenName} dihapus dari pesanan`);
   };
 
   const handleQuickCashSelect = (amount: number) => {
@@ -534,21 +527,6 @@ export const LiveKasirScreen: React.FC = () => {
                     : 'Ketuk dua kali untuk menambah 1 ke pesanan'
                 }
                 onPress={() => handleAddOne(item)}
-                {...actionProps(
-                  actionSheet,
-                  item.name,
-                  inCart
-                    ? [
-                        { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
-                        {
-                          key: 'petugas',
-                          label: needsWorker(item) ? 'Atur petugas dan catatan' : 'Tulis catatan',
-                          onPress: () => openLineDetailModal(inCart),
-                        },
-                        { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
-                      ]
-                    : []
-                )}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
               ><A11yGroup>
                 <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1, paddingRight: 10 }}>
@@ -586,7 +564,7 @@ export const LiveKasirScreen: React.FC = () => {
 
               {/* Kontrol Kurangi / Tambah / Pilih Petugas hanya muncul saat item ada di keranjang */}
               {inCart ? (
-                // Pembaca layar: kartu (tambah), lalu langsung tombol Kurangi. Tidak perlu membuka menu Tindakan.
+                // Pembaca layar: kartu (tambah), lalu langsung tombol Kurangi.
                 <View style={[styles.cartInlineControls, { borderTopColor: palette.border }]}>
                   <View style={styles.stepperRow}>
                     <A11yButton
@@ -609,8 +587,8 @@ export const LiveKasirScreen: React.FC = () => {
                     </View>
                   </View>
 
-                  {/* Petugas hanya untuk jasa (bagi hasil); barang cukup lewat menu Tindakan */}
-                  <View style={[styles.rowBetween, { marginTop: 8 }]} {...(needsWorker(item) ? {} : dupHidden)}>
+                  {/* Jasa: petugas dan catatan. Barang: catatan saja. */}
+                  <View style={[styles.rowBetween, { marginTop: 8 }]} >
                     <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} a11yHidden={srOn}>
                       {needsWorker(item)
                         ? `Petugas: ${inCart.operatorName || '-'}${inCart.note ? `. Catatan: ${inCart.note}` : ''}`

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
   A11ySheetBackdrop,
@@ -12,12 +12,9 @@ import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 import { notify } from '../services/a11yFeedback';
-import { actionProps, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { actorName, walletIdOfType } from '../utils/defaults';
 
 export const SupplyChainScreen: React.FC = () => {
-  const actionSheet = useActionSheet();
-  const dupHidden = useDuplicateHidden();
   const {
     state,
     restockRawMaterial,
@@ -227,16 +224,9 @@ export const SupplyChainScreen: React.FC = () => {
                   borderWidth: isLow ? 2.5 : 1.5,
                 }}
               >
-                <Pressable
+                <View
                   accessible
-                  accessibilityRole="button"
                   accessibilityLabel={`${mat.name}, stok ${formatAngka(totalQty)} ${mat.recipeUnit}${isLow ? ', stok menipis' : ''}. Gudang ${formatAngka(mat.stockBasecamp)}, toko ${formatAngka(mat.stockBooth)}`}
-                  accessibilityHint="Ketuk dua kali untuk mencatat belanja. Pindah stok dan hitung ulang stok ada di menu Tindakan"
-                  onPress={() => openRestockModal(mat)}
-                  {...actionProps(actionSheet, mat.name, [
-                    { key: 'pindah', label: 'Pindah stok gudang dan toko', onPress: () => openTransfer(mat) },
-                    { key: 'hitung', label: 'Hitung ulang stok', onPress: () => openOpname(mat) },
-                  ])}
                 ><A11yGroup>
                 <A11yText variant="subheading">
                   {mat.name} ({mat.code})
@@ -259,11 +249,9 @@ export const SupplyChainScreen: React.FC = () => {
                     </A11yText>
                   ) : null}
                 </View>
-                </A11yGroup></Pressable>
+                </A11yGroup></View>
 
-                {/* Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada kartu */}
                 <View
-                  {...dupHidden}
                   style={[styles.wrapRow, { marginTop: 10 }]}
                 >
                   <A11yButton
