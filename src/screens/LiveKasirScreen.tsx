@@ -532,7 +532,7 @@ export const LiveKasirScreen: React.FC = () => {
                       compact
                       variant="outline"
                       label="Kurangi (-)"
-                      accessibilityLabel={qty > 1 ? `Kurangi ${item.shortSpokenName}, jadi ${qty - 1}` : `Hapus ${item.shortSpokenName} dari pesanan`}
+                      accessibilityLabel={`Kurangi ${item.shortSpokenName}`}
                       onPress={() => handleDecreaseOne(item)}
                       style={{ flex: 1, marginRight: 8 }}
                     />
