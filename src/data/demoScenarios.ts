@@ -1261,7 +1261,12 @@ function buildCampuranBesar(now: number): KmhAppState {
   for (let day = SIM_DAYS - 1; day >= 0; day--) {
     if (day === 27) bill(sim, day, 10, 'sewa_dan_bazar', 'all', 7_500_000, 'Sewa tempat bengkel di jalan raya bulan ini');
     if (day === 18) bill(sim, day, 11, 'listrik_internet_air', 'all', 1_100_000, 'Listrik kompresor, lampu, dan internet');
-    if (day === 12) bill(sim, day, 10, 'lainnya', 'all', 1_200_000, 'Pasang spanduk dan iklan media sosial lokasi baru');
+    if (day === 12) {
+      // Biaya sekali bayar: masuk laba rugi, tidak dihitung sebagai biaya bulanan
+      bill(sim, day, 10, 'lainnya', 'all', 1_200_000, 'Pasang spanduk dan iklan media sosial lokasi baru');
+      const ad = d.cashLedger.find((l) => l.description.startsWith('Pasang spanduk'));
+      if (ad) ad.oneOff = true;
+    }
     if (day === 5) bill(sim, day, 9, 'pembayaran_utang_supplier', P, 3_000_000, 'Cicilan utang suku cadang');
     if (day === 1) {
       bill(sim, day, 17, 'gaji_karyawan', P, 2_800_000, 'Gaji Sari, kasir toko suku cadang');

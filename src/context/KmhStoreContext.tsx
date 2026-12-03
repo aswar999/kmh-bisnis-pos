@@ -130,6 +130,7 @@ interface KmhContextValue {
     recordedBy: string;
     usefulLifeMonths?: number; // untuk pembelian alat: masa manfaat (bulan)
     coversMonths?: number; // biaya dibayar di muka (mis. sewa setahun): dibebankan rata per bulan
+    oneOff?: boolean; // biaya sekali bayar: tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain
   }) => void;
   transferBetweenWallets: (fromWalletId: string, toWalletId: string, amount: number, note: string) => void;
   settleCustomerReceivable: (saleId: string, amount: number, walletId: string) => void;
@@ -975,6 +976,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       recordedBy: string;
       usefulLifeMonths?: number;
       coversMonths?: number;
+      oneOff?: boolean;
     }) => {
       const cleanAmount = Math.max(0, Math.round(params.amount || 0));
       if (cleanAmount <= 0) return;

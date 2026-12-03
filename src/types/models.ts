@@ -295,6 +295,8 @@ export interface CashLedgerEntry {
   isInternalTransfer?: boolean; // Tidak dihitung sebagai omzet/beban di Laba Rugi
   /** Biaya yang dibayar di muka untuk beberapa bulan (mis. sewa setahun); dibebankan rata per bulan. */
   coversMonths?: number;
+  /** Biaya sekali bayar (renovasi, perbaikan besar): masuk laba rugi, tidak dihitung sebagai biaya bulanan. */
+  oneOff?: boolean;
   syncedToSheets?: boolean;
 }
 

@@ -12,10 +12,11 @@ import {
 import { describeComposition, MenuItemEditor } from '../components/MenuItemEditor';
 import { CatalogMenuItem, RecipeSop } from '../types/models';
 import { formatRp, formatRpLisan, resolveMenuItemHppAndRecommendation } from '../utils/formatters';
-import { computeOverhead } from '../utils/overhead';
+import { computeOverhead, explainItemCost } from '../utils/overhead';
 import { useRouter } from 'expo-router';
-import { actionProps, useActionSheet } from '../components/actions';
+import { actionProps, ItemAction, useActionSheet } from '../components/actions';
 import { RestockGoodSheet } from '../components/RestockGoodSheet';
+import { CostExplainSheet } from '../components/CostExplainSheet';
 
 const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
   racikan_resep: 'Racikan',
@@ -32,6 +33,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
   const router = useRouter();
   const actionSheet = useActionSheet();
   const [restockItem, setRestockItem] = useState<CatalogMenuItem | null>(null);
+  const [explain, setExplain] = useState<{ title: string; lines: string[] } | null>(null);
   // Modal penuh hanya ditampilkan setelah pemilik menghitung biaya lainnya
   const overhead = useMemo(() => (state.overheadSettings?.reviewedAt ? computeOverhead(state) : null), [state]);
   const losingCount = overhead ? overhead.items.filter((x) => x.netProfit !== null && x.netProfit < 0).length : 0;
@@ -107,6 +109,10 @@ export const MenuAndRecipeScreen: React.FC = () => {
         {overhead && losingCount > 0 ? (
           <A11yText color={palette.dangerText} style={{ marginBottom: 10 }}>
             Perhatian: {losingCount} menu dijual di bawah modal penuhnya setelah biaya lain dihitung.
+            {overhead.provisional
+              ? ` Ini perkiraan dari ${overhead.daysOfData} hari penjualan.`
+              : ''}{' '}
+            Buka menu Tindakan pada menu itu, lalu pilih Kenapa rugi.
           </A11yText>
         ) : null}
 
@@ -167,23 +173,35 @@ export const MenuAndRecipeScreen: React.FC = () => {
               : item.kind === 'jasa_layanan'
               ? 'Jasa, tanpa bahan'
               : 'Komposisi belum diisi');
+          const canRestock = item.kind === 'barang_jadi' && !isReadOnlyViewer;
           const profitLine = info.hppKnown
-            ? `Modal ${formatRp(info.effectiveHpp)}, untung ${formatRp(info.grossProfitPerUnit)}${
+            ? `Modal bahan ${formatRp(info.effectiveHpp)}, untung ${overhead ? 'sebelum biaya lain ' : ''}${formatRp(info.grossProfitPerUnit)}${
                 info.marginPercent !== null ? ` (${info.marginPercent}%)` : ''
               }`
             : '';
           const cost = overhead?.items.find((x) => x.itemId === item.id);
           const rugi = cost && cost.netProfit !== null && cost.netProfit < 0 ? -cost.netProfit : 0;
+          const estimate = overhead?.provisional ? ` (perkiraan dari ${overhead.daysOfData} hari penjualan)` : '';
+          const openExplain = () =>
+            overhead &&
+            cost &&
+            setExplain({
+              title: `${rugi ? 'Kenapa rugi' : 'Rincian modal penuh'}: ${item.name}`,
+              lines: explainItemCost(overhead, cost, item),
+            });
+          const actions: ItemAction[] = [
+            ...(cost ? [{ key: 'kenapa', label: rugi ? 'Kenapa rugi?' : 'Rincian modal penuh', onPress: openExplain }] : []),
+            ...(canRestock ? [{ key: 'belanja', label: 'Catat belanja stok', onPress: () => setRestockItem(item) }] : []),
+          ];
           const spoken = [
             `${item.name}, ${formatRpLisan(item.sellingPrice)} per ${item.unitLabel}`,
-            rugi ? `Rugi ${formatRpLisan(rugi)} per ${item.unitLabel} setelah biaya lain` : '',
+            rugi ? `Rugi ${formatRpLisan(rugi)} per ${item.unitLabel} setelah biaya lain${estimate}` : '',
             composition ? `Komposisi: ${composition}` : detailLine,
             item.active ? '' : 'Tidak tampil di kasir',
           ]
             .filter(Boolean)
             .join('. ');
 
-          const canRestock = item.kind === 'barang_jadi' && !isReadOnlyViewer;
           return (
             <View key={item.id}>
             <Pressable
@@ -193,17 +211,13 @@ export const MenuAndRecipeScreen: React.FC = () => {
               accessibilityHint={
                 isReadOnlyViewer
                   ? undefined
-                  : canRestock
-                  ? 'Ketuk dua kali untuk mengubah. Catat belanja stok ada di menu Tindakan'
+                  : actions.length
+                  ? `Ketuk dua kali untuk mengubah. ${actions.map((a) => a.label.replace('?', '')).join(' dan ')} ada di menu Tindakan`
                   : 'Ketuk dua kali untuk mengubah'
               }
               disabled={isReadOnlyViewer}
               onPress={() => openEditor(item)}
-              {...actionProps(
-                actionSheet,
-                item.name,
-                canRestock ? [{ key: 'belanja', label: 'Catat belanja stok', onPress: () => setRestockItem(item) }] : []
-              )}
+              {...actionProps(actionSheet, item.name, actions)}
               style={({ pressed }) => [
                 styles.menuCard,
                 {
@@ -225,7 +239,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
               </A11yText>
               {rugi ? (
                 <A11yText variant="caption" bold color={palette.dangerText} style={{ marginTop: 4 }}>
-                  Rugi {formatRp(rugi)} per {item.unitLabel} setelah biaya lain
+                  Rugi {formatRp(rugi)} per {item.unitLabel} setelah biaya lain{estimate}
                 </A11yText>
               ) : null}
               <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 4 }}>
@@ -234,16 +248,17 @@ export const MenuAndRecipeScreen: React.FC = () => {
                   .join(' • ')}
               </A11yText>
             </Pressable>
-            {canRestock ? (
+            {actions.length ? (
               // Tombol untuk pengguna awas; TalkBack memakai menu Tindakan pada kartu
-              <View importantForAccessibility="no-hide-descendants" aria-hidden accessibilityElementsHidden>
-                <A11yButton
-                  compact
-                  variant="outline"
-                  label="Catat Belanja Stok"
-                  onPress={() => setRestockItem(item)}
-                  style={{ marginTop: -4, marginBottom: 12, alignSelf: 'flex-start' }}
-                />
+              <View
+                importantForAccessibility="no-hide-descendants"
+                aria-hidden
+                accessibilityElementsHidden
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -4, marginBottom: 12 }}
+              >
+                {actions.map((a) => (
+                  <A11yButton key={a.key} compact variant="outline" label={a.label} onPress={a.onPress} />
+                ))}
               </View>
             ) : null}
             </View>
@@ -278,6 +293,15 @@ export const MenuAndRecipeScreen: React.FC = () => {
       </ScrollView>
 
       <RestockGoodSheet item={restockItem} onClose={() => setRestockItem(null)} />
+      <CostExplainSheet
+        title={explain?.title ?? null}
+        lines={explain?.lines ?? []}
+        onClose={() => setExplain(null)}
+        onOpenOverhead={() => {
+          setExplain(null);
+          router.push('/biaya-lain');
+        }}
+      />
       <MenuItemEditor
         visible={editorOpen}
         item={editingItem}

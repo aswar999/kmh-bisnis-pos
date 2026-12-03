@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoState, DEMO_SCENARIOS } from '../src/data/demoScenarios';
-import { checkMonthlyAnswer, computeOverhead } from '../src/utils/overhead';
+import { breakEvenPrice, checkMonthlyAnswer, computeOverhead, explainItemCost } from '../src/utils/overhead';
 
 // Pertengahan bulan supaya simulasi punya beberapa hari catatan
 const NOW = Date.parse('2026-12-20T12:00:00+07:00');
@@ -111,4 +111,72 @@ test('hibah dan pinjaman tidak ikut omzet; bunga pinjaman ikut biaya lain', () =
   );
   assert.equal(r.revenueMonthly, noFunding.revenueMonthly);
   assert.ok(r.sources.some((x) => x.key === 'bunga_pinjaman'), 'bunga KUR dihitung');
+});
+
+test('hari ini dan hari pertama mencatat yang belum penuh tidak dihitung sebagai hari penuh', () => {
+  const t = Date.parse('2026-11-20T15:00:00+07:00');
+  const full = createDemoState('produk', t);
+  const day = (n: number) => {
+    const d = new Date(t - n * 86_400_000);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+  // Mulai mencatat 4 hari lalu jam 12 siang
+  const since = day(4) + 12 * 3_600_000;
+  const s = { ...full, sales: full.sales.filter((x) => Date.parse(x.createdAt) >= since) };
+  const r = computeOverhead(s, t);
+  assert.equal(r.daysOfData, 3, 'hari pertama (setengah hari) dan hari ini tidak dihitung');
+  const counted = s.sales.filter((x) => Date.parse(x.createdAt) >= day(3) && Date.parse(x.createdAt) < day(0));
+  const revenue = counted.reduce((a, x) => a + x.totalAmount, 0);
+  assert.equal(r.revenueMonthly, Math.round((revenue * 30) / 3));
+
+  const onlyToday = { ...full, sales: full.sales.filter((x) => Date.parse(x.createdAt) >= day(0)) };
+  const r2 = computeOverhead(onlyToday, t);
+  assert.equal(r2.daysOfData, 1);
+  assert.ok(r2.warnings.some((w) => w.includes('lebih tepat mulai besok')));
+});
+
+test('biaya sekali bayar tidak dihitung sebagai biaya bulanan', () => {
+  const t = Date.parse('2026-11-20T15:00:00+07:00');
+  const s = createDemoState('produk', t);
+  const base = computeOverhead(s, t).totalMonthly;
+  const renov = {
+    id: 'led-renov',
+    createdAt: new Date(t - 3 * 86_400_000).toISOString(),
+    direction: 'out' as const,
+    activity: 'operasi' as const,
+    category: 'lainnya' as const,
+    unitId: 'all',
+    walletId: 'wal-bank',
+    amount: 3_000_000,
+    description: 'Renovasi meja bar',
+    recordedBy: 'uji',
+  };
+  assert.equal(computeOverhead({ ...s, cashLedger: [{ ...renov, oneOff: true }, ...s.cashLedger] }, t).totalMonthly, base);
+  assert.equal(computeOverhead({ ...s, cashLedger: [renov, ...s.cashLedger] }, t).totalMonthly, base + 3_000_000);
+});
+
+test('penjelasan Kenapa rugi menjumlah dengan benar dan memberi jalan keluar', () => {
+  const t = Date.parse('2026-11-20T15:00:00+07:00');
+  for (const id of ['jasa', 'campuran_besar', 'campuran'] as const) {
+    const s = createDemoState(id, t);
+    const r = computeOverhead(s, t);
+    r.items.forEach((c) => {
+      const item = s.catalog.find((x) => x.id === c.itemId)!;
+      const lines = explainItemCost(r, c, item);
+      assert.ok(lines[0].startsWith('Harga jual'), `${c.name}: mulai dari harga`);
+      if (c.fullCost === null) return;
+      assert.equal(c.fullCost, (c.materialCost ?? 0) + c.shareAmount + c.overheadPerUnit);
+      if (c.netProfit! < 0) {
+        assert.ok(lines.some((l) => l.includes('kurang')), `${c.name}: menyebut kekurangan`);
+        const min = breakEvenPrice(r, c, item.operatorSharePercent);
+        if (min) {
+          const overhead = c.basis === 'harga' ? min * r.overheadRate : c.overheadPerUnit;
+          assert.ok(min - (c.materialCost ?? 0) - (min * item.operatorSharePercent) / 100 - overhead >= -1, `${c.name}: harga impas menutup modal`);
+          assert.ok(lines.some((l) => l.includes('naikkan harga')));
+        }
+      }
+      if (c.basis === 'durasi') assert.ok(lines.some((l) => l.includes('per menit')));
+    });
+  }
 });

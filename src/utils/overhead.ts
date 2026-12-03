@@ -1,6 +1,6 @@
 import { CashCategory, CatalogMenuItem, KmhAppState, OverheadSettings } from '../types/models';
 import { depreciationInPeriod, expenseInPeriod, isActiveSale } from './accounting';
-import { labelKategoriKas, resolveMenuItemHppAndRecommendation } from './formatters';
+import { formatRp, labelKategoriKas, resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 
 /**
@@ -103,7 +103,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   const byCat = new Map<CashCategory, number>();
   // Sewa setahun yang dibayar di muka hanya dihitung bagian 30 hari ini.
   state.cashLedger
-    .filter((l) => l.direction === 'out' && OVERHEAD_CATEGORIES.includes(l.category))
+    .filter((l) => l.direction === 'out' && !l.oneOff && OVERHEAD_CATEGORIES.includes(l.category))
     .forEach((l) => {
       const part = expenseInPeriod(l, fromIso, toIso);
       if (part > 0) byCat.set(l.category, (byCat.get(l.category) || 0) + part);
@@ -140,10 +140,36 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   }
   const totalMonthly = sources.reduce((a, s) => a + s.amount, 0);
 
-  // 4. Penjualan 30 hari terakhir, disetarakan ke sebulan
-  const sales = state.sales.filter((s) => isActiveSale(s) && isDelivered(s) && inWindow(recognitionDate(s)));
-  const earliest = sales.reduce((m, s) => Math.min(m, new Date(recognitionDate(s)).getTime()), now);
-  const daysOfData = sales.length ? Math.max(1, Math.min(WINDOW_DAYS, Math.ceil((now - earliest) / DAY))) : 0;
+  // 4. Penjualan 30 hari terakhir, disetarakan ke sebulan. Hanya hari yang sudah selesai:
+  //    hari ini belum selesai, dan hari pertama mencatat biasanya hanya sebagian hari.
+  const startOfDay = (t: number) => {
+    const d = new Date(t);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+  const timeOf = (s: (typeof state.sales)[number]) => new Date(recognitionDate(s)).getTime();
+  const windowSales = state.sales.filter((s) => isActiveSale(s) && isDelivered(s) && inWindow(recognitionDate(s)));
+  const today = startOfDay(now);
+  const finished = windowSales.filter((s) => timeOf(s) < today);
+  const onlyToday = windowSales.length > 0 && finished.length === 0;
+  let sales = onlyToday ? windowSales : finished;
+  let startT = from;
+  const firstSale = sales.reduce((m, s) => Math.min(m, timeOf(s)), now);
+  const firstDay = startOfDay(firstSale);
+  if (!onlyToday && firstDay > from) {
+    // Mulai mencatat di tengah jendela 30 hari: lewati hari pertama bila ada hari lain
+    const later = sales.filter((s) => timeOf(s) >= firstDay + DAY);
+    if (later.length) {
+      sales = later;
+      startT = firstDay + DAY;
+    } else startT = firstDay;
+  }
+  const endT = onlyToday ? now : today;
+  const daysOfData = !sales.length
+    ? 0
+    : onlyToday
+    ? 1
+    : Math.max(1, Math.min(WINDOW_DAYS, Math.round((endT - Math.max(startT, from)) / DAY)));
   const scale = daysOfData ? WINDOW_DAYS / daysOfData : 0;
   const soldQty = new Map<string, number>();
   let revenue = 0;
@@ -216,6 +242,8 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
 
   const warnings: string[] = [];
   if (!sales.length) warnings.push('Belum ada penjualan 30 hari terakhir, jadi biaya belum bisa dibagi ke menu.');
+  else if (onlyToday)
+    warnings.push('Penjualan baru tercatat hari ini, dan hari ini belum selesai. Hasil ini perkiraan kasar dan lebih tepat mulai besok.');
   else if (daysOfData < MIN_RELIABLE_DAYS)
     warnings.push(`Catatan penjualan baru ${daysOfData} hari. Hasil ini perkiraan sementara dan makin tepat setelah dua minggu.`);
   if (revenueMonthly > 0 && overheadRate > 0.4 && totalMonthly <= revenueMonthly)
@@ -267,4 +295,81 @@ export function checkMonthlyAnswer(value: number, label: string, revenueMonthly:
   if (revenueMonthly > 0 && value > revenueMonthly * 3)
     return `${label} lebih dari tiga kali omzet sebulan. Periksa lagi angkanya.`;
   return null;
+}
+
+/** Harga terendah supaya menu ini tidak rugi setelah bahan, bagi hasil, dan biaya lain. */
+export function breakEvenPrice(r: OverheadResult, c: ItemCost, sharePercent: number): number | null {
+  if (c.materialCost === null) return null;
+  const share = sharePercent / 100;
+  const denom = c.basis === 'harga' ? 1 - share - r.overheadRate : 1 - share;
+  if (denom <= 0.02) return null;
+  const fixed = c.basis === 'harga' ? c.materialCost : c.materialCost + c.overheadPerUnit;
+  return Math.ceil(fixed / denom / 500) * 500;
+}
+
+/**
+ * Penjelasan modal penuh satu menu dalam kalimat pendek, untuk tindakan "Kenapa rugi?".
+ * Urutan sama dengan cara menghitungnya, supaya pengguna bisa mengikuti dan memeriksa.
+ */
+export function explainItemCost(
+  r: OverheadResult,
+  c: ItemCost,
+  item: { operatorSharePercent: number; kind: CatalogMenuItem['kind'] }
+): string[] {
+  const rp = (v: number) => formatRp(v >= 1_000_000 ? round(v, 1000) : Math.round(v));
+  const out: string[] = [];
+  out.push(`Harga jual ${formatRp(c.price)} per ${c.unitLabel}.`);
+  const costLabel = item.kind === 'barang_jadi' ? 'Modal beli barang' : 'Modal bahan';
+  if (c.materialCost === null) {
+    out.push(`${costLabel} belum diisi, jadi modal penuh belum bisa dihitung. Isi komposisi atau modal barang di menu ini.`);
+    return out;
+  }
+  out.push(`${costLabel} ${formatRp(c.materialCost)}.`);
+  if (c.shareAmount > 0) out.push(`Bagi hasil petugas ${item.operatorSharePercent} persen: ${formatRp(c.shareAmount)}.`);
+  const total = rp(r.totalMonthly);
+  if (c.basis === 'durasi' && r.perMinute > 0) {
+    const minutes = Math.round(c.overheadPerUnit / r.perMinute);
+    out.push(
+      `Bagian biaya lain ${formatRp(c.overheadPerUnit)}. Biaya lain ${total} sebulan dibagi menurut lama pengerjaan: ${formatRp(Math.round(r.perMinute))} per menit, dikali ${minutes} menit.`
+    );
+  } else if (c.basis === 'rata') {
+    out.push(`Bagian biaya lain ${formatRp(c.overheadPerUnit)}. Biaya lain ${total} sebulan dibagi rata ke sekitar ${r.unitsMonthly} penjualan sebulan.`);
+  } else {
+    const pct = Math.round(r.overheadRate * 100);
+    out.push(
+      `Bagian biaya lain ${formatRp(c.overheadPerUnit)}. Biaya lain ${total} sebulan adalah ${pct} persen dari omzet sekitar ${rp(r.revenueMonthly)} sebulan, jadi setiap penjualan ikut menanggung ${pct} persen dari harganya.`
+    );
+  }
+  const full = c.fullCost as number;
+  const net = c.netProfit as number;
+  out.push(
+    net < 0
+      ? `Modal penuhnya ${formatRp(full)}, jadi setiap penjualan kurang ${formatRp(-net)}.`
+      : `Modal penuhnya ${formatRp(full)}, jadi setiap penjualan untung bersih ${formatRp(net)}.`
+  );
+  const top = [...r.sources].sort((a, b) => b.amount - a.amount).slice(0, 3);
+  if (top.length) out.push(`Biaya lain terbesar: ${top.map((x) => `${x.label.toLowerCase()} ${rp(x.amount)}`).join(', ')}.`);
+  if (net < 0) {
+    const ways: string[] = [];
+    if (r.revenueMonthly > 0 && r.totalMonthly >= r.revenueMonthly)
+      out.push('Biaya lain sudah lebih besar dari seluruh omzet, jadi menaikkan harga saja tidak cukup.');
+    const minPrice = breakEvenPrice(r, c, item.operatorSharePercent);
+    if (minPrice) ways.push(`naikkan harga menjadi sekitar ${formatRp(minPrice)} atau lebih`);
+    if (r.breakEvenRevenueMonthly && r.breakEvenRevenueMonthly > r.revenueMonthly)
+      ways.push(`tambah penjualan sampai omzet sekitar ${rp(r.breakEvenRevenueMonthly)} sebulan, sekarang sekitar ${rp(r.revenueMonthly)}`);
+    // Upah pemilik bukan biaya yang disarankan untuk dipotong
+    const cuttable = top.find((x) => x.key !== 'upah-pemilik' && x.key !== 'penyusutan');
+    if (cuttable) ways.push(`tekan biaya terbesar, yaitu ${cuttable.label.toLowerCase()}`);
+    if (ways.length) {
+      out.push(`Supaya tidak rugi, ${ways[0]}.`);
+      ways.slice(1).forEach((w) => out.push(`Cara lain, ${w}.`));
+    }
+  }
+  if (r.provisional)
+    out.push(
+      r.daysOfData <= 1
+        ? 'Ini perkiraan kasar karena penjualan baru tercatat satu hari. Angkanya makin tepat setelah dua minggu.'
+        : `Ini perkiraan sementara karena penjualan baru tercatat ${r.daysOfData} hari. Angkanya makin tepat setelah dua minggu.`
+    );
+  return out;
 }

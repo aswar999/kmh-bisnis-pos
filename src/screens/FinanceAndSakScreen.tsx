@@ -35,6 +35,9 @@ const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: stri
   { id: 'prive_pemilik', act: 'pendanaan', label: 'Ambil Uang untuk Pribadi (Prive)' },
 ];
 
+/** Biaya yang bisa rutin atau sekali bayar (renovasi, perbaikan besar, pasang spanduk). */
+const MAYBE_ONE_OFF: CashCategory[] = ['lainnya', 'kemasan_umum', 'transport_logistik'];
+
 /** Biaya yang biasa dibayar di muka untuk beberapa bulan. */
 const PREPAYABLE: CashCategory[] = ['sewa_dan_bazar', 'listrik_internet_air', 'lainnya'];
 
@@ -124,6 +127,8 @@ export const FinanceAndSakScreen: React.FC = () => {
   // Masa manfaat alat (bulan) untuk penyusutan; 0 = tidak disusutkan
   const [assetLifeMonths, setAssetLifeMonths] = useState<number>(48);
   const [coversMonths, setCoversMonths] = useState<number>(1);
+  const [oneOff, setOneOff] = useState(false);
+  const isOneOff = cashModalDir === 'out' && oneOff && MAYBE_ONE_OFF.includes(cashCategory);
   const [interestInput, setInterestInput] = useState<string>('');
 
   // Modal Transfer Antar Dompet
@@ -173,6 +178,8 @@ export const FinanceAndSakScreen: React.FC = () => {
     }
     setCashAmountInput('');
     setInterestInput('');
+    setOneOff(false);
+    setCoversMonths(1);
     setCashDescInput('');
   };
 
@@ -215,9 +222,11 @@ export const FinanceAndSakScreen: React.FC = () => {
       description: cashDescInput.trim() || labelKategoriKas(cashCategory),
       recordedBy: 'Bendahara',
       usefulLifeMonths: cashCategory === 'pembelian_alat_aset' ? assetLifeMonths : undefined,
-      coversMonths: cashModalDir === 'out' && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? coversMonths : undefined,
+      coversMonths: cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? coversMonths : undefined,
+      oneOff: isOneOff || undefined,
     });
     setCoversMonths(1);
+    setOneOff(false);
     setCashModalDir(null);
     notify(
       cashModalDir === 'in' ? 'Uang masuk berhasil dicatat' : 'Uang keluar berhasil dicatat',
@@ -944,7 +953,25 @@ export const FinanceAndSakScreen: React.FC = () => {
               </>
             ) : null}
 
-            {cashModalDir === 'out' && PREPAYABLE.includes(cashCategory) ? (
+            {cashModalDir === 'out' && MAYBE_ONE_OFF.includes(cashCategory) ? (
+              <>
+                <A11yChoice<string>
+                  label="Biaya ini rutin atau sekali saja?"
+                  value={oneOff ? 'sekali' : 'rutin'}
+                  onChange={(v) => setOneOff(v === 'sekali')}
+                  options={[
+                    { value: 'rutin', label: 'Rutin, ada setiap bulan' },
+                    { value: 'sekali', label: 'Sekali saja, mis. renovasi atau perbaikan' },
+                  ]}
+                />
+                {oneOff ? (
+                  <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: -8, marginBottom: 12 }}>
+                    Tetap mengurangi laba bulan ini, tapi tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain, jadi modal penuh menu tidak ikut naik.
+                  </A11yText>
+                ) : null}
+              </>
+            ) : null}
+            {cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) ? (
               <A11yChoice<string>
                 label="Dibayar untuk berapa bulan?"
                 horizontal
@@ -958,7 +985,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 ]}
               />
             ) : null}
-            {cashModalDir === 'out' && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? (
+            {cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? (
               <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: -8, marginBottom: 12 }}>
                 Dibebankan rata {coversMonths} bulan, jadi laporan bulan ini tidak terlihat rugi besar. Sisanya tercatat
                 sebagai sewa dibayar di muka di neraca.
