@@ -9,7 +9,7 @@ Rekaman asli tidak disimpan di repo. Unduh pratinjau MP3 berikut ke satu folder 
 
 Jalankan (butuh: pip install miniaudio numpy):
   python tools/sounds/cut-recordings.py <folder-rekaman> [folder-tujuan] [--taps]
-Tanpa --taps: menulis remove.wav, saved.wav, paid.wav ke assets/sounds.
+Tanpa --taps: menulis add.wav, remove.wav, saved.wav, paid.wav ke assets/sounds.
 Dengan --taps: menulis calon suara "tambah barang" (tap-*.wav) untuk dipilih.
 """
 import os
@@ -117,7 +117,10 @@ def main():
         write(out, 'tap-9', shape(cut(p2, s, 0.12), fade_out=0.05), 0.3)
         return
 
-    # Pilihan pemilik (3 Desember 2026): Kurangi C, Tersimpan B, Lunas B
+    # Pilihan pemilik (3 Desember 2026): Tambah I, Kurangi C, Tersimpan B, Lunas B
+    p2 = highpass(load(raw, 'pencil2'), 200)
+    s = onset(p2, 0, 0.39)
+    write(out, 'add', shape(cut(p2, s, 0.12), fade_out=0.05), 0.3)
     s = best_windows(taps, 44.09, 53.69, 0.35, 1)[0]
     write(out, 'remove', shape(cut(taps, s, 0.35), fade_in=0.01, fade_out=0.08), 0.33)
     s = best_windows(taps, 5.28, 21.38, 0.45, 1)[0]

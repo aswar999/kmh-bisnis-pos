@@ -7,7 +7,7 @@ import { UiSounds } from '../../modules/ui-sounds';
  * Suara dan getar untuk hasil tindakan, mengikuti pola infiApp.
  * - Suara bercampur dengan TalkBack dan ikut jalur suara aktif (headset Bluetooth).
  * - Ikut mode senyap HP. Getar tetap jalan untuk pengguna Tuli atau saat suara dimatikan.
- * - Suara dibuat oleh tools/sounds/generate-sounds.js.
+ * - Sumber suara: assets/sounds/CREDITS.md (rekaman CC0 dan tools/sounds/system-sounds.js).
  */
 const SOURCES = {
   add: require('../../assets/sounds/add.wav'),
