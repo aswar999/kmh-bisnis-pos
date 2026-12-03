@@ -320,6 +320,8 @@ export const LiveKasirScreen: React.FC = () => {
   const lastRecordedSale = state.sales[0] || null;
   /** Jasa dengan bagi hasil perlu tahu siapa yang mengerjakan. */
   const needsWorker = (item: CatalogMenuItem) => item.kind === 'jasa_layanan' || item.operatorSharePercent > 0;
+  const editingItem = editingCartItemId ? state.catalog.find((c) => c.id === editingCartItemId) : undefined;
+  const editingNeedsWorker = editingItem ? needsWorker(editingItem) : false;
 
   const swipeSummarySpokenText =
     totalItemsCount === 0
@@ -484,7 +486,11 @@ export const LiveKasirScreen: React.FC = () => {
                   inCart
                     ? [
                         { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
-                        { key: 'petugas', label: 'Atur petugas dan catatan', onPress: () => openLineDetailModal(inCart) },
+                        {
+                          key: 'petugas',
+                          label: needsWorker(item) ? 'Atur petugas dan catatan' : 'Tulis catatan',
+                          onPress: () => openLineDetailModal(inCart),
+                        },
                         { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
                       ]
                     : []
@@ -552,14 +558,21 @@ export const LiveKasirScreen: React.FC = () => {
                   {/* Petugas hanya untuk jasa (bagi hasil); barang cukup lewat menu Tindakan */}
                   <View style={[styles.rowBetween, { marginTop: 8 }]} {...(needsWorker(item) ? {} : dupHidden)}>
                     <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} a11yHidden={srOn}>
-                      Petugas: {inCart.operatorName || '-'}
-                      {inCart.note ? ` | Catatan: ${inCart.note}` : ''}
+                      {needsWorker(item)
+                        ? `Petugas: ${inCart.operatorName || '-'}${inCart.note ? `. Catatan: ${inCart.note}` : ''}`
+                        : inCart.note
+                          ? `Catatan: ${inCart.note}`
+                          : ''}
                     </A11yText>
                     <A11yButton
                       compact
                       variant="secondary"
-                      label="Petugas / Catatan"
-                      accessibilityLabel={`Ganti petugas atau catatan untuk ${item.shortSpokenName}`}
+                      label={needsWorker(item) ? 'Petugas / Catatan' : 'Catatan'}
+                      accessibilityLabel={
+                        needsWorker(item)
+                          ? `Ganti petugas atau catatan untuk ${item.shortSpokenName}`
+                          : `Tulis catatan untuk ${item.shortSpokenName}`
+                      }
                       onPress={() => openLineDetailModal(inCart)}
                     />
                   </View>
@@ -647,14 +660,16 @@ export const LiveKasirScreen: React.FC = () => {
             ]}
           >
             <A11yText variant="section" isHeader style={{ marginBottom: 12 }}>
-              Pilih Petugas Bagi Hasil & Catatan Pesanan
+              {editingNeedsWorker ? 'Petugas dan Catatan' : 'Catatan Pesanan'}
             </A11yText>
 
+            {editingNeedsWorker ? (
             <A11yText variant="body" bold style={{ marginBottom: 8 }}>
               Petugas yang Melayani:
             </A11yText>
+            ) : null}
             <View style={styles.wrapRow}>
-              {state.operators.map((op) => (
+              {(editingNeedsWorker ? state.operators : []).map((op) => (
                 <A11yButton
                   key={op.id}
                   compact

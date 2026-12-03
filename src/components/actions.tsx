@@ -130,7 +130,8 @@ export function useActionSheet(): Sheet {
 
 /** Props untuk elemen yang punya tindakan: menu Tindakan TalkBack + tekan lama. */
 export function actionProps(sheet: Sheet, title: string, actions: ItemAction[]) {
-  if (!actions.length) return {};
+  // Kosongkan secara tegas: bila prop dihapus begitu saja, Android bisa menyimpan tindakan lama.
+  if (!actions.length) return { accessibilityActions: [], onAccessibilityAction: undefined, onLongPress: undefined };
   return {
     accessibilityActions: actions.map((a) => ({ name: a.key, label: a.label })),
     onAccessibilityAction: (e: AccessibilityActionEvent) => {
