@@ -143,7 +143,7 @@ export const SalesHistorySheet: React.FC<{
                   accessibilityLabel={`Nota ${sale.invoiceNumber}${isVoid ? ', dibatalkan' : sale.fulfillment === 'pesanan' ? ', pesanan belum diserahkan' : ''}, ${formatRpLisan(sale.totalAmount)}, ${labelMetodeBayar(sale.paymentMethod)}${sale.remainingDebt > 0 ? `, sisa piutang ${formatRpLisan(sale.remainingDebt)}` : ''}. ${formatWaktuSingkat(sale.createdAt)}. ${describeItems(sale)}`}
                 ><A11yGroup>
                 <A11yText variant="subheading">
-                  {sale.invoiceNumber} {isVoid ? '(BATAL)' : sale.fulfillment === 'pesanan' ? '(PESANAN, belum diserahkan)' : ''}
+                  {sale.invoiceNumber} {isVoid ? '(dibatalkan)' : sale.fulfillment === 'pesanan' ? '(pesanan, belum diserahkan)' : ''}
                 </A11yText>
                 <A11yText variant="body">
                   {formatRp(sale.totalAmount)}, {labelMetodeBayar(sale.paymentMethod)}

@@ -70,6 +70,7 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
   const [newUnitName, setNewUnitName] = useState('');
   const [unitErr, setUnitErr] = useState('');
   const [bugReportOpen, setBugReportOpen] = useState(false);
+  const [devOpen, setDevOpen] = useState(false);
   const [newUnitType, setNewUnitType] = useState<BusinessUnitType>('campuran');
 
   const [scannedDevices, setScannedDevices] = useState<PairedBluetoothPrinter[]>([]);
@@ -89,7 +90,7 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
       sheetsConfig.oauthClientIdAndroid.trim() || sheetsConfig.oauthClientIdWeb.trim();
     if (!clientId) {
       const msg =
-        'Masuk dengan Google belum disiapkan. Isi Client ID Google atau token akses di kolom pengembang.';
+        'Masuk dengan Google belum disiapkan. Fitur ini belum aktif di versi ini. Hubungi tim lewat Tiket Bantuan.';
       setSyncStatusMsg(msg);
       notify(msg, 'error');
       return;
@@ -519,16 +520,8 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
           </A11yText>
         ) : null}
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
-          Terhubung langsung ke sheets.googleapis.com tanpa Google Apps Script (bebas cold-start). Mendukung deteksi hak akses Pengamat (Viewer) vs Pengurus (Editor) otomatis dari Google Drive.
+          Simpan salinan data usaha ke Google Sheets di akun Google Anda, supaya aman bila HP hilang atau rusak. Orang yang hanya diberi izin melihat file itu bisa membaca laporan tanpa bisa mengubah data.
         </A11yText>
-
-        <A11yField
-          label="Client ID Google (untuk pengembang)"
-          helperText="Opsional untuk tombol Login Google satu ketuk"
-          placeholder="xxxx.apps.googleusercontent.com"
-          value={sheetsConfig.oauthClientIdAndroid}
-          onChangeText={(v) => updateSheetsConfig({ oauthClientIdAndroid: v })}
-        />
 
         <A11yButton
           compact
@@ -538,12 +531,33 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
           style={{ marginBottom: 12 }}
         />
 
-        <A11yField
-          label="Token Akses Google (untuk pengembang)"
-          placeholder="ya29.a0..."
-          value={sheetsConfig.accessToken}
-          onChangeText={(v) => updateSheetsConfig({ accessToken: v, accessTokenExpiresAt: undefined })}
+        <A11yButton
+          compact
+          variant="outline"
+          role="switch"
+          selected={devOpen}
+          label={devOpen ? 'Sembunyikan Pengaturan Pengembang' : 'Pengaturan Pengembang'}
+          onPress={() => setDevOpen((v) => !v)}
+          style={{ marginBottom: 12 }}
         />
+        {devOpen ? (
+          <>
+            <A11yField
+              label="Client ID Google"
+              helperText="Hanya untuk pengembang aplikasi. Pengguna biasa tidak perlu mengisi."
+              placeholder="xxxx.apps.googleusercontent.com"
+              value={sheetsConfig.oauthClientIdAndroid}
+              onChangeText={(v) => updateSheetsConfig({ oauthClientIdAndroid: v })}
+            />
+            <A11yField
+              label="Token Akses Google"
+              helperText="Hanya untuk pengembang aplikasi."
+              placeholder="ya29.a0..."
+              value={sheetsConfig.accessToken}
+              onChangeText={(v) => updateSheetsConfig({ accessToken: v, accessTokenExpiresAt: undefined })}
+            />
+          </>
+        ) : null}
 
         <A11yField
           label="Link atau ID Google Spreadsheet"
@@ -675,9 +689,9 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
             compact
             variant="secondary"
             disabled={downloadPct !== null}
-            label="Cek Pembaruan di GitHub"
+            label="Cek Pembaruan"
             onPress={async () => {
-              setUpdateStatusMsg('Memeriksa rilis terbaru di GitHub...');
+              setUpdateStatusMsg('Memeriksa versi terbaru...');
               const info = await checkForAppUpdates();
               setUpdateCheckInfo(info.hasUpdate ? info : null);
               setUpdateStatusMsg(info.message);

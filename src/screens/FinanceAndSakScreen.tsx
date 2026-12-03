@@ -306,7 +306,7 @@ export const FinanceAndSakScreen: React.FC = () => {
           <table>
             <tr><td>Pendapatan Usaha Bersih (Omzet)</td><td class="num">${formatRp(report.netRevenue)}</td></tr>
             <tr><td>Dikurangi: Modal Barang Terjual (HPP) dan Bahan Susut</td><td class="num">(${formatRp(report.totalCogsHpp)})</td></tr>
-            <tr><td><strong>Laba Kotor (Gross Profit)</strong></td><td class="num">${formatRp(report.grossProfit)}</td></tr>
+            <tr><td><strong>Laba Kotor</strong></td><td class="num">${formatRp(report.grossProfit)}</td></tr>
             <tr><td>Ditambah: Pendapatan Lain</td><td class="num">${formatRp(report.otherIncome)}</td></tr>
             <tr><td>Dikurangi: Bagi Hasil Petugas / Mitra</td><td class="num">(${formatRp(report.operatorShareExpense)})</td></tr>
             ${report.staffAllowanceCost > 0 ? `<tr><td>Dikurangi: Jatah Gratis Karyawan (modal barang)</td><td class="num">(${formatRp(report.staffAllowanceCost)})</td></tr>` : ''}
@@ -350,7 +350,7 @@ export const FinanceAndSakScreen: React.FC = () => {
           { id: 'laba_rugi', label: 'Laba Rugi & Neraca' },
           { id: 'arus_kas', label: 'Arus Kas & Dompet' },
           { id: 'buku_kas', label: 'Uang Masuk/Keluar' },
-          { id: 'utang_piutang', label: 'Piutang PO & Bagi Hasil' },
+          { id: 'utang_piutang', label: 'Utang, Piutang, dan Bagi Hasil' },
         ].map((t) => (
           <A11yButton
             key={t.id}
@@ -428,7 +428,7 @@ export const FinanceAndSakScreen: React.FC = () => {
               bold
               color={report.netProfit >= 0 ? palette.successText : palette.dangerText}
             >
-              RINGKASAN LABA BERSIH USAHA
+              Ringkasan Laba Bersih Usaha
             </A11yText>
             <A11yText
               variant="title"
@@ -439,7 +439,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
             {report.hasEstimatedOrUnsetHpp ? (
               <A11yText variant="caption" color={palette.warnText} style={{ marginTop: 4 }}>
-                Catatan: Sebagian menu terjual masih memakai HPP Rp 0 (belum diisi). Isi komposisi bahan atau modal per item di tab Menu & Resep agar laba lebih akurat.
+                Catatan: sebagian barang yang terjual belum punya modal (tercatat Rp 0). Isi resep atau modal per barang di tab Menu supaya laba lebih tepat.
               </A11yText>
             ) : null}
           </A11yCard>
@@ -484,7 +484,7 @@ export const FinanceAndSakScreen: React.FC = () => {
               }
             />
             <LedgerRow
-              label="Laba Kotor (Gross Profit)"
+              label="Laba Kotor"
               value={formatRp(report.grossProfit)}
               bold
             />
@@ -599,7 +599,7 @@ export const FinanceAndSakScreen: React.FC = () => {
               label="Nilai Buku Peralatan Usaha (setelah penyusutan)"
               value={formatRp(report.equipmentAssetValue)}
             />
-            <LedgerRow label="TOTAL ASET USAHA" value={formatRp(report.totalAssets)} bold />
+            <LedgerRow label="Total Harta Usaha" value={formatRp(report.totalAssets)} bold />
             <LedgerRow
               label="Utang ke Pemasok dan Penitip"
               value={formatRp(report.totalPayablesSupplier)}
@@ -614,8 +614,8 @@ export const FinanceAndSakScreen: React.FC = () => {
             {report.loanPayable > 0 ? (
               <LedgerRow label="Sisa Pokok Pinjaman" value={formatRp(report.loanPayable)} />
             ) : null}
-            <LedgerRow label="TOTAL KEWAJIBAN" value={formatRp(report.totalLiabilities)} bold />
-            <LedgerRow label="EKUITAS / MODAL BERSIH" value={formatRp(report.netEquity)} bold />
+            <LedgerRow label="Total Utang" value={formatRp(report.totalLiabilities)} bold />
+            <LedgerRow label="Modal Bersih (Ekuitas)" value={formatRp(report.netEquity)} bold />
           </A11yCard>
 
           <A11yButton

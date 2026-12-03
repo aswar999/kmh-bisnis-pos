@@ -238,7 +238,7 @@ export const SupplyChainScreen: React.FC = () => {
                 <View style={[styles.stockBox, { backgroundColor: palette.bgElevated }]}>
                   <A11yText variant="body" bold>
                     Total Stok: {formatAngka(totalQty)} {mat.recipeUnit}{' '}
-                    {isLow ? '(STOK MENIPIS)' : ''}
+                    {isLow ? '(stok menipis)' : ''}
                   </A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
                     Gudang: {formatAngka(mat.stockBasecamp)} {mat.recipeUnit} | Toko/Stan: {formatAngka(mat.stockBooth)} {mat.recipeUnit}
