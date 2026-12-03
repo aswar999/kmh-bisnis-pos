@@ -52,7 +52,7 @@ export function extractSpreadsheetId(input: string): string {
 
 /**
  * Mengecek izin pengguna pada file Google Drive (Editor vs Viewer) secara langsung
- * lewat Google Drive REST API v3 agar hak akses mengikuti pengaturan berbagi Google Drive KMH.
+ * lewat Google Drive REST API v3 agar hak akses mengikuti pengaturan berbagi Google Drive pengguna.
  */
 export async function checkDrivePermissionRole(
   accessToken: string,
@@ -105,7 +105,7 @@ export async function checkDrivePermissionRole(
 }
 
 /**
- * Membuat file Google Spreadsheet baru langsung di Google Drive akun KMH
+ * Membuat file Google Spreadsheet baru langsung di Google Drive akun pengguna
  * menggunakan 1 panggilan langsung ke Google Sheets REST API v4 (tanpa Google Apps Script).
  */
 export async function createKmhSpreadsheetDirect(
@@ -153,7 +153,7 @@ export async function createKmhSpreadsheetDirect(
       ok: true,
       spreadsheetId: created.spreadsheetId,
       spreadsheetUrl: created.spreadsheetUrl,
-      message: 'Spreadsheet baru berhasil dibuat langsung di Google Drive KMH!',
+      message: 'Spreadsheet baru berhasil dibuat di Google Drive Anda',
     };
   } catch (err) {
     return { ok: false, message: `Kesalahan jaringan saat membuat Spreadsheet: ${String(err)}` };

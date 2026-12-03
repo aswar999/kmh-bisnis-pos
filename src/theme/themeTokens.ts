@@ -81,7 +81,7 @@ export function getThemePalette(theme: ContrastTheme): ThemePalette {
     };
   }
 
-  // Default: KMH Warm Accessible Light (rasio kontras WCAG 2.2 AA/AAA >= 7:1 untuk teks utama)
+  // Default: PeKa Warm Accessible Light (rasio kontras WCAG 2.2 AA/AAA >= 7:1 untuk teks utama)
   return {
     bgPage: '#F6F5F2',
     bgSurface: '#FFFFFF',

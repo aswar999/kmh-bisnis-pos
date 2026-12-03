@@ -2,7 +2,7 @@
 
 > *Kasir yang peka, usaha yang terbaca.*
 
-**PeKa** (Pembukuan Kas) adalah aplikasi khusus **kas usaha**, bukan pencatat keuangan pribadi atau rumah tangga. Isinya kasir, stok bahan, resep, dan pembukuan untuk **usaha apa pun** (produk maupun jasa), dirancang inklusif sejak awal: ramah **Android TalkBack**, *low vision*, dan *OpenDyslexic*. Lahir dari ekosistem **Komunitas Mata Hati (KMH)** Surabaya, sekeluarga dengan KoPiCek, TePi, PelUK, dan PelIT.
+**PeKa** (Kasir dan Pembukuan Usaha) adalah aplikasi khusus **kas usaha**, bukan pencatat keuangan pribadi atau rumah tangga. Isinya kasir, stok bahan, resep, dan pembukuan untuk **usaha apa pun** (produk maupun jasa), dirancang inklusif sejak awal: ramah **Android TalkBack**, *low vision*, lansia, dan pengguna yang belum lancar memakai HP. Tampilannya mengikuti pedoman infiApp: huruf Atkinson Hyperlegible, kontras teks minimal 7:1, tab bawah dengan ikon dan teks, serta pemberitahuan yang tampil, dibacakan, dan berbunyi. Dibuat oleh Aswar.
 
 
 ## Fitur Utama
@@ -46,4 +46,4 @@ npx expo run:android
 
 1. Buka Google Cloud Console (gratis), aktifkan **Google Sheets API** dan **Google Drive API**.
 2. Buat kredensial **OAuth 2.0 Client ID** bertipe Android (package: `org.komunitasmatahati.bisnispos`) / Web, lalu tempel Client ID ke tab **Printer & Cloud** di aplikasi.
-3. Tekan **Login dengan Akun Google**, lalu tekan **Buat Spreadsheet KMH Baru di Drive** (atau tempel link Spreadsheet yang sudah di-*share* ke anggota).
+3. Tekan **Login dengan Akun Google**, lalu tekan **Buat Spreadsheet Baru di Drive** (atau tempel link Spreadsheet yang sudah di-*share* ke anggota).

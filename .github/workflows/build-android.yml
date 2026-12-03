@@ -99,7 +99,7 @@ jobs:
           CI: '1'
         run: npx expo prebuild --platform android --clean
 
-      - name: Terapkan Keystore Tetap KMH (Agar In-App Update Mulus)
+      - name: Terapkan Keystore Tetap PeKa (Agar In-App Update Mulus)
         env:
           KMH_KEYSTORE_BASE64: ${{ secrets.KMH_KEYSTORE_BASE64 }}
           KMH_KEYSTORE_PASSWORD: ${{ secrets.KMH_KEYSTORE_PASSWORD }}
@@ -117,7 +117,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk ../kmh-bisnis-release-v${{ steps.appver.outputs.version }}.apk
+          cp app/build/outputs/apk/release/app-release.apk ../peka-release-v${{ steps.appver.outputs.version }}.apk
 
       - name: Compile APK Custom Expo Dev Client (Untuk Live Debugging Pengembang)
         if: ${{ github.event.inputs.build_target != 'release_only' }}
@@ -130,14 +130,14 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           # Dev Client memakai package id org.komunitasmatahati.bisnispos.dev (lihat plugins/withDevClientSuffix.js)
-          cp app/build/outputs/apk/debug/app-debug.apk ../kmh-bisnis-dev-client.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../peka-dev-client.apk
 
       - name: Unggah Artifact APK di Halaman Actions
         uses: actions/upload-artifact@v4
         with:
-          name: kmh-bisnis-apk-v${{ steps.appver.outputs.version }}
+          name: peka-apk-v${{ steps.appver.outputs.version }}
           path: |
-            kmh-bisnis-*.apk
+            peka-*.apk
           if-no-files-found: error
 
       - name: Terbitkan ke GitHub Releases (Untuk In-App Auto-Update)
@@ -148,8 +148,8 @@ jobs:
           name: PeKa — Kasir dan Pembukuan Usaha ${{ steps.appver.outputs.tag }}
           body: |
             Rilis otomatis **PeKa — Kasir dan Pembukuan Usaha (${{ steps.appver.outputs.tag }})**.
-            - **Untuk Pengurus, Kasir & Anggota KMH:** Unduh `kmh-bisnis-release-v${{ steps.appver.outputs.version }}.apk` (atau tekan tombol **Cek Pembaruan** langsung dari dalam aplikasi).
-            - **Untuk Live Debugging Pengembang:** Gunakan `kmh-bisnis-dev-client.apk` bersama `npx expo start --dev-client`. APK ini terpasang sebagai aplikasi terpisah (package `.dev`), jadi tidak menimpa APK rilis.
+            - **Untuk pemilik usaha dan kasir:** Unduh `peka-release-v${{ steps.appver.outputs.version }}.apk` (atau tekan tombol **Cek Pembaruan** langsung dari dalam aplikasi).
+            - **Untuk Live Debugging Pengembang:** Gunakan `peka-dev-client.apk` bersama `npx expo start --dev-client`. APK ini terpasang sebagai aplikasi terpisah (package `.dev`), jadi tidak menimpa APK rilis.
           files: |
-            kmh-bisnis-*.apk
+            peka-*.apk
           prerelease: false

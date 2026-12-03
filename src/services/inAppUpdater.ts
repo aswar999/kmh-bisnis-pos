@@ -159,7 +159,7 @@ export async function checkForAppUpdates(): Promise<AppUpdateInfo> {
       latestVersion: tagName,
       apkDownloadUrl: releaseApk.browser_download_url,
       releaseNotes: release.body || '',
-      message: `Tersedia versi baru ${tagName} di GitHub KMH.`,
+      message: `Tersedia PeKa versi baru ${tagName}.`,
     };
   } catch (err) {
     return {
@@ -201,7 +201,7 @@ export async function applyInAppUpdate(
     }
 
     try {
-      const targetUri = `${FileSystem.cacheDirectory}kmh-bisnis-update-${updateInfo.latestVersion.replace(/[^a-zA-Z0-9.-]/g, '')}.apk`;
+      const targetUri = `${FileSystem.cacheDirectory}peka-update-${updateInfo.latestVersion.replace(/[^a-zA-Z0-9.-]/g, '')}.apk`;
       let lastSpokenMilestone = 0;
 
       announceShort(`Mengunduh pembaruan ${updateInfo.latestVersion}`);
