@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as Print from 'expo-print';
 import { ReportPeriod, useKmhStore } from '../context/KmhStoreContext';
 import {
@@ -12,7 +12,7 @@ import {
   A11yText,
   useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
 import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models';
-import { ItemAction, runAction } from '../components/actions';
+import { actionProps, ItemAction, OptionsButton, runAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
 import { listPlaces, profitByPlace } from '../utils/eventShare';
 import { checkEquity } from '../utils/openingBalances';
@@ -112,6 +112,8 @@ export const FinanceAndSakScreen: React.FC = () => {
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
+  const actionSheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
   const router = useRouter();
   const { palette } = useAccessibleTheme();
 
@@ -784,9 +786,13 @@ export const FinanceAndSakScreen: React.FC = () => {
               const actions = [deliver, ...(s.remainingDebt > 0 ? receivableActions(s) : [])];
               return (
                 <A11yCard key={s.id}>
-                  <View
+                  <Pressable
                     accessible
+                    accessibilityRole="button"
                     accessibilityLabel={`Pesanan ${s.customerName || 'pelanggan'}, nota ${s.invoiceNumber}, total ${formatRpLisan(s.totalAmount)}, uang muka ${formatRpLisan(s.amountPaid)}${s.notes ? `. Catatan: ${s.notes}` : ''}`}
+                    accessibilityHint="Ketuk dua kali untuk membuka pilihan"
+                    onPress={() => actionSheet.open(`pesanan ${s.invoiceNumber}`, actions)}
+                    {...actionProps(actionSheet, `pesanan ${s.invoiceNumber}`, actions)}
                   ><A11yGroup>
                     <A11yText variant="subheading">
                       {s.customerName || 'Pelanggan'} ({s.invoiceNumber})
@@ -799,18 +805,9 @@ export const FinanceAndSakScreen: React.FC = () => {
                         Catatan: {s.notes}
                       </A11yText>
                     ) : null}
-                  </A11yGroup></View>
-                  <View style={[styles.wrapRow, { marginTop: 8 }]}>
-                    {actions.map((a, i) => (
-                      <A11yButton
-                        key={a.key}
-                        compact
-                        variant={i === 0 ? 'primary' : 'secondary'}
-                        label={a.label}
-                        onPress={() => runAction(a)}
-                        style={{ marginRight: 8, marginBottom: 6 }}
-                      />
-                    ))}
+                  </A11yGroup></Pressable>
+                  <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                    <OptionsButton title={`pesanan ${s.invoiceNumber}`} actions={actions} />
                   </View>
                 </A11yCard>
               );
@@ -827,9 +824,13 @@ export const FinanceAndSakScreen: React.FC = () => {
           ) : (
             unpaidPoSales.map((s) => (
               <A11yCard key={s.id}>
-                <View
+                <Pressable
                   accessible
+                  accessibilityRole="button"
                   accessibilityLabel={`${s.customerName || 'Pelanggan'}, nota ${s.invoiceNumber}, sisa belum dibayar ${formatRpLisan(s.remainingDebt)}${s.notes ? `. Catatan: ${s.notes}` : ''}`}
+                  accessibilityHint="Ketuk dua kali untuk membuka pilihan"
+                  onPress={() => actionSheet.open(s.customerName || s.invoiceNumber, receivableActions(s))}
+                  {...actionProps(actionSheet, s.customerName || s.invoiceNumber, receivableActions(s))}
                 ><A11yGroup>
                 <A11yText variant="subheading">
                   {s.customerName || 'Pelanggan'} ({s.invoiceNumber})
@@ -842,18 +843,9 @@ export const FinanceAndSakScreen: React.FC = () => {
                     Catatan: {s.notes}
                   </A11yText>
                 ) : null}
-                </A11yGroup></View>
-                <View style={[styles.wrapRow, { marginTop: 8 }]}>
-                  {receivableActions(s).map((a, i) => (
-                    <A11yButton
-                      key={a.key}
-                      compact
-                      variant={i === 0 ? 'primary' : 'secondary'}
-                      label={a.label}
-                      onPress={() => runAction(a)}
-                      style={{ marginRight: 8, marginBottom: 6 }}
-                    />
-                  ))}
+                </A11yGroup></Pressable>
+                <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <OptionsButton title={s.customerName || s.invoiceNumber} actions={receivableActions(s)} />
                 </View>
               </A11yCard>
             ))
@@ -861,41 +853,37 @@ export const FinanceAndSakScreen: React.FC = () => {
 
           {openingDebts.map((r) => {
             const rem = r.totalAmount - r.paidAmount;
+            const acts: ItemAction[] = [
+              { w: walletIdOfType(state.wallets, 'tunai'), label: 'Terima pelunasan tunai' },
+              { w: walletIdOfType(state.wallets, 'bank'), label: 'Terima pelunasan transfer' },
+            ].map((o) => ({
+              key: o.label,
+              label: o.label,
+              confirm: `Catat ${formatRp(rem)} dari ${r.customerName} masuk?`,
+              onPress: () => {
+                settleOpeningReceivable(r.id, rem, o.w);
+                notify(`Piutang ${r.customerName} dicatat lunas`, 'success', 'paid');
+              },
+            }));
             return (
               <A11yCard key={r.id}>
-                <View accessible accessibilityLabel={`${r.customerName}, piutang lama dari saldo awal, sisa ${formatRpLisan(rem)}`}>
+                <Pressable
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={`${r.customerName}, piutang lama dari saldo awal, sisa ${formatRpLisan(rem)}`}
+                  accessibilityHint="Ketuk dua kali untuk membuka pilihan"
+                  onPress={() => actionSheet.open(r.customerName, acts)}
+                  {...actionProps(actionSheet, r.customerName, acts)}
+                >
                   <A11yText variant="subheading" a11yHidden>
                     {r.customerName} (piutang lama)
                   </A11yText>
                   <A11yText variant="body" bold color={palette.warnText} a11yHidden>
                     Sisa Belum Dibayar: {formatRp(rem)}
                   </A11yText>
-                </View>
-                <View style={[styles.wrapRow, { marginTop: 8 }]}>
-                  {[
-                    { w: walletIdOfType(state.wallets, 'tunai'), label: 'Terima tunai' },
-                    { w: walletIdOfType(state.wallets, 'bank'), label: 'Terima transfer' },
-                  ].map((o, i) => (
-                    <A11yButton
-                      key={o.label}
-                      compact
-                      variant={i === 0 ? 'primary' : 'secondary'}
-                      label={o.label}
-                      accessibilityLabel={`${o.label} pelunasan ${r.customerName} ${formatRpLisan(rem)}`}
-                      onPress={() =>
-                        runAction({
-                          key: o.label,
-                          label: o.label,
-                          confirm: `Catat ${formatRp(rem)} dari ${r.customerName} masuk?`,
-                          onPress: () => {
-                            settleOpeningReceivable(r.id, rem, o.w);
-                            notify(`Piutang ${r.customerName} dicatat lunas`, 'success', 'paid');
-                          },
-                        })
-                      }
-                      style={{ marginRight: 8, marginBottom: 6 }}
-                    />
-                  ))}
+                </Pressable>
+                <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <OptionsButton title={r.customerName} actions={acts} />
                 </View>
               </A11yCard>
             );

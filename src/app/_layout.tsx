@@ -17,6 +17,7 @@ import { KmhStoreProvider, useKmhStore } from '../context/KmhStoreContext';
 import { announceShort, registerLiveBannerListener } from '../services/a11yFeedback';
 import { installGlobalErrorHandler, setCurrentScreen } from '../services/errorLog';
 import { FONT, TAB_BAR_HEIGHT } from '../theme/themeTokens';
+import { ActionsProvider } from '../components/actions';
 
 installGlobalErrorHandler();
 
@@ -104,7 +105,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AppErrorBoundary>
         <KmhStoreProvider>
+          <ActionsProvider>
             <RootStack />
+          </ActionsProvider>
         </KmhStoreProvider>
       </AppErrorBoundary>
     </SafeAreaProvider>

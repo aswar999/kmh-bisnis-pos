@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
   A11ySheetBackdrop,
@@ -13,6 +13,7 @@ import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '..
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 import { notify } from '../services/a11yFeedback';
 import { actorName, walletIdOfType } from '../utils/defaults';
+import { actionProps, ItemAction, OptionsButton, useActionSheet } from '../components/actions';
 
 export const SupplyChainScreen: React.FC = () => {
   const {
@@ -23,6 +24,7 @@ export const SupplyChainScreen: React.FC = () => {
     addRawMaterial,
     addSupplier,
   } = useKmhStore();
+  const actionSheet = useActionSheet();
   const { palette } = useAccessibleTheme();
 
   const [tab, setTab] = useState<'stok_bahan' | 'supplier' | 'riwayat_mutasi'>(
@@ -131,6 +133,12 @@ export const SupplyChainScreen: React.FC = () => {
     notify('Hasil hitung ulang stok disimpan', 'success');
   };
 
+  const matActions = (mat: RawMaterial): ItemAction[] => [
+    { key: 'belanja', label: 'Catat belanja masuk', onPress: () => openRestockModal(mat) },
+    { key: 'pindah', label: 'Pindah stok gudang dan toko', onPress: () => openTransfer(mat) },
+    { key: 'hitung', label: 'Hitung ulang stok atau catat bahan rusak', onPress: () => openOpname(mat) },
+  ];
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: palette.bgPage }}
@@ -224,9 +232,13 @@ export const SupplyChainScreen: React.FC = () => {
                   borderWidth: isLow ? 2.5 : 1.5,
                 }}
               >
-                <View
+                <Pressable
                   accessible
+                  accessibilityRole="button"
                   accessibilityLabel={`${mat.name}, stok ${formatAngka(totalQty)} ${mat.recipeUnit}${isLow ? ', stok menipis' : ''}. Gudang ${formatAngka(mat.stockBasecamp)}, toko ${formatAngka(mat.stockBooth)}`}
+                  accessibilityHint="Ketuk dua kali untuk mencatat belanja"
+                  onPress={() => openRestockModal(mat)}
+                  {...actionProps(actionSheet, mat.name, matActions(mat))}
                 ><A11yGroup>
                 <A11yText variant="subheading">
                   {mat.name} ({mat.code})
@@ -249,35 +261,10 @@ export const SupplyChainScreen: React.FC = () => {
                     </A11yText>
                   ) : null}
                 </View>
-                </A11yGroup></View>
+                </A11yGroup></Pressable>
 
-                <View
-                  style={[styles.wrapRow, { marginTop: 10 }]}
-                >
-                  <A11yButton
-                    compact
-                    variant="primary"
-                    label="Catat Belanja"
-                    accessibilityLabel={`Catat belanja masuk untuk ${mat.name}`}
-                    onPress={() => openRestockModal(mat)}
-                    style={{ marginRight: 8, marginBottom: 6 }}
-                  />
-                  <A11yButton
-                    compact
-                    variant="secondary"
-                    label="Pindah Stok"
-                    accessibilityLabel={`Pindah stok gudang dan toko untuk ${mat.name}`}
-                    onPress={() => openTransfer(mat)}
-                    style={{ marginRight: 8, marginBottom: 6 }}
-                  />
-                  <A11yButton
-                    compact
-                    variant="outline"
-                    label="Hitung Ulang Stok"
-                    accessibilityLabel={`Hitung ulang stok atau catat bahan rusak untuk ${mat.name}`}
-                    onPress={() => openOpname(mat)}
-                    style={{ marginBottom: 6 }}
-                  />
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <OptionsButton title={mat.name} actions={matActions(mat)} />
                 </View>
               </A11yCard>
             );

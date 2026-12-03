@@ -13,7 +13,7 @@ import { CatalogMenuItem, RecipeSop } from '../types/models';
 import { formatRp, formatRpLisan, resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 import { computeOverhead, explainItemCost } from '../utils/overhead';
 import { useRouter } from 'expo-router';
-import { ItemAction } from '../components/actions';
+import { actionProps, ItemAction, OptionsButton, useActionSheet } from '../components/actions';
 import { RestockGoodSheet } from '../components/RestockGoodSheet';
 import { CostExplainSheet } from '../components/CostExplainSheet';
 
@@ -30,6 +30,7 @@ const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
 export const MenuAndRecipeScreen: React.FC = () => {
   const { state, sheetsConfig } = useKmhStore();
   const router = useRouter();
+  const actionSheet = useActionSheet();
   const [restockItem, setRestockItem] = useState<CatalogMenuItem | null>(null);
   const [explain, setExplain] = useState<{ title: string; lines: string[] } | null>(null);
   // Modal penuh hanya ditampilkan setelah pemilik menghitung biaya lainnya
@@ -110,7 +111,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
             {overhead.provisional
               ? ` Ini perkiraan dari ${overhead.daysOfData} hari penjualan.`
               : ''}{' '}
-            Ketuk tombol Kenapa rugi di bawah menu itu.
+            Buka Pilihan pada menu itu, lalu pilih Kenapa rugi.
           </A11yText>
         ) : null}
 
@@ -188,6 +189,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
               lines: explainItemCost(overhead, cost, item),
             });
           const actions: ItemAction[] = [
+            ...(isReadOnlyViewer ? [] : [{ key: 'ubah', label: 'Ubah menu', onPress: () => openEditor(item) }]),
             ...(cost ? [{ key: 'kenapa', label: rugi ? 'Kenapa rugi?' : 'Rincian modal penuh', onPress: openExplain }] : []),
             ...(canRestock ? [{ key: 'belanja', label: 'Catat belanja stok', onPress: () => setRestockItem(item) }] : []),
           ];
@@ -213,6 +215,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
               }
               disabled={isReadOnlyViewer}
               onPress={() => openEditor(item)}
+              {...actionProps(actionSheet, item.name, actions)}
               style={({ pressed }) => [
                 styles.menuCard,
                 {
@@ -243,20 +246,9 @@ export const MenuAndRecipeScreen: React.FC = () => {
                   .join(' • ')}
               </A11yText>
             </A11yGroup></Pressable>
-            {actions.length ? (
-              <View
-                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -4, marginBottom: 12 }}
-              >
-                {actions.map((a) => (
-                  <A11yButton
-                    key={a.key}
-                    compact
-                    variant="outline"
-                    label={a.label}
-                    accessibilityLabel={`${a.label.replace('?', '')} ${item.name}`}
-                    onPress={a.onPress}
-                  />
-                ))}
+            {actions.length > 1 ? (
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: -4, marginBottom: 12 }}>
+                <OptionsButton title={item.name} actions={actions} />
               </View>
             ) : null}
             </View>

@@ -62,7 +62,7 @@ PeKa dipakai pengguna pembaca layar, pengguna low vision, lansia, orang yang kur
 **Susunan layar**
 - Navigasi utama: bilah bawah berisi tab dengan ikon dan teks, selalu terlihat. TalkBack membacakan posisinya ("Kasir, tab 1 dari 5").
 - Satu kolom. Urutan baca TalkBack sama dengan urutan di layar. Setiap layar dibuka dengan judul yang menjelaskan tujuannya.
-- Tindakan untuk item selalu berupa tombol yang terlihat dan bisa difokus, dengan label yang menyebut nama itemnya (mis. "Cetak ulang nota INV-..."). Jangan memakai menu Tindakan TalkBack atau tekan lama: banyak pengguna belum mahir memakai pembaca layar. Tombol yang sama persis dengan mengetuk kartunya boleh disembunyikan hanya saat pembaca layar aktif (`useDuplicateHidden`).
+- Tindakan untuk item: mengetuk baris menjalankan tindakan yang paling sering atau membuka lembar Pilihan. Tindakan lainnya lewat satu tombol "Pilihan" yang terlihat (`OptionsButton`), bukan deretan tombol. Menu Tindakan pembaca layar dan tekan lama hanya jalan pintas tambahan (`actionProps`) berisi tindakan yang sama; jangan ada tindakan yang hanya bisa lewat jalan pintas. Tombol yang sama persis dengan mengetuk barisnya disembunyikan hanya saat pembaca layar aktif (`useDuplicateHidden`).
 - Hasil tindakan ditampilkan di layar dan diumumkan sekaligus (`notify` di `src/services/a11yFeedback.ts`). Pesan gagal tetap tampil sampai ditutup.
 - Bahasa sehari-hari dan kalimat pendek. Istilah resmi (SAK EMKM, HPP, stok opname) dijelaskan di Glosarium, bukan dipakai sebagai judul.
 - Tindakan yang tidak bisa dibatalkan minta konfirmasi dulu.

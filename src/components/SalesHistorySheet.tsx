@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
   A11ySheetBackdrop,
@@ -10,7 +10,7 @@ import {
   useAccessibleTheme, A11yGroup } from './A11yPrimitives';
 import { SaleTransaction } from '../types/models';
 import { formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
-import { ItemAction, runAction } from './actions';
+import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden } from './actions';
 import { notify, confirmAction } from '../services/a11yFeedback';
 import { printSaleReceiptBluetooth } from '../services/bluetoothPrinter';
 
@@ -66,6 +66,8 @@ export const SalesHistorySheet: React.FC<{
     setReason('');
   };
 
+  const actionSheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
   const saleActions = (sale: SaleTransaction): ItemAction[] => [
     {
       key: 'cetak',
@@ -138,9 +140,14 @@ export const SalesHistorySheet: React.FC<{
                 key={sale.id}
                 style={isVoid ? { backgroundColor: palette.bgElevated } : undefined}
               >
-                <View
+                <Pressable
                   accessible
+                  accessibilityRole={isVoid ? undefined : 'button'}
                   accessibilityLabel={`Nota ${sale.invoiceNumber}${isVoid ? ', dibatalkan' : sale.fulfillment === 'pesanan' ? ', pesanan belum diserahkan' : ''}, ${formatRpLisan(sale.totalAmount)}, ${labelMetodeBayar(sale.paymentMethod)}${sale.remainingDebt > 0 ? `, sisa piutang ${formatRpLisan(sale.remainingDebt)}` : ''}. ${formatWaktuSingkat(sale.createdAt)}. ${describeItems(sale)}`}
+                  accessibilityHint={isVoid || isVoiding ? undefined : 'Ketuk dua kali untuk cetak ulang atau batalkan'}
+                  disabled={isVoid || isVoiding}
+                  onPress={() => actionSheet.open(`nota ${sale.invoiceNumber}`, saleActions(sale))}
+                  {...(isVoid || isVoiding ? {} : actionProps(actionSheet, `nota ${sale.invoiceNumber}`, saleActions(sale)))}
                 ><A11yGroup>
                 <A11yText variant="subheading">
                   {sale.invoiceNumber} {isVoid ? '(dibatalkan)' : sale.fulfillment === 'pesanan' ? '(pesanan, belum diserahkan)' : ''}
@@ -159,28 +166,11 @@ export const SalesHistorySheet: React.FC<{
                     {sale.voidReason}
                   </A11yText>
                 ) : null}
-                </A11yGroup></View>
+                </A11yGroup></Pressable>
 
                 {!isVoid && !isVoiding ? (
-                  <View
-                    style={[styles.rowBetween, { marginTop: 10 }]}
-                  >
-                    <A11yButton
-                      compact
-                      variant="secondary"
-                      label="Cetak Ulang"
-                      accessibilityLabel={`Cetak ulang nota ${sale.invoiceNumber}`}
-                      onPress={() => runAction(saleActions(sale)[0])}
-                      style={{ flex: 1, marginRight: 8 }}
-                    />
-                    <A11yButton
-                      compact
-                      variant="danger"
-                      label="Batalkan Nota"
-                      accessibilityLabel={`Batalkan nota ${sale.invoiceNumber}`}
-                      onPress={() => runAction(saleActions(sale)[1])}
-                      style={{ flex: 1 }}
-                    />
+                  <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                    <OptionsButton title={`nota ${sale.invoiceNumber}`} actions={saleActions(sale)} />
                   </View>
                 ) : null}
 

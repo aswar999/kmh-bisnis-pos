@@ -26,7 +26,7 @@ import {
 } from '../utils/formatters';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
-import { useDuplicateHidden, useScreenReaderOn } from '../components/actions';
+import { actionProps, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
 import { captureRef } from 'react-native-view-shot';
 import { ReceiptSnapshot, ReceiptSnapshotHandle } from '../components/ReceiptSnapshot';
 import { announceShort, notify, triggerHaptic } from '../services/a11yFeedback';
@@ -92,6 +92,7 @@ export const LiveKasirScreen: React.FC = () => {
   const [poDpWalletId, setPoDpWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
   const [shiftCashInput, setShiftCashInput] = useState('200000');
   const receiptShotRef = useRef<ReceiptSnapshotHandle>(null);
+  const actionSheet = useActionSheet();
   const dupHidden = useDuplicateHidden();
   const srOn = useScreenReaderOn();
   const [shiftStockSource, setShiftStockSource] = useState<'booth' | 'basecamp'>('booth');
@@ -273,6 +274,12 @@ export const LiveKasirScreen: React.FC = () => {
     setDiscountInput('0');
     setPaidInput(String(cartSubtotal));
     setCheckoutOpen(true);
+  };
+
+  const handleRemoveLine = (item: CatalogMenuItem) => {
+    cue('remove');
+    setCart((prev) => prev.filter((p) => p.catalogItemId !== item.id));
+    announceShort(`${item.shortSpokenName} dihapus dari pesanan`);
   };
 
   const handleQuickCashSelect = (amount: number) => {
@@ -527,6 +534,22 @@ export const LiveKasirScreen: React.FC = () => {
                     : 'Ketuk dua kali untuk menambah 1 ke pesanan'
                 }
                 onPress={() => handleAddOne(item)}
+                // Jalan pintas untuk pengguna mahir; semuanya juga ada sebagai tombol yang terlihat.
+                {...actionProps(
+                  actionSheet,
+                  item.name,
+                  inCart
+                    ? [
+                        { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
+                        {
+                          key: 'petugas',
+                          label: needsWorker(item) ? 'Atur petugas dan catatan' : 'Tulis catatan',
+                          onPress: () => openLineDetailModal(inCart),
+                        },
+                        { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
+                      ]
+                    : []
+                )}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
               ><A11yGroup>
                 <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1, paddingRight: 10 }}>
