@@ -506,11 +506,14 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
 export const A11ySheetBackdrop: React.FC<{
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-}> = ({ children, style }) => (
-  <KeyboardAvoidingView behavior="padding" style={[styles.sheetBackdrop, style]}>
-    <A11yForm>{children}</A11yForm>
-  </KeyboardAvoidingView>
-);
+}> = ({ children, style }) => {
+  const { palette } = useAccessibleTheme();
+  return (
+    <KeyboardAvoidingView behavior="padding" style={[styles.sheetBackdrop, { backgroundColor: palette.scrim }, style]}>
+      <A11yForm>{children}</A11yForm>
+    </KeyboardAvoidingView>
+  );
+};
 
 export const A11yCard: React.FC<{
   children: React.ReactNode;
@@ -549,7 +552,6 @@ const styles = StyleSheet.create({
   },
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'flex-end',
   },
   inputBase: {

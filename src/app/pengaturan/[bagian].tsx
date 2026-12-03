@@ -1,6 +1,5 @@
 import * as Application from 'expo-application';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import React from 'react';
 import { ScrollView } from 'react-native';
 
 import { A11yCard, A11yText, useAccessibleTheme } from '../../components/A11yPrimitives';

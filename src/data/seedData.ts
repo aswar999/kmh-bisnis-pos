@@ -4,6 +4,7 @@ import {
   KmhAppState,
   PrinterSettings,
 } from '../types/models';
+import { WALLET_IDS } from '../utils/defaults';
 
 export const DEFAULT_PRINTER_SETTINGS: PrinterSettings = {
   paperWidth: 58,
@@ -23,8 +24,6 @@ export const DEFAULT_A11Y_SETTINGS: AccessibilitySettings = {
   useDyslexicFont: false,
   hapticFeedback: true,
   soundEffects: true,
-  ttsReadRecipeSteps: false,
-  activeRoleView: 'semua_akses',
 };
 
 export const DEFAULT_GOOGLE_SHEETS_CONFIG: GoogleSheetsDirectConfig = {
@@ -64,9 +63,9 @@ export function createCleanProductionState(businessName = 'Usaha Saya'): KmhAppS
     recipes: [],
     catalog: [],
     wallets: [
-      { id: 'wal-tunai', name: 'Kas Tunai', type: 'tunai', openingBalance: 0 },
-      { id: 'wal-qris', name: 'Saldo QRIS', type: 'qris', openingBalance: 0 },
-      { id: 'wal-bank', name: 'Rekening Bank', type: 'bank', openingBalance: 0 },
+      { id: WALLET_IDS.tunai, name: 'Kas Tunai', type: 'tunai', openingBalance: 0 },
+      { id: WALLET_IDS.qris, name: 'Saldo QRIS', type: 'qris', openingBalance: 0 },
+      { id: WALLET_IDS.bank, name: 'Rekening Bank', type: 'bank', openingBalance: 0 },
     ],
     shifts: [],
     sales: [],

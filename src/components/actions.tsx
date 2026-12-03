@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   Modal,
@@ -8,8 +8,6 @@ import {
   Text,
   View,
   type AccessibilityActionEvent,
-  type StyleProp,
-  type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -77,7 +75,7 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
       {/* Dibuat saat dibuka supaya selalu di atas jendela lain yang sedang terbuka (mis. Riwayat Nota) */}
       {sheet ? (
       <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
-        <View style={styles.backdrop}>
+        <View style={[styles.backdrop, { backgroundColor: palette.scrim }]}>
           <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: palette.bgSurface, borderColor: palette.border }]}>
             <View accessibilityViewIsModal style={styles.inner}>
               <Text accessibilityRole="header" style={[styles.title, { color: palette.textPrimary, fontFamily: fontBold }]}>
@@ -143,68 +141,12 @@ export function actionProps(sheet: Sheet, title: string, actions: ItemAction[]) 
   };
 }
 
-/**
- * Item daftar yang dibaca sebagai satu fokus. Ketuk dua kali menjalankan `onPress`;
- * tindakan lain lewat menu Tindakan TalkBack, tekan lama, atau tombol "Lainnya" untuk pengguna awas.
- */
-export function ActionItem({
-  label,
-  title,
-  actions,
-  onPress,
-  hint,
-  style,
-  children,
-}: {
-  label: string;
-  title: string;
-  actions: ItemAction[];
-  onPress?: () => void;
-  hint?: string;
-  style?: StyleProp<ViewStyle>;
-  children: ReactNode;
-}) {
-  const sheet = useActionSheet();
-  const dupHidden = useDuplicateHidden();
-  const { palette, scale, fontSemibold } = useAccessibleTheme();
-  return (
-    <View style={[styles.row, style]}>
-      <Pressable
-        accessible
-        accessibilityRole={onPress ? 'button' : undefined}
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        onPress={onPress}
-        style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.85 : 1 }]}
-        {...actionProps(sheet, title, actions)}
-      ><A11yGroup>
-        {children}
-      </A11yGroup></Pressable>
-      {actions.length ? (
-        // Saat TalkBack aktif tombol ini disembunyikan: TalkBack memakai menu Tindakan pada baris.
-        <Pressable
-          {...dupHidden}
-          accessibilityRole="button"
-          accessibilityLabel={`Tindakan lain untuk ${title}`}
-          onPress={() => sheet.open(title, actions)}
-          hitSlop={4}
-          style={[styles.more, { borderColor: palette.border, minHeight: Math.round(48 * scale) }]}
-        ><A11yGroup>
-          <Text {...HIDDEN_FROM_A11Y} style={{ fontFamily: fontSemibold, fontSize: Math.round(15 * scale), color: palette.textPrimary }}>Lainnya</Text>
-        </A11yGroup></Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: 8, borderTopRightRadius: 8, borderWidth: 1, maxHeight: '80%' },
   inner: { padding: 16, gap: 12 },
   title: { fontSize: 22, lineHeight: 28 },
   item: { minHeight: 56, justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: 1 },
   itemText: { fontSize: 19, lineHeight: 26 },
   cancel: { minHeight: 56, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderRadius: 4 },
-  row: { flexDirection: 'row', alignItems: 'center' },
-  more: { marginLeft: 8, paddingHorizontal: 12, borderWidth: 2, borderRadius: 4, justifyContent: 'center' },
 });

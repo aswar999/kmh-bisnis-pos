@@ -1,6 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
 import { Calculator, HandCoins, Tags, Users, type LucideIcon } from 'lucide-react-native';
-import React from 'react';
 import { ScrollView } from 'react-native';
 
 import { A11yListRow, A11yText, useAccessibleTheme } from '../components/A11yPrimitives';

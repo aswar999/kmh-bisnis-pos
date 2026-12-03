@@ -1,6 +1,5 @@
 import { AccessibilityInfo, Alert, Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import * as Speech from 'expo-speech';
 
 import { cue, Cue } from './sounds';
 
@@ -72,26 +71,6 @@ export async function triggerHaptic(
     }
   } catch {
     // Abaikan pada perangkat tanpa motor getar
-  }
-}
-
-export function speakStepIndonesian(text: string): void {
-  try {
-    Speech.stop();
-    Speech.speak(text, {
-      language: 'id-ID',
-      rate: 1.0,
-    });
-  } catch {
-    // Abaikan jika modul TTS tidak tersedia
-  }
-}
-
-export function stopSpeaking(): void {
-  try {
-    Speech.stop();
-  } catch {
-    // Abaikan
   }
 }
 

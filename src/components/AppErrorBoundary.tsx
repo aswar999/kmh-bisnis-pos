@@ -2,6 +2,10 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { recordError } from '../services/errorLog';
 import { SupportTicketsSheet } from './SupportTicketsSheet';
+import { FONT, getThemePalette } from '../theme/themeTokens';
+
+/** Tema terang bawaan, tanpa membaca pengaturan dari store yang mungkin sedang error. */
+const P = getThemePalette('kmh_light');
 
 interface State {
   hasError: boolean;
@@ -66,20 +70,20 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#FFFFFF' },
-  title: { fontSize: 22, fontWeight: '700', color: '#111111', marginBottom: 12 },
-  body: { fontSize: 16, color: '#222222', marginBottom: 24, lineHeight: 24 },
+  root: { flex: 1, backgroundColor: P.bgPage },
+  title: { fontSize: 26, fontFamily: FONT.bold, color: P.textPrimary, marginBottom: 12 },
+  body: { fontSize: 19, fontFamily: FONT.regular, color: P.textPrimary, marginBottom: 24, lineHeight: 28 },
   button: {
     minHeight: 52,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: '#991B1B',
+    borderColor: P.primary,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 12,
     paddingHorizontal: 16,
   },
-  primary: { backgroundColor: '#991B1B' },
-  primaryText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  buttonText: { color: '#991B1B', fontSize: 16, fontWeight: '700' },
+  primary: { backgroundColor: P.primary },
+  primaryText: { color: P.onPrimary, fontSize: 19, fontFamily: FONT.bold },
+  buttonText: { color: P.primary, fontSize: 19, fontFamily: FONT.bold },
 });

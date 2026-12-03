@@ -15,6 +15,7 @@ import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models
 import { actionProps, ItemAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
 import { listPlaces, profitByPlace } from '../utils/eventShare';
+import { getThemePalette } from '../theme/themeTokens';
 import {
   formatRp,
   formatRpLisan,
@@ -22,6 +23,7 @@ import {
   labelKategoriKas,
 } from '../utils/formatters';
 import { announceShort, notify } from '../services/a11yFeedback';
+import { actorName, walletIdOfType } from '../utils/defaults';
 
 const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: string }[] = [
   { id: 'sewa_dan_bazar', act: 'operasi', label: 'Sewa Tempat' },
@@ -126,7 +128,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [cashCategory, setCashCategory] = useState<CashCategory>('sewa_dan_bazar');
   const [cashActivity, setCashActivity] = useState<CashFlowActivity>('operasi');
   const [cashUnitId, setCashUnitId] = useState<string>('all');
-  const [cashWalletId, setCashWalletId] = useState<string>('wal-tunai');
+  const [cashWalletId, setCashWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
   const [cashAmountInput, setCashAmountInput] = useState<string>('');
   const [amountErr, setAmountErr] = useState('');
   const [cashDescInput, setCashDescInput] = useState<string>('');
@@ -143,8 +145,8 @@ export const FinanceAndSakScreen: React.FC = () => {
 
   // Modal Transfer Antar Dompet
   const [transferOpen, setTransferOpen] = useState(false);
-  const [fromWallet, setFromWallet] = useState('wal-bank');
-  const [toWallet, setToWallet] = useState('wal-tunai');
+  const [fromWallet, setFromWallet] = useState(() => walletIdOfType(state.wallets, 'bank'));
+  const [toWallet, setToWallet] = useState(() => walletIdOfType(state.wallets, 'tunai'));
   const [transferAmountInput, setTransferAmountInput] = useState('100000');
   const [transferNoteInput, setTransferNoteInput] = useState('');
 
@@ -211,7 +213,7 @@ export const FinanceAndSakScreen: React.FC = () => {
         return;
       }
       const desc = cashDescInput.trim() || 'Cicilan pinjaman';
-      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId, recordedBy: 'Bendahara' };
+      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId, recordedBy: actorName(state) };
       if (amt > 0) addManualCashEntry({ ...base, activity: 'pendanaan', category: 'cicilan_pinjaman', amount: amt, description: `${desc} (pokok)` });
       if (interest > 0) addManualCashEntry({ ...base, activity: 'operasi', category: 'bunga_pinjaman', amount: interest, description: `${desc} (bunga)` });
       setCashModalDir(null);
@@ -231,7 +233,7 @@ export const FinanceAndSakScreen: React.FC = () => {
       walletId: cashWalletId,
       amount: amt,
       description: cashDescInput.trim() || labelKategoriKas(cashCategory),
-      recordedBy: 'Bendahara',
+      recordedBy: actorName(state),
       usefulLifeMonths: cashCategory === 'pembelian_alat_aset' ? assetLifeMonths : undefined,
       coversMonths: cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? coversMonths : undefined,
       oneOff: isOneOff || undefined,
@@ -254,7 +256,7 @@ export const FinanceAndSakScreen: React.FC = () => {
       label: 'Terima pelunasan tunai',
       confirm: `Catat ${formatRp(sale.remainingDebt)} dari ${sale.customerName || sale.invoiceNumber} masuk ke laci tunai?`,
       onPress: () => {
-        settleCustomerReceivable(sale.id, sale.remainingDebt, 'wal-tunai');
+        settleCustomerReceivable(sale.id, sale.remainingDebt, walletIdOfType(state.wallets, 'tunai'));
         notify('Piutang dicatat lunas ke laci tunai', 'success', 'paid');
       },
     },
@@ -263,7 +265,7 @@ export const FinanceAndSakScreen: React.FC = () => {
       label: 'Terima lewat bank atau QRIS',
       confirm: `Catat ${formatRp(sale.remainingDebt)} dari ${sale.customerName || sale.invoiceNumber} masuk ke rekening bank usaha?`,
       onPress: () => {
-        settleCustomerReceivable(sale.id, sale.remainingDebt, 'wal-bank');
+        settleCustomerReceivable(sale.id, sale.remainingDebt, walletIdOfType(state.wallets, 'bank'));
         notify('Piutang dicatat lunas ke rekening bank usaha', 'success', 'paid');
       },
     },
@@ -274,7 +276,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     label: 'Lunasi dari bank usaha',
     confirm: `Catat pembayaran ${formatRp(amount)} ke ${name} dari rekening bank usaha?`,
     onPress: () => {
-      settleSupplierPayable(id, amount, 'wal-bank');
+      settleSupplierPayable(id, amount, walletIdOfType(state.wallets, 'bank'));
       notify('Utang berhasil dilunasi', 'success', 'saved');
     },
   });
@@ -284,16 +286,18 @@ export const FinanceAndSakScreen: React.FC = () => {
       unitFilter === 'all'
         ? 'Gabungan Seluruh Unit'
         : state.units.find((u) => u.id === unitFilter)?.name || unitFilter;
+    // Laporan cetak selalu memakai tema terang, apa pun tema layar.
+    const ink = getThemePalette('kmh_light');
     const html = `<!doctype html>
       <html lang="id">
         <head>
           <meta charset="utf-8" />
           <style>
-            body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
+            body { font-family: Arial, sans-serif; padding: 24px; color: ${ink.textPrimary}; }
             h1 { font-size: 20px; margin-bottom: 4px; }
-            h2 { font-size: 16px; margin-top: 20px; border-bottom: 2px solid #991B1B; padding-bottom: 4px; }
+            h2 { font-size: 16px; margin-top: 20px; border-bottom: 2px solid ${ink.primary}; padding-bottom: 4px; }
             table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-            td, th { border: 1px solid #ccc; padding: 8px; text-align: left; }
+            td, th { border: 1px solid ${ink.border}; padding: 8px; text-align: left; }
             .num { text-align: right; font-weight: bold; }
           </style>
         </head>
@@ -1252,11 +1256,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    justifyContent: 'flex-end',
   },
   modalSheet: {
     maxHeight: '88%',

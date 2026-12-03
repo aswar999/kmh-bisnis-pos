@@ -28,6 +28,8 @@ export interface ThemePalette {
   dangerBg: string;
   dangerText: string;
   dangerBorder: string;
+  /** Lapisan gelap di belakang lembar dan dialog. */
+  scrim: string;
 }
 
 export function getThemePalette(theme: ContrastTheme): ThemePalette {
@@ -53,6 +55,7 @@ export function getThemePalette(theme: ContrastTheme): ThemePalette {
       dangerBg: '#2E0000',
       dangerText: '#FF9999',
       dangerBorder: '#FF6666',
+      scrim: 'rgba(0,0,0,0.65)',
     };
   }
 
@@ -78,6 +81,7 @@ export function getThemePalette(theme: ContrastTheme): ThemePalette {
       dangerBg: '#450A0A',
       dangerText: '#FECACA',
       dangerBorder: '#F87171',
+      scrim: 'rgba(0,0,0,0.65)',
     };
   }
 
@@ -103,6 +107,7 @@ export function getThemePalette(theme: ContrastTheme): ThemePalette {
     dangerBg: '#FEF2F2',
     dangerText: '#991B1B',
     dangerBorder: '#DC2626',
+      scrim: 'rgba(0,0,0,0.65)',
   };
 }
 

@@ -55,6 +55,7 @@ import {
   syncPullFromGoogleSheetsV4,
   syncPushToGoogleSheetsV4,
 } from '../services/googleSheetsDirectSync';
+import { actorName, DEFAULT_PLACE } from '../utils/defaults';
 
 export type { ReportPeriod, SakReportSummary };
 
@@ -629,7 +630,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             id: makeUid('shf'),
             openedAt: new Date().toISOString(),
             cashierName: cashierName.trim() || 'Kasir',
-            eventName: eventName.trim() || 'Toko',
+            eventName: eventName.trim() || DEFAULT_PLACE,
             stockSource,
             openingCash: Math.max(0, Math.round(openingCash || 0)),
             status: 'open',
@@ -859,7 +860,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 direction === 'to_booth'
                   ? 'Pindah stok dari gudang ke toko'
                   : 'Kembalikan sisa stok dari toko ke gudang',
-              recordedBy: 'Pengguna',
+              recordedBy: actorName(prev),
             },
             ...prev.stockMutations,
           ],
@@ -905,7 +906,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               totalCostImpact: costImpact,
               location: 'basecamp',
               note: reason.trim() || 'Penyesuaian fisik Hitung Ulang Stok',
-              recordedBy: 'Pengurus',
+              recordedBy: actorName(prev),
             },
             ...prev.stockMutations,
           ],
@@ -1066,7 +1067,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               walletId: toWalletId,
               amount: cleanAmount,
               description: desc,
-              recordedBy: 'Bendahara',
+              recordedBy: actorName(prev),
               isInternalTransfer: true,
             },
             {
@@ -1079,7 +1080,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               walletId: fromWalletId,
               amount: cleanAmount,
               description: desc,
-              recordedBy: 'Bendahara',
+              recordedBy: actorName(prev),
               isInternalTransfer: true,
             },
             ...prev.cashLedger,
@@ -1135,7 +1136,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               amount: share,
               description: `Pelunasan Piutang Nota ${target.invoiceNumber} (${target.customerName || 'Pelanggan'})`,
               referenceId: target.id,
-              recordedBy: 'Bendahara',
+              recordedBy: actorName(prev),
             })),
             ...prev.cashLedger,
           ],
@@ -1179,7 +1180,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               amount: pay,
               description: `Pembayaran utang/konsinyasi: ${target.creditorName}`,
               referenceId: target.id,
-              recordedBy: 'Bendahara',
+              recordedBy: actorName(prev),
             },
             ...prev.cashLedger,
           ],

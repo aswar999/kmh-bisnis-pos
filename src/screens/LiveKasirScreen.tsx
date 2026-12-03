@@ -39,6 +39,7 @@ import {
 import { MenuItemEditor } from '../components/MenuItemEditor';
 import { WasteSheet } from '../components/WasteSheet';
 import { SalesHistorySheet } from '../components/SalesHistorySheet';
+import { DEFAULT_PLACE, walletIdOfType } from '../utils/defaults';
 
 export const LiveKasirScreen: React.FC = () => {
   const {
@@ -84,11 +85,11 @@ export const LiveKasirScreen: React.FC = () => {
   // Modal Buka/Tutup Shift Laci Kasir
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [shiftCashierInput, setShiftCashierInput] = useState('Kasir');
-  const [shiftEventInput, setShiftEventInput] = useState('Toko');
+  const [shiftEventInput, setShiftEventInput] = useState(DEFAULT_PLACE);
   const [menuEditorOpen, setMenuEditorOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   // Uang muka Pre-Order bisa dibayar tunai, QRIS, atau transfer -> masuk ke dompet yang sesuai
-  const [poDpWalletId, setPoDpWalletId] = useState<string>('wal-tunai');
+  const [poDpWalletId, setPoDpWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
   const [shiftCashInput, setShiftCashInput] = useState('200000');
   const receiptShotRef = useRef<ReceiptSnapshotHandle>(null);
   const actionSheet = useActionSheet();
@@ -303,12 +304,12 @@ export const LiveKasirScreen: React.FC = () => {
 
     const walletId =
       paymentMethod === 'tunai'
-        ? 'wal-tunai'
+        ? walletIdOfType(state.wallets, 'tunai')
         : paymentMethod === 'qris'
-        ? 'wal-qris'
+        ? walletIdOfType(state.wallets, 'qris')
         : paymentMethod === 'piutang_po'
         ? poDpWalletId
-        : 'wal-bank';
+        : walletIdOfType(state.wallets, 'bank');
 
     const sale = recordCheckoutSale({
       lines: billLines,
@@ -322,7 +323,7 @@ export const LiveKasirScreen: React.FC = () => {
       staffName: staffPricing ? staffBuyer?.name : undefined,
       notes: saleNotes,
       cashierName: activeShift?.cashierName || 'Kasir',
-      eventName: activeShift?.eventName || 'Toko',
+      eventName: activeShift?.eventName || DEFAULT_PLACE,
       stockSource: activeShift?.stockSource || 'booth',
       isPreorder: paymentMethod === 'piutang_po' && isPreorder,
     });
@@ -390,7 +391,7 @@ export const LiveKasirScreen: React.FC = () => {
               </A11yText>
               <A11yText variant="caption" color={palette.textSecondary}>
                 Kasir: {activeShift?.cashierName || 'Umum'} | Laci Tunai:{' '}
-                {formatRp(walletBalances['wal-tunai'] || 0)}
+                {formatRp(walletBalances[walletIdOfType(state.wallets, 'tunai')] || 0)}
               </A11yText>
             </View>
             <A11yButton
@@ -1245,7 +1246,7 @@ export const LiveKasirScreen: React.FC = () => {
                     onPress={() => {
                       const modalAwal = parseInt(shiftCashInput.replace(/\D/g, '') || '0', 10);
                       if (typedPlaceIsNew) addPlannedEvent(shiftEventInput.trim(), { kind: newPlaceKind });
-                      openNewShift(shiftCashierInput, shiftEventInput.trim() || 'Toko', modalAwal, shiftStockSource);
+                      openNewShift(shiftCashierInput, shiftEventInput.trim() || DEFAULT_PLACE, modalAwal, shiftStockSource);
                       setShiftModalOpen(false);
                       notify('Shift kasir baru dibuka', 'success');
                     }}
@@ -1341,11 +1342,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     justifyContent: 'center',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    justifyContent: 'flex-end',
   },
   modalSheet: {
     borderTopLeftRadius: 18,

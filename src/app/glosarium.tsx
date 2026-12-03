@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { A11yField, A11yText, useAccessibleTheme } from '../components/A11yPrimitives';

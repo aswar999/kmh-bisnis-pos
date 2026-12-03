@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView } from 'react-native';
 
 import { A11yButton, A11yCard, A11yChoice, A11yField, A11yText, useAccessibleTheme } from '../components/A11yPrimitives';
@@ -8,7 +8,7 @@ import { BPS_DATA_PERIOD, PROVINCE_WAGE_DATA } from '../data/bpsWageData';
 import { notify } from '../services/a11yFeedback';
 import { formatRpLisan, parseDecimalInput } from '../utils/formatters';
 import { computeSakReportFor } from '../utils/report';
-import { computeOverhead } from '../utils/overhead';
+import { computeOverhead, WINDOW_DAYS } from '../utils/overhead';
 import { computeWageGuide, findProvince } from '../utils/wageGuide';
 
 /**
@@ -71,7 +71,7 @@ export default function HitungGajiScreen() {
   );
 
   const fillFromRecords = () => {
-    const from = new Date(Date.now() - 30 * 86400000).toISOString();
+    const from = new Date(Date.now() - WINDOW_DAYS * 86400000).toISOString();
     const r = computeSakReportFor(state, walletBalances, 'all', { from });
     if (r.netRevenue <= 0) {
       notify('Belum ada penjualan dalam 30 hari terakhir. Isi perkiraan sendiri.', 'warning');

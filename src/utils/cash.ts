@@ -1,6 +1,3 @@
-/** Pecahan rupiah yang beredar: koin Rp100 sampai Rp1.000, kertas Rp1.000 sampai Rp100.000. */
-export const RUPIAH_DENOMINATIONS = [100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000];
-
 /** Pecahan yang dipakai untuk membulatkan saran uang diterima. */
 const ROUNDING_STEPS = [5_000, 10_000, 20_000, 50_000, 100_000];
 

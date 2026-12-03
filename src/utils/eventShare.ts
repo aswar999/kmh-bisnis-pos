@@ -3,6 +3,7 @@ import { isActiveSale } from './accounting';
 import { formatRp, labelKategoriKas } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 import { inPeriod, ReportPeriod } from './report';
+import { DEFAULT_PLACE } from './defaults';
 
 /**
  * Bagi hasil per acara (bazar, pernikahan, pameran).
@@ -60,7 +61,7 @@ const norm = (v: string) => v.trim().toLowerCase();
 export function placeKind(state: KmhAppState, name: string): PlaceKind {
   const reg = (state.events || []).find((e) => norm(e.name) === norm(name));
   if (reg) return reg.kind || 'acara';
-  return norm(name) === 'toko' ? 'lokasi' : 'acara';
+  return norm(name) === norm(DEFAULT_PLACE) ? 'lokasi' : 'acara';
 }
 
 /** Semua tempat berjualan (lokasi tetap dan acara), terbaru lebih dulu. */

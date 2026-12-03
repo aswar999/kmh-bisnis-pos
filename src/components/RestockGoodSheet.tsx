@@ -6,6 +6,7 @@ import { notify } from '../services/a11yFeedback';
 import { CatalogMenuItem } from '../types/models';
 import { formatRp } from '../utils/formatters';
 import { A11yButton, A11yChoice, A11yField, A11ySheetBackdrop, A11yText, useAccessibleTheme } from './A11yPrimitives';
+import { actorName, walletIdOfType } from '../utils/defaults';
 
 /**
  * Catat belanja barang jadi (beras, ban, minyak kemasan): stok bertambah dan modal per barang
@@ -21,7 +22,7 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
   const [qty, setQty] = useState('');
   const [price, setPrice] = useState(item.hppMode === 'manual' && item.manualHpp > 0 ? String(item.manualHpp) : '');
   const [mode, setMode] = useState<'lunas_kas' | 'tempo_utang'>('lunas_kas');
-  const [walletId, setWalletId] = useState(state.wallets[0]?.id || 'wal-tunai');
+  const [walletId, setWalletId] = useState(state.wallets[0]?.id || walletIdOfType(state.wallets, 'tunai'));
   const [supplier, setSupplier] = useState('');
   const [errors, setErrors] = useState<{ qty?: string; price?: string }>({});
 
@@ -48,7 +49,7 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
       paymentMode: mode,
       walletId,
       supplierName: supplier.trim(),
-      recordedBy: 'Pengguna',
+      recordedBy: actorName(state),
     });
     notify(
       mode === 'lunas_kas'

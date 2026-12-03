@@ -1,4 +1,3 @@
-import React from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAccessibleTheme } from '../components/A11yPrimitives';
 import { BusinessSetupScreen } from '../screens/BusinessSetupScreen';

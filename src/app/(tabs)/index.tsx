@@ -1,4 +1,3 @@
-import React from 'react';
 import { TabScreen } from '../../components/TabScreen';
 import { LiveKasirScreen } from '../../screens/LiveKasirScreen';
 

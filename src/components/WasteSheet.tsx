@@ -6,6 +6,7 @@ import { useKmhStore } from '../context/KmhStoreContext';
 import { notify } from '../services/a11yFeedback';
 import { isIntermediateMaterial } from '../utils/bom';
 import { formatRp, parseDecimalInput } from '../utils/formatters';
+import { actorName } from '../utils/defaults';
 
 const REASONS = ['Rusak', 'Basi atau kedaluwarsa', 'Dibuang atau hilang'];
 
@@ -56,7 +57,7 @@ export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; event
       return;
     }
     const [kind, id] = chosen.key.split(':') as ['item' | 'material', string];
-    const res = recordLeftoverWaste({ kind, id, qty: parseDecimalInput(qty), reason, eventName, by: 'Kasir' });
+    const res = recordLeftoverWaste({ kind, id, qty: parseDecimalInput(qty), reason, eventName, by: actorName(state) });
     notify(res.message, res.ok ? 'success' : 'error', res.ok ? 'saved' : undefined);
     if (res.ok) {
       setPicked('');

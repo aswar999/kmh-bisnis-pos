@@ -788,6 +788,7 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
 };
 
 const styles = StyleSheet.create({
+  // Pratinjau logo seperti di kertas struk: selalu putih, apa pun temanya.
   logoPreview: {
     width: 140,
     height: 90,

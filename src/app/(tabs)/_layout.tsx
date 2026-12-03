@@ -1,6 +1,5 @@
 import { Tabs } from 'expo-router';
 import { ClipboardList, Package, Settings, ShoppingCart, Wallet, type LucideIcon } from 'lucide-react-native';
-import React from 'react';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 

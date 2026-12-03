@@ -13,6 +13,7 @@ import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '..
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 import { notify } from '../services/a11yFeedback';
 import { actionProps, useActionSheet, useDuplicateHidden } from '../components/actions';
+import { actorName, walletIdOfType } from '../utils/defaults';
 
 export const SupplyChainScreen: React.FC = () => {
   const actionSheet = useActionSheet();
@@ -37,7 +38,7 @@ export const SupplyChainScreen: React.FC = () => {
   const [packPriceInput, setPackPriceInput] = useState('120000');
   const [restockDest, setRestockDest] = useState<'basecamp' | 'booth'>('basecamp');
   const [restockPayMode, setRestockPayMode] = useState<'lunas_kas' | 'tempo_utang'>('lunas_kas');
-  const [restockWalletId, setRestockWalletId] = useState('wal-bank');
+  const [restockWalletId, setRestockWalletId] = useState(() => walletIdOfType(state.wallets, 'bank'));
   const [restockFifoNote, setRestockFifoNote] = useState('');
 
   // Modal Mutasi Stok Gudang <-> Toko/Stan
@@ -105,7 +106,7 @@ export const SupplyChainScreen: React.FC = () => {
       walletId: restockWalletId,
       supplierName: sup?.name || 'Pemasok Umum',
       fifoNote: restockFifoNote,
-      recordedBy: 'Logistik',
+      recordedBy: actorName(state),
     });
     setRestockTarget(null);
     notify('Belanja bahan baku berhasil dicatat dan stok bertambah', 'success');
@@ -774,11 +775,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     padding: 10,
     borderRadius: 8,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    justifyContent: 'flex-end',
   },
   modalSheet: {
     maxHeight: '88%',

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Share, View } from 'react-native';
 
 import { A11yButton, A11yCard, A11yChoice, A11yField, A11yText, useAccessibleTheme } from '../components/A11yPrimitives';
@@ -20,6 +20,7 @@ import {
   WorkloadMethod,
 } from '../utils/eventShare';
 import { formatRp, formatRpLisan, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
+import { actorName, walletIdOfType } from '../utils/defaults';
 
 interface MemberDraft {
   key: string;
@@ -100,7 +101,7 @@ export default function BagiHasilAcaraScreen() {
     setOverrides({});
   };
   const [overrides, setOverrides] = useState<Record<string, string>>({});
-  const [walletId, setWalletId] = useState('wal-tunai');
+  const [walletId, setWalletId] = useState(() => walletIdOfType(state.wallets, 'tunai'));
   const [showRoles, setShowRoles] = useState(false);
 
   const kasPercent = Math.min(100, Math.max(0, parseDecimalInput(kasText)));
@@ -148,7 +149,7 @@ export default function BagiHasilAcaraScreen() {
     );
     if (!ok) return;
     updateEventShareSettings(effectiveSettings);
-    recordEventPayout(eventName, walletId, rows, 'Bendahara');
+    recordEventPayout(eventName, walletId, rows, actorName(state));
     saveEventDraft(eventName, null);
     setMembers([]);
     setOverrides({});
@@ -172,7 +173,7 @@ export default function BagiHasilAcaraScreen() {
       'Batalkan Pencairan'
     );
     if (!ok) return;
-    cancelEventPayout(id, 'Bendahara');
+    cancelEventPayout(id, actorName(state));
     notify(`Pencairan untuk ${name} dibatalkan`, 'success');
   };
 

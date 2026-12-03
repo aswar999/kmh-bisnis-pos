@@ -47,7 +47,7 @@ export interface RawMaterial {
   conversionFactor: number; // mis. 1 kg = 1000 gram
   lastPurchasePackPrice: number; // mis. Rp 160.000 per kg
   costPerRecipeUnit: number; // mis. Rp 160 per gram (Moving Average)
-  stockBasecamp: number; // Stok di Gudang Basecamp Rungkut (dalam recipeUnit)
+  stockBasecamp: number; // Stok di gudang (dalam recipeUnit)
   stockBooth: number; // Stok dibawa ke Stan Bazar (dalam recipeUnit)
   minStockAlert: number; // Reorder point (dalam recipeUnit)
   fifoBatchInfo?: string; // mis. "Batch Roast 25 Nov — Exp Mei 2027"
@@ -353,8 +353,6 @@ export interface AccessibilitySettings {
   hapticFeedback: boolean;
   /** Suara pendek untuk hasil tindakan (berhasil, gagal, lunas). */
   soundEffects: boolean;
-  ttsReadRecipeSteps: boolean;
-  activeRoleView: 'semua_akses' | 'kasir_operasional' | 'pembaca_resep';
 }
 
 export interface GoogleSheetsDirectConfig {
