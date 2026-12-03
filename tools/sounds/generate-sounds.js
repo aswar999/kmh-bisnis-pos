@@ -91,6 +91,57 @@ function chime(freq, ms) {
   return out;
 }
 
+/**
+ * Satu benturan koin logam: beberapa nada tinggi yang tidak selaras (khas logam pipih),
+ * meluruh cepat, diawali ketukan tajam yang sangat singkat. f0 sekitar 2,5 sampai 4,5 kHz.
+ */
+function coinHit(f0, ms, { gain = 1, dull = 0 } = {}) {
+  const n = Math.round((RATE * ms) / 1000);
+  const out = new Float32Array(n);
+  const modes = [
+    [1, 1, 30],
+    [1.42, 0.7, 38],
+    [1.91, 0.5, 46],
+    [2.63, 0.32, 58],
+    [3.37, 0.18, 70],
+  ];
+  const phase = modes.map(() => (rand() + 1) * Math.PI);
+  let lp = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    let v = 0;
+    modes.forEach(([ratio, amp, decay], k) => {
+      const f = f0 * ratio;
+      if (f >= NYQUIST * 0.9) return;
+      const a = amp * (k > 1 ? 1 - dull : 1);
+      v += a * Math.exp(-decay * (1 + dull) * t) * Math.sin(2 * Math.PI * f * t + phase[k]);
+    });
+    if (t < 0.0025) {
+      lp += 0.5 * (rand() - lp);
+      v += lp * 0.6 * (1 - t / 0.0025);
+    }
+    out[i] = v * gain * Math.min(1, (n - i) / (RATE * 0.008));
+  }
+  return out;
+}
+
+/**
+ * Krincing: beberapa koin jatuh ke laci dan saling bersentuhan. Benturan makin rapat dan
+ * makin pelan, seperti koin yang mengendap. Acak tetap supaya hasilnya sama setiap dibuat.
+ */
+function jingle(count, spanMs, { start = 0, gain = 1 } = {}) {
+  let s = 7;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const items = [];
+  for (let k = 0; k < count; k++) {
+    const p = k / Math.max(1, count - 1);
+    const at = start + spanMs * (1 - Math.pow(1 - p, 1.6)) + r() * 18;
+    const f0 = 2600 + r() * 1900;
+    items.push([at, coinHit(f0, 160 + r() * 120), gain * (1 - 0.55 * p) * (0.7 + r() * 0.3)]);
+  }
+  return layer(items);
+}
+
 /** Tumpuk beberapa bunyi dengan waktu mulai (ms) dan kekerasan masing-masing. */
 function layer(items) {
   const len = Math.max(...items.map(([at, p]) => Math.round((RATE * at) / 1000) + p.length));
@@ -152,10 +203,10 @@ function writeWav(name, samples, peak) {
   console.log(name, Math.round((s.length / RATE) * 1000) + ' ms');
 }
 
-// Tambah barang ke keranjang (paling sering): satu ketukan kayu lembut
-writeWav('add', marimba(N.D6, 120, { soft: 0.6 }), 0.2);
-// Kurangi barang: ketukan yang sama, satu nada lebih rendah
-writeWav('remove', marimba(N.B5, 120, { soft: 0.6 }), 0.18);
+// Tambah barang ke keranjang (paling sering): satu ketukan koin kecil berpadu ketukan kayu, pelan
+writeWav('add', layer([[0, coinHit(3300, 120, { dull: 0.3 })], [0, marimba(N.D6, 110, { soft: 0.7 }), 0.6]]), 0.2);
+// Kurangi barang: ketukan koin yang lebih rendah dan redup
+writeWav('remove', layer([[0, coinHit(2450, 100, { dull: 0.6 })], [0, marimba(N.B5, 110, { soft: 0.7 }), 0.6]]), 0.17);
 // Tersimpan: dua nada naik (G lalu D)
 writeWav('saved', layer([[0, marimba(N.G5, 220)], [80, marimba(N.D6, 280)]]), 0.34);
 // Terkirim (struk, laporan, tiket): dua nada cepat dan ringan, naik tinggi
@@ -170,15 +221,13 @@ writeWav(
   ]),
   0.36
 );
-// Lunas (momen istimewa, sekali per transaksi): G-B-D-G naik, ditutup denting kecil
+// Lunas (momen istimewa, sekali per transaksi): dua nada kayu naik, lalu krincing koin masuk laci
 writeWav(
   'paid',
   layer([
-    [0, marimba(N.G5, 240, { ring: 1.2 })],
-    [70, marimba(N.B5, 240, { ring: 1.2 })],
-    [140, marimba(N.D6, 260, { ring: 1.2 })],
-    [210, marimba(N.G6, 330, { ring: 1.4 })],
-    [290, chime(N.B6 * 2, 230), 0.22],
+    [0, marimba(N.G5, 220, { ring: 1.2 })],
+    [70, marimba(N.D6, 320, { ring: 1.2 })],
+    [90, jingle(7, 380), 0.85],
   ]),
   0.42
 );
