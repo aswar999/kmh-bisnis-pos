@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -11,7 +11,10 @@ import { parseDayInput } from '../utils/eventShare';
 import { formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { openingTotals, OpeningPayload } from '../utils/openingBalances';
 
-const STEPS = 7;
+type StepKey = 'intro' | 'uang' | 'stok' | 'alat' | 'piutang' | 'utang' | 'ringkasan';
+const FULL: StepKey[] = ['intro', 'uang', 'stok', 'alat', 'piutang', 'utang', 'ringkasan'];
+/** Versi singkat untuk yang baru mulai: uang yang disiapkan dan alat yang sudah dibeli. */
+const SHORT: StepKey[] = ['intro', 'uang', 'alat', 'ringkasan'];
 const txt = (v: number | undefined) => (v ? String(v) : '');
 
 interface Row {
@@ -35,8 +38,13 @@ export default function SaldoAwalScreen() {
   const { state, saveOpeningBalances } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const ob = state.openingBalances;
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const [short, setShort] = useState(params.mode === 'singkat');
+  const order = short ? SHORT : FULL;
+  const STEPS = order.length;
 
   const [step, setStep] = useState(1);
+  const key = order[step - 1];
   const [dateText, setDateText] = useState(() => {
     if (!ob) return '';
     const d = new Date(ob.date);
@@ -101,6 +109,10 @@ export default function SaldoAwalScreen() {
       {step > 1 ? <A11yButton variant="outline" label="Kembali" onPress={() => go(step - 1)} /> : null}
     </View>
   );
+
+  /** Tombol di atas langkah yang masih kosong, supaya tidak perlu menggeser melewati kolom kosong. */
+  const skip = (empty: boolean, label = 'Tidak ada, lanjut') =>
+    empty ? <A11yButton variant="secondary" label={label} onPress={() => go(step + 1)} style={{ marginBottom: 12 }} /> : null;
 
   const rowsEditor = (
     rows: Row[],
@@ -167,20 +179,30 @@ export default function SaldoAwalScreen() {
           Langkah {step} dari {STEPS}
         </A11yText>
 
-        {step === 1 ? (
+        {key === 'intro' ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-              Usaha yang sudah berjalan
+              {short ? 'Modal awal usaha Anda' : 'Usaha yang sudah berjalan'}
             </A11yText>
-            <A11yText style={{ marginBottom: 10 }}>
-              Bila usaha Anda sudah berjalan sebelum memakai PeKa, catat dulu apa yang dimiliki dan apa yang masih
-              menjadi utang pada hari mulai. Ini disebut saldo awal. Saldo awal bukan penjualan dan bukan biaya, jadi
-              tidak mengubah laba.
-            </A11yText>
-            <A11yText style={{ marginBottom: 12 }}>
-              Sesudah ini ada enam langkah: uang, stok, alat, piutang pelanggan, utang dan pinjaman, lalu ringkasan. Angka boleh
-              perkiraan, dan bisa diubah lagi nanti.
-            </A11yText>
+            {short ? (
+              <A11yText style={{ marginBottom: 12 }}>
+                Sebelum mulai berjualan, catat dulu modal yang Anda siapkan: uang untuk usaha dan alat yang sudah dibeli,
+                misalnya gerobak atau kompor. Hanya dua pertanyaan. Ini bukan penjualan dan bukan biaya, jadi tidak
+                mengubah laba, tetapi membuat laporan modal Anda benar sejak awal.
+              </A11yText>
+            ) : (
+              <>
+                <A11yText style={{ marginBottom: 10 }}>
+                  Bila usaha Anda sudah berjalan sebelum memakai PeKa, catat dulu apa yang dimiliki dan apa yang masih
+                  menjadi utang pada hari mulai. Ini disebut saldo awal. Saldo awal bukan penjualan dan bukan biaya, jadi
+                  tidak mengubah laba.
+                </A11yText>
+                <A11yText style={{ marginBottom: 12 }}>
+                  Sesudah ini ada enam langkah: uang, stok, alat, piutang pelanggan, utang dan pinjaman, lalu ringkasan.
+                  Angka boleh perkiraan, dan bisa diubah lagi nanti. Langkah yang tidak ada isinya bisa dilewati.
+                </A11yText>
+              </>
+            )}
             {ob ? (
               <A11yCard style={{ backgroundColor: palette.bgElevated }}>
                 <A11yText>Saldo awal terakhir disimpan {formatWaktuSingkat(ob.savedAt)}, modal awal {formatRp(ob.equity)}.</A11yText>
@@ -194,17 +216,21 @@ export default function SaldoAwalScreen() {
               onChangeText={setDateText}
             />
             {nav(() => (dateText.trim() && !parseDayInput(dateText) ? 'Tanggal belum sesuai. Tulis seperti 01-12-2026.' : null))}
+            <A11yButton variant="outline" label="Isi Nanti" accessibilityHint="Kembali tanpa menyimpan. Saldo awal bisa diisi dari Pengaturan." onPress={() => router.back()} style={{ marginTop: 8 }} />
           </>
         ) : null}
 
-        {step === 2 ? (
+        {key === 'uang' ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-              Uang usaha saat mulai
+              {short ? 'Berapa uang yang Anda siapkan untuk usaha?' : 'Uang usaha saat mulai'}
             </A11yText>
             <A11yText style={{ marginBottom: 12 }}>
-              Hitung uang usaha di tiap tempat. Uang pribadi tidak dihitung.
+              {short
+                ? 'Tulis di tempat uang itu disimpan: tunai di tangan, saldo QRIS, atau rekening bank. Uang untuk kebutuhan pribadi tidak dihitung.'
+                : 'Hitung uang usaha di tiap tempat. Uang pribadi tidak dihitung.'}
             </A11yText>
+            {skip(Object.values(wallets).every((v) => !parseDecimalInput(v)))}
             {state.wallets.map((w) => (
               <A11yField
                 key={w.id}
@@ -218,7 +244,7 @@ export default function SaldoAwalScreen() {
           </>
         ) : null}
 
-        {step === 3 ? (
+        {key === 'stok' ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
               Stok saat mulai
@@ -231,6 +257,7 @@ export default function SaldoAwalScreen() {
             ) : (
               <A11yText style={{ marginBottom: 12 }}>Hitung stok yang ada, lalu isi harga belinya terakhir.</A11yText>
             )}
+            {skip(true, 'Lewati Langkah Ini')}
             {stockMaterials.map((m) => (
               <A11yCard key={m.id}>
                 <A11yText bold>{m.name}</A11yText>
@@ -269,11 +296,12 @@ export default function SaldoAwalScreen() {
           </>
         ) : null}
 
-        {step === 4 ? (
+        {key === 'alat' ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-              Alat usaha yang sudah dimiliki
+              {short ? 'Alat apa yang sudah Anda beli?' : 'Alat usaha yang sudah dimiliki'}
             </A11yText>
+            {skip(assets.length === 0)}
             <A11yText style={{ marginBottom: 12 }}>
               Misalnya mesin, etalase, gerobak, atau motor untuk usaha. Isi kira-kira harga jualnya sekarang bila dijual
               bekas, dan berapa bulan lagi alat itu masih bisa dipakai. PeKa membagi nilainya per bulan sebagai
@@ -291,7 +319,7 @@ export default function SaldoAwalScreen() {
           </>
         ) : null}
 
-        {step === 5 ? (
+        {key === 'piutang' ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
               Pelanggan yang masih berutang
@@ -300,12 +328,13 @@ export default function SaldoAwalScreen() {
               Pelanggan atau warung yang belum melunasi pembelian sebelum memakai PeKa. Pelunasannya nanti dicatat di
               Keuangan, Utang, Piutang, dan Bagi Hasil.
             </A11yText>
+            {skip(receivables.length === 0)}
             {rowsEditor(receivables, setReceivables, { name: 'Nama pelanggan', amount: 'Sisa utang', add: 'Tambah Pelanggan', noun: 'pelanggan' })}
             {nav()}
           </>
         ) : null}
 
-        {step === 6 ? (
+        {key === 'utang' ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
               Utang usaha dan pinjaman
@@ -313,6 +342,7 @@ export default function SaldoAwalScreen() {
             <A11yText style={{ marginBottom: 12 }}>
               Utang ke pemasok yang belum dibayar, dan sisa pokok pinjaman seperti KUR atau koperasi.
             </A11yText>
+            {skip(payables.length === 0 && !parseDecimalInput(loan))}
             {rowsEditor(payables, setPayables, { name: 'Nama pemasok', amount: 'Sisa utang', add: 'Tambah Utang Pemasok', noun: 'utang' })}
             <A11yField
               label="Sisa pokok pinjaman (rupiah)"
@@ -325,7 +355,7 @@ export default function SaldoAwalScreen() {
           </>
         ) : null}
 
-        {step === 7 ? (
+        {key === 'ringkasan' ? (
           <>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
               Ringkasan saldo awal
@@ -350,6 +380,18 @@ export default function SaldoAwalScreen() {
               </A11yText>
             </A11yCard>
             <A11yButton label="Simpan Saldo Awal" onPress={save} style={{ marginBottom: 8 }} />
+            {short ? (
+              <A11yButton
+                variant="secondary"
+                label="Isi Versi Lengkap"
+                accessibilityHint="Menambah stok, piutang pelanggan, utang, dan pinjaman"
+                onPress={() => {
+                  setShort(false);
+                  setStep(FULL.indexOf('stok') + 1);
+                }}
+                style={{ marginBottom: 8 }}
+              />
+            ) : null}
             {nav()}
           </>
         ) : null}

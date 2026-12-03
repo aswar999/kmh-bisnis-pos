@@ -35,8 +35,10 @@ export const BusinessSetupScreen: React.FC = () => {
     // Simulasi memakai nama contohnya sendiri, supaya jelas ini bukan data asli.
     completeBusinessSetup(mode === 'demo' ? '' : businessName, mode, scenario);
     notify(mode === 'demo' ? 'Simulasi dimuat' : 'Usaha siap dipakai', 'success');
-    // Usaha yang sudah berjalan langsung diajak mengisi saldo awal (setelah tab utama siap).
-    if (mode === 'clean' && stage === 'berjalan') setTimeout(() => router.push('/saldo-awal'), 400);
+    // Sesudah tab utama siap: usaha yang sudah berjalan mengisi saldo awal lengkap,
+    // yang baru mulai cukup dua pertanyaan modal awal (boleh dilewati).
+    if (mode === 'clean')
+      setTimeout(() => router.push(stage === 'berjalan' ? '/saldo-awal' : '/saldo-awal?mode=singkat'), 400);
   };
 
   return (
@@ -73,7 +75,7 @@ export const BusinessSetupScreen: React.FC = () => {
             value={stage}
             onChange={setStage}
             options={[
-              { value: 'baru', label: 'Baru mulai atau sedang belajar usaha', description: 'Mulai dari nol. Ada Bantu Hitung untuk menghitung harga, gaji, dan bagi hasil.' },
+              { value: 'baru', label: 'Baru mulai atau sedang belajar usaha', description: 'Sesudah ini ada dua pertanyaan singkat tentang modal awal. Ada juga Bantu Hitung untuk menghitung harga, gaji, dan bagi hasil.' },
               { value: 'berjalan', label: 'Sudah berjalan sebelum memakai PeKa', description: 'Sesudah ini Anda diajak mengisi saldo awal: uang, stok, alat, piutang, dan utang yang sudah ada.' },
             ]}
           />
