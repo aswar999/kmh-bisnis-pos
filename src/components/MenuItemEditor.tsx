@@ -379,7 +379,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
             <A11yButton
               compact
               variant="outline"
-              label="Belum tahu harganya? Bantu Hitung Harga"
+              label="Bantu Hitung Harga"
               accessibilityHint="Menutup editor ini lalu membuka panduan Hitung Harga Jual"
               onPress={() => {
                 onClose();

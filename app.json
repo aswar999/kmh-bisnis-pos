@@ -52,7 +52,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": false,
+          "cameraPermission": "PeKa memakai kamera untuk memotret nota atau bukti transaksi.",
           "microphonePermission": false
         }
       ],

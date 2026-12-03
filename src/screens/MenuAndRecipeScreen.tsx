@@ -246,7 +246,8 @@ export const MenuAndRecipeScreen: React.FC = () => {
                   .join(' • ')}
               </A11yText>
             </A11yGroup></Pressable>
-            {actions.length > 1 ? (
+            {/* Tombol Pilihan muncul bila ada tindakan selain mengetuk kartu, supaya tidak ada yang hanya lewat jalan pintas */}
+            {actions.some((a) => a.key !== 'ubah') ? (
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: -4, marginBottom: 12 }}>
                 <OptionsButton title={item.name} actions={actions} />
               </View>

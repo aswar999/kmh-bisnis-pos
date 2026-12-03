@@ -58,6 +58,7 @@ PeKa dipakai pengguna pembaca layar, pengguna low vision, lansia, orang yang kur
 - Datar: tanpa bayangan, gradien, atau animasi hiasan. Sudut kecil, tepi 2.
 - Tombol dan kolom isian tinggi minimal 52. Semua yang bisa ditekan minimal 48x48.
 - Ikon dari `lucide-react-native`, selalu bersama teks. Ikon hiasan disembunyikan dari TalkBack.
+- Label tombol memakai Huruf Besar di Awal Kata, kecuali kata sambung (dan, atau, di, ke, dari, untuk, via), mis. "Pilih dari Galeri". Pilihan di dalam lembar Pilihan memakai huruf kecil biasa seperti kalimat.
 
 **Susunan layar**
 - Navigasi utama: bilah bawah berisi tab dengan ikon dan teks, selalu terlihat. TalkBack membacakan posisinya ("Kasir, tab 1 dari 5").

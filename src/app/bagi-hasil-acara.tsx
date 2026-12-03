@@ -352,7 +352,7 @@ export default function BagiHasilAcaraScreen() {
                 <A11yButton
                   compact
                   variant="outline"
-                  label={`Hapus ${m.name || `anggota ${i + 1}`} dari tim`}
+                  label={`Hapus ${m.name || `anggota ${i + 1}`} dari Tim`}
                   onPress={() => setMembers((prev) => prev.filter((x) => x.key !== m.key))}
                 />
               </A11yCard>

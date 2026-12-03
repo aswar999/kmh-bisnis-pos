@@ -26,7 +26,7 @@ import {
 } from '../utils/formatters';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
-import { actionProps, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
+import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
 import { captureRef } from 'react-native-view-shot';
 import { ReceiptSnapshot, ReceiptSnapshotHandle } from '../components/ReceiptSnapshot';
 import { announceShort, notify, triggerHaptic } from '../services/a11yFeedback';
@@ -362,6 +362,19 @@ export const LiveKasirScreen: React.FC = () => {
   const lastRecordedSale = state.sales[0] || null;
   /** Jasa dengan bagi hasil perlu tahu siapa yang mengerjakan. */
   const needsWorker = (item: CatalogMenuItem) => item.kind === 'jasa_layanan' || item.operatorSharePercent > 0;
+  /** Tindakan untuk barang di keranjang: dipakai tombol Pilihan dan jalan pintas, supaya selalu sama. */
+  const lineActions = (item: CatalogMenuItem, inCart: CartLine | undefined): ItemAction[] =>
+    inCart
+      ? [
+          { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
+          {
+            key: 'petugas',
+            label: needsWorker(item) ? 'Atur petugas dan catatan' : 'Tulis catatan',
+            onPress: () => openLineDetailModal(inCart),
+          },
+          { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
+        ]
+      : [];
   const editingItem = editingCartItemId ? state.catalog.find((c) => c.id === editingCartItemId) : undefined;
   const editingNeedsWorker = editingItem ? needsWorker(editingItem) : false;
 
@@ -501,7 +514,7 @@ export const LiveKasirScreen: React.FC = () => {
             <A11yButton label="+ Tambah Menu Pertama" onPress={() => setMenuEditorOpen(true)} style={{ marginBottom: 8 }} />
             <A11yButton
               variant="outline"
-              label="Belum tahu harganya? Bantu Hitung Harga"
+              label="Bantu Hitung Harga"
               onPress={() => router.push('/hitung-harga')}
             />
           </A11yCard>
@@ -535,21 +548,7 @@ export const LiveKasirScreen: React.FC = () => {
                 }
                 onPress={() => handleAddOne(item)}
                 // Jalan pintas untuk pengguna mahir; semuanya juga ada sebagai tombol yang terlihat.
-                {...actionProps(
-                  actionSheet,
-                  item.name,
-                  inCart
-                    ? [
-                        { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
-                        {
-                          key: 'petugas',
-                          label: needsWorker(item) ? 'Atur petugas dan catatan' : 'Tulis catatan',
-                          onPress: () => openLineDetailModal(inCart),
-                        },
-                        { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
-                      ]
-                    : []
-                )}
+                {...actionProps(actionSheet, item.name, lineActions(item, inCart))}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
               ><A11yGroup>
                 <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1, paddingRight: 10 }}>
@@ -610,7 +609,7 @@ export const LiveKasirScreen: React.FC = () => {
                     </View>
                   </View>
 
-                  {/* Jasa: petugas dan catatan. Barang: catatan saja. */}
+                  {/* Keterangan petugas atau catatan, lalu tombol Pilihan */}
                   <View style={[styles.rowBetween, { marginTop: 8 }]} >
                     <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} a11yHidden={srOn}>
                       {needsWorker(item)
@@ -619,17 +618,8 @@ export const LiveKasirScreen: React.FC = () => {
                           ? `Catatan: ${inCart.note}`
                           : ''}
                     </A11yText>
-                    <A11yButton
-                      compact
-                      variant="secondary"
-                      label={needsWorker(item) ? 'Petugas / Catatan' : 'Catatan'}
-                      accessibilityLabel={
-                        needsWorker(item)
-                          ? `Ganti petugas atau catatan untuk ${item.shortSpokenName}`
-                          : `Tulis catatan untuk ${item.shortSpokenName}`
-                      }
-                      onPress={() => openLineDetailModal(inCart)}
-                    />
+                    {/* Semua tindakan baris ini; isinya sama dengan jalan pintas pembaca layar dan tekan lama */}
+                    <OptionsButton title={item.shortSpokenName} actions={lineActions(item, inCart)} />
                   </View>
                 </View>
               ) : null}

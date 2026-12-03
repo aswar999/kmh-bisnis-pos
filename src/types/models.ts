@@ -316,6 +316,8 @@ export interface CashLedgerEntry {
   oneOff?: boolean;
   /** Nama acara (bazar, pernikahan) bila biaya ini untuk acara tertentu. */
   eventName?: string;
+  /** Foto bukti transaksi (nota, kuitansi): uri file di folder aplikasi. */
+  attachments?: string[];
   syncedToSheets?: boolean;
 }
 

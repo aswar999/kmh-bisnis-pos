@@ -10,6 +10,22 @@ export interface ReportPeriod {
   to?: string;
 }
 
+/**
+ * Uang keluar yang bukan beban operasional: belanja bahan (jadi persediaan/HPP), bagi hasil per nota
+ * (sudah diakui per nota), pelunasan utang, beli aset, pindah dompet, pengembalian nota batal
+ * (penjualannya sudah dikeluarkan dari omzet), dan bunga (dilaporkan terpisah sebagai beban keuangan).
+ */
+const NON_EXPENSE_CATEGORIES = new Set<CashCategory>([
+  'penjualan_kasir',
+  'pelunasan_piutang',
+  'belanja_bahan_baku',
+  'bagi_hasil_anggota',
+  'pembayaran_utang_supplier',
+  'pembelian_alat_aset',
+  'transfer_antar_dompet',
+  'bunga_pinjaman',
+]);
+
 export function inPeriod(iso: string, period?: ReportPeriod): boolean {
   if (!period) return true;
   if (period.from && iso < period.from) return false;
@@ -144,19 +160,7 @@ export function computeSakReportFor(
 
   // Tidak dihitung sebagai beban: belanja bahan (sudah jadi persediaan/HPP), bagi hasil
   // (sudah diakui per nota), pelunasan utang, beli aset, dan pindah dompet.
-  const nonDoubleCountCategories = new Set<CashCategory>([
-    // Uang keluar berkategori penjualan/pelunasan adalah pengembalian nota batal;
-    // penjualannya sudah dikeluarkan dari omzet, jadi jangan dihitung lagi sebagai beban.
-    'penjualan_kasir',
-    'pelunasan_piutang',
-    'belanja_bahan_baku',
-    'bagi_hasil_anggota',
-    'pembayaran_utang_supplier',
-    'pembelian_alat_aset',
-    'transfer_antar_dompet',
-    // Bunga pinjaman dilaporkan terpisah sebagai beban keuangan.
-    'bunga_pinjaman',
-  ]);
+  const nonDoubleCountCategories = NON_EXPENSE_CATEGORIES;
 
   const nowIso = new Date().toISOString();
   const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
@@ -351,4 +355,152 @@ export function computeSakReportFor(
     totalLiabilities,
     netEquity,
   };
+}
+
+// ==================== Rincian per baris laporan ====================
+
+export type ReportLineKey =
+  | 'grossRevenue'
+  | 'totalDiscounts'
+  | 'soldItemsHpp'
+  | 'wasteMaterialCost'
+  | 'operatorShareExpense'
+  | 'staffAllowanceCost'
+  | 'otherIncome'
+  | 'operatingExpenses'
+  | 'depreciationExpense'
+  | 'interestExpense'
+  | 'grantIncome';
+
+export interface ReportDetailRow {
+  id: string;
+  date: string;
+  label: string;
+  amount: number;
+}
+
+/**
+ * Catatan yang membentuk satu angka di Laba Rugi, dengan aturan yang sama persis seperti
+ * computeSakReportFor. Jumlah semua baris sama dengan angka di laporan.
+ */
+export function reportLineDetails(
+  state: KmhAppState,
+  key: ReportLineKey,
+  unitFilter: string,
+  period?: ReportPeriod
+): ReportDetailRow[] {
+  const isAll = !unitFilter || unitFilter === 'all';
+  const ledgerMatchesUnit = (unitId: string) => isAll || unitId === unitFilter;
+  const nowIso = new Date().toISOString();
+  const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
+  const rows: ReportDetailRow[] = [];
+  const saleKeys: ReportLineKey[] = ['grossRevenue', 'totalDiscounts', 'soldItemsHpp', 'operatorShareExpense', 'staffAllowanceCost'];
+
+  if (saleKeys.includes(key)) {
+    state.sales
+      .filter((sale) => isActiveSale(sale) && isDelivered(sale) && inPeriod(recognitionDate(sale), period))
+      .forEach((sale) => {
+        const lines = isAll ? sale.lines : sale.lines.filter((l) => l.unitId === unitFilter);
+        if (lines.length === 0) return;
+        let amount = 0;
+        const sub = lines.reduce((acc, l) => acc + l.subtotal, 0);
+        lines.forEach((l) => {
+          const list = l.listPrice && l.listPrice > l.unitPrice ? l.listPrice : l.unitPrice;
+          if (key === 'staffAllowanceCost' && l.staffFree) amount += l.totalHpp;
+          if (l.staffFree) return;
+          if (key === 'grossRevenue') amount += list * l.quantity;
+          if (key === 'totalDiscounts') amount += (list - l.unitPrice) * l.quantity;
+          if (key === 'soldItemsHpp') amount += l.totalHpp;
+        });
+        if (key === 'operatorShareExpense') amount = lines.reduce((acc, l) => acc + l.operatorShareAmount, 0);
+        if (key === 'totalDiscounts' && sale.subtotal > 0 && sale.discountAmount > 0) {
+          amount += Math.round((sale.discountAmount * sub) / sale.subtotal);
+        }
+        if (amount === 0) return;
+        const who = sale.customerName ? `, ${sale.customerName}` : sale.staffName ? `, karyawan ${sale.staffName}` : '';
+        rows.push({ id: sale.id, date: recognitionDate(sale), label: `Nota ${sale.invoiceNumber}${who}`, amount });
+      });
+  }
+
+  if (key === 'wasteMaterialCost') {
+    state.stockMutations
+      .filter((m) => {
+        if (m.mutationType !== 'stok_opname_waste' || m.quantityRecipeUnit === 0 || !inPeriod(m.createdAt, period)) return false;
+        if (isAll) return true;
+        if (m.catalogItemId) return state.catalog.find((x) => x.id === m.catalogItemId)?.unitId === unitFilter;
+        return state.materials.find((x) => x.id === m.rawMaterialId)?.unitId === unitFilter;
+      })
+      .forEach((m) =>
+        rows.push({
+          id: m.id,
+          date: m.createdAt,
+          label: `${m.rawMaterialName} ${m.quantityRecipeUnit < 0 ? 'kurang' : 'lebih'} ${Math.abs(m.quantityRecipeUnit)} ${m.recipeUnit}. ${m.note}`,
+          amount: m.quantityRecipeUnit < 0 ? m.totalCostImpact : -m.totalCostImpact,
+        })
+      );
+  }
+
+  const ledgerRow = (c: CashLedgerEntry, amount: number): ReportDetailRow => ({ id: c.id, date: c.createdAt, label: c.description, amount });
+
+  if (key === 'operatingExpenses') {
+    state.cashLedger
+      .filter(
+        (c) =>
+          c.direction === 'out' &&
+          c.activity === 'operasi' &&
+          !c.isInternalTransfer &&
+          !NON_EXPENSE_CATEGORIES.has(c.category) &&
+          ledgerMatchesUnit(c.unitId)
+      )
+      .forEach((c) => {
+        const part = expenseInPeriod(c, period?.from, periodEnd);
+        if (part !== 0) rows.push(ledgerRow(c, part));
+      });
+    state.cashLedger
+      .filter((c) => c.direction === 'in' && c.category === 'bagi_hasil_acara' && ledgerMatchesUnit(c.unitId) && inPeriod(c.createdAt, period))
+      .forEach((c) => rows.push(ledgerRow(c, -c.amount)));
+  }
+
+  if (key === 'otherIncome') {
+    state.cashLedger
+      .filter(
+        (c) =>
+          c.direction === 'in' &&
+          c.activity === 'operasi' &&
+          !c.isInternalTransfer &&
+          c.category !== 'penjualan_kasir' &&
+          c.category !== 'pelunasan_piutang' &&
+          c.category !== 'hibah_bantuan' &&
+          c.category !== 'bagi_hasil_acara' &&
+          ledgerMatchesUnit(c.unitId) &&
+          inPeriod(c.createdAt, period)
+      )
+      .forEach((c) => rows.push(ledgerRow(c, c.amount)));
+  }
+
+  if (key === 'interestExpense') {
+    state.cashLedger
+      .filter((c) => c.direction === 'out' && c.category === 'bunga_pinjaman' && ledgerMatchesUnit(c.unitId))
+      .forEach((c) => {
+        const part = expenseInPeriod(c, period?.from, periodEnd);
+        if (part !== 0) rows.push(ledgerRow(c, part));
+      });
+  }
+
+  if (key === 'grantIncome') {
+    state.cashLedger
+      .filter((c) => c.direction === 'in' && c.category === 'hibah_bantuan' && ledgerMatchesUnit(c.unitId) && inPeriod(c.createdAt, period))
+      .forEach((c) => rows.push(ledgerRow(c, c.amount)));
+  }
+
+  if (key === 'depreciationExpense') {
+    (state.fixedAssets || [])
+      .filter((a) => ledgerMatchesUnit(a.unitId))
+      .forEach((a) => {
+        const part = depreciationInPeriod(a, period?.from, periodEnd);
+        if (part !== 0) rows.push({ id: a.id, date: a.purchasedAt, label: `Penyusutan ${a.name}`, amount: part });
+      });
+  }
+
+  return rows.sort((a, b) => (a.date < b.date ? 1 : -1));
 }

@@ -11,11 +11,14 @@ import {
   A11yField,
   A11yText,
   useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
-import { CashCategory, CashFlowActivity, SaleTransaction } from '../types/models';
+import { CashCategory, CashFlowActivity, CashLedgerEntry, SaleTransaction } from '../types/models';
 import { actionProps, ItemAction, OptionsButton, runAction, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
 import { listPlaces, profitByPlace } from '../utils/eventShare';
 import { checkEquity } from '../utils/openingBalances';
+import type { ReportLineKey } from '../utils/report';
+import { ReportDetailSheet } from '../components/ReportDetailSheet';
+import { addPhoto, PhotoViewer, ReceiptPhotosField } from '../components/ReceiptPhotos';
 import { getThemePalette } from '../theme/themeTokens';
 import {
   formatRp,
@@ -109,10 +112,13 @@ export const FinanceAndSakScreen: React.FC = () => {
     transferBetweenWallets,
     settleCustomerReceivable,
     settleOpeningReceivable,
+    setEntryAttachments,
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
   const actionSheet = useActionSheet();
+  const [detail, setDetail] = useState<{ key: ReportLineKey; title: string } | null>(null);
+  const openDetail = (key: ReportLineKey, title: string) => setDetail({ key, title });
   const dupHidden = useDuplicateHidden();
   const router = useRouter();
   const { palette } = useAccessibleTheme();
@@ -134,6 +140,8 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [cashAmountInput, setCashAmountInput] = useState<string>('');
   const [amountErr, setAmountErr] = useState('');
   const [cashDescInput, setCashDescInput] = useState<string>('');
+  const [cashPhotos, setCashPhotos] = useState<string[]>([]);
+  const [viewPhotos, setViewPhotos] = useState<string[] | null>(null);
   // Masa manfaat alat (bulan) untuk penyusutan; 0 = tidak disusutkan
   const [assetLifeMonths, setAssetLifeMonths] = useState<number>(48);
   const [coversMonths, setCoversMonths] = useState<number>(1);
@@ -183,6 +191,29 @@ export const FinanceAndSakScreen: React.FC = () => {
     return Array.from(map.entries());
   }, [state.sales]);
 
+  /** Pilihan pada catatan Buku Kas: lihat atau tambah foto bukti. */
+  const entryActions = (entry: CashLedgerEntry): ItemAction[] => [
+    ...(entry.attachments?.length
+      ? [{ key: 'lihat', label: `Lihat foto bukti (${entry.attachments.length})`, onPress: () => setViewPhotos(entry.attachments || []) }]
+      : []),
+    {
+      key: 'kamera',
+      label: 'Tambah foto bukti dari kamera',
+      onPress: async () => {
+        const uri = await addPhoto('kamera');
+        if (uri) setEntryAttachments(entry.id, [...(entry.attachments || []), uri]);
+      },
+    },
+    {
+      key: 'galeri',
+      label: 'Tambah foto bukti dari galeri',
+      onPress: async () => {
+        const uri = await addPhoto('galeri');
+        if (uri) setEntryAttachments(entry.id, [...(entry.attachments || []), uri]);
+      },
+    },
+  ];
+
   const openCashEntryModal = (dir: 'in' | 'out') => {
     setCashModalDir(dir);
     if (dir === 'out') {
@@ -198,6 +229,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     setOneOff(false);
     setCoversMonths(1);
     setCashDescInput('');
+    setCashPhotos([]);
   };
 
   const handleSaveCashEntry = () => {
@@ -242,7 +274,9 @@ export const FinanceAndSakScreen: React.FC = () => {
       coversMonths: cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? coversMonths : undefined,
       oneOff: isOneOff || undefined,
       eventName: cashModalDir === 'out' && cashActivity === 'operasi' && cashEventName ? cashEventName : undefined,
+      attachments: cashPhotos.length ? cashPhotos : undefined,
     });
+    setCashPhotos([]);
     setCoversMonths(1);
     setOneOff(false);
     setCashModalDir(null);
@@ -457,11 +491,14 @@ export const FinanceAndSakScreen: React.FC = () => {
           />
 
           <A11yCard>
-            <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
+            <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
               Untung Rugi
             </A11yText>
-            <LedgerRow label="Pendapatan Kotor" value={formatRp(report.grossRevenue)} />
-            <LedgerRow label="Potongan Diskon" value={`- ${formatRp(report.totalDiscounts)}`} />
+            <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+              Ketuk baris bertanda panah untuk melihat catatan yang membentuk angkanya.
+            </A11yText>
+            <LedgerRow label="Pendapatan Kotor" value={formatRp(report.grossRevenue)} onOpen={() => openDetail('grossRevenue', 'Pendapatan Kotor')} />
+            <LedgerRow label="Potongan Diskon" value={`- ${formatRp(report.totalDiscounts)}`} onOpen={() => openDetail('totalDiscounts', 'Potongan Diskon')} />
             {report.staffPriceDiscounts > 0 ? (
               <LedgerRow
                 label="Termasuk potongan harga karyawan"
@@ -476,6 +513,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             <LedgerRow
               label="Modal Barang Terjual (HPP)"
               value={`- ${formatRp(report.soldItemsHpp)}`}
+              onOpen={() => openDetail('soldItemsHpp', 'Modal Barang Terjual')}
             />
             <LedgerRow
               label={
@@ -488,6 +526,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                   ? `- ${formatRp(report.wasteMaterialCost)}`
                   : `+ ${formatRp(-report.wasteMaterialCost)}`
               }
+              onOpen={() => openDetail('wasteMaterialCost', 'Selisih Hitung Stok')}
             />
             <LedgerRow
               label="Laba Kotor"
@@ -495,34 +534,38 @@ export const FinanceAndSakScreen: React.FC = () => {
               bold
             />
             {report.otherIncome > 0 ? (
-              <LedgerRow label="Pendapatan Lain (di luar kasir)" value={formatRp(report.otherIncome)} />
+              <LedgerRow label="Pendapatan Lain (di luar kasir)" value={formatRp(report.otherIncome)} onOpen={() => openDetail('otherIncome', 'Pendapatan Lain')} />
             ) : null}
             <LedgerRow
               label="Hak Bagi Hasil Petugas / Mitra"
               value={`- ${formatRp(report.operatorShareExpense)}`}
+              onOpen={() => openDetail('operatorShareExpense', 'Hak Bagi Hasil Petugas')}
             />
             {report.staffAllowanceCost > 0 ? (
               <LedgerRow
                 label="Jatah Gratis Karyawan (modal barangnya)"
                 value={`- ${formatRp(report.staffAllowanceCost)}`}
+                onOpen={() => openDetail('staffAllowanceCost', 'Jatah Gratis Karyawan')}
               />
             ) : null}
             <LedgerRow
               label="Beban Operasional (Sewa, Transport, Listrik)"
               value={`- ${formatRp(report.operatingExpenses)}`}
+              onOpen={() => openDetail('operatingExpenses', 'Beban Operasional')}
             />
             <LedgerRow
               label="Beban Penyusutan Peralatan"
               value={`- ${formatRp(report.depreciationExpense)}`}
+              onOpen={() => openDetail('depreciationExpense', 'Beban Penyusutan')}
             />
             {report.interestExpense > 0 || report.grantIncome > 0 ? (
               <>
                 <LedgerRow label="Laba / Rugi dari Kegiatan Usaha" value={formatRp(report.operatingProfit)} bold />
                 {report.interestExpense > 0 ? (
-                  <LedgerRow label="Bunga Pinjaman" value={`- ${formatRp(report.interestExpense)}`} />
+                  <LedgerRow label="Bunga Pinjaman" value={`- ${formatRp(report.interestExpense)}`} onOpen={() => openDetail('interestExpense', 'Bunga Pinjaman')} />
                 ) : null}
                 {report.grantIncome > 0 ? (
-                  <LedgerRow label="Hibah dan Bantuan (di luar usaha)" value={`+ ${formatRp(report.grantIncome)}`} />
+                  <LedgerRow label="Hibah dan Bantuan (di luar usaha)" value={`+ ${formatRp(report.grantIncome)}`} onOpen={() => openDetail('grantIncome', 'Hibah dan Bantuan')} />
                 ) : null}
               </>
             ) : null}
@@ -748,7 +791,13 @@ export const FinanceAndSakScreen: React.FC = () => {
               <A11yText variant="caption" color={palette.textSecondary}>
                 {formatWaktuSingkat(entry.createdAt)} • {labelKategoriKas(entry.category)} • Dompet:{' '}
                 {state.wallets.find((w) => w.id === entry.walletId)?.name || entry.walletId}
+                {entry.attachments?.length ? ` • ${entry.attachments.length} foto bukti` : ''}
               </A11yText>
+              {entry.isInternalTransfer ? null : (
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <OptionsButton title={entry.description} actions={entryActions(entry)} />
+                </View>
+              )}
             </A11yCard>
           ))}
         </>
@@ -1143,6 +1192,7 @@ export const FinanceAndSakScreen: React.FC = () => {
               value={cashDescInput}
               onChangeText={setCashDescInput}
             />
+            <ReceiptPhotosField uris={cashPhotos} onChange={setCashPhotos} />
 
             <View style={[styles.rowBetween, { marginBottom: 24 }]}>
               <A11yButton
@@ -1253,26 +1303,48 @@ export const FinanceAndSakScreen: React.FC = () => {
           </View>
         </A11ySheetBackdrop>
       </Modal>
+      <PhotoViewer uris={viewPhotos || []} visible={viewPhotos !== null} onClose={() => setViewPhotos(null)} />
+      <ReportDetailSheet detail={detail} unitFilter={unitFilter} period={period} periodLabel={periodLabel} onClose={() => setDetail(null)} />
     </ScrollView>
   );
 };
 
-const LedgerRow: React.FC<{ label: string; value: string; bold?: boolean }> = ({
+/** Satu baris laporan. Dengan `onOpen`, baris bisa diketuk untuk melihat catatan yang membentuknya. */
+const LedgerRow: React.FC<{ label: string; value: string; bold?: boolean; onOpen?: () => void }> = ({
   label,
   value,
   bold = false,
+  onOpen,
 }) => {
   const { palette } = useAccessibleTheme();
-  return (
-    <View
-      accessible={true}
-      accessibilityLabel={`${label}: ${value}`}
-      style={[styles.ledgerRow, { borderBottomColor: palette.border }]}
-    >
-      <A11yText bold={bold} style={{ flex: 1, paddingRight: 8 }}>
+  const content = (
+    <>
+      <A11yText bold={bold} style={{ flex: 1, paddingRight: 8 }} a11yHidden>
         {label}
       </A11yText>
-      <A11yText bold={bold}>{value}</A11yText>
+      <A11yText bold={bold} a11yHidden>
+        {value}
+        {onOpen ? ' ›' : ''}
+      </A11yText>
+    </>
+  );
+  if (onOpen) {
+    return (
+      <Pressable
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${value}`}
+        accessibilityHint="Ketuk dua kali untuk melihat catatannya"
+        onPress={onOpen}
+        style={({ pressed }) => [styles.ledgerRow, { borderBottomColor: palette.border, opacity: pressed ? 0.7 : 1 }]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+  return (
+    <View accessible={true} accessibilityLabel={`${label}: ${value}`} style={[styles.ledgerRow, { borderBottomColor: palette.border }]}>
+      {content}
     </View>
   );
 };

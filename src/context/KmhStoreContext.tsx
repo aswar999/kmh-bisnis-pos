@@ -142,7 +142,10 @@ interface KmhContextValue {
     coversMonths?: number; // biaya dibayar di muka (mis. sewa setahun): dibebankan rata per bulan
     oneOff?: boolean; // biaya sekali bayar: tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain
     eventName?: string; // biaya untuk acara tertentu
+    attachments?: string[]; // foto bukti transaksi
   }) => void;
+  /** Menambah atau mengganti foto bukti pada catatan uang yang sudah ada. */
+  setEntryAttachments: (entryId: string, attachments: string[]) => void;
   transferBetweenWallets: (fromWalletId: string, toWalletId: string, amount: number, note: string) => void;
   settleCustomerReceivable: (saleId: string, amount: number, walletId: string) => void;
   settleSupplierPayable: (payableId: string, amount: number, walletId: string) => void;
@@ -1011,6 +1014,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       coversMonths?: number;
       oneOff?: boolean;
       eventName?: string;
+      attachments?: string[];
     }) => {
       const cleanAmount = Math.max(0, Math.round(params.amount || 0));
       if (cleanAmount <= 0) return;
@@ -1045,6 +1049,16 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           },
           ...prev.cashLedger,
         ],
+      }), true);
+    },
+    [commitState]
+  );
+
+  const setEntryAttachments = useCallback(
+    (entryId: string, attachments: string[]) => {
+      commitState((prev) => ({
+        ...prev,
+        cashLedger: prev.cashLedger.map((c) => (c.id === entryId ? { ...c, attachments: attachments.length ? attachments : undefined } : c)),
       }), true);
     },
     [commitState]
@@ -1702,6 +1716,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addCatalogMenuItem,
       addManualCashEntry,
       transferBetweenWallets,
+      setEntryAttachments,
       settleCustomerReceivable,
       settleSupplierPayable,
       computeSakReport,
@@ -1753,6 +1768,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addCatalogMenuItem,
       addManualCashEntry,
       transferBetweenWallets,
+      setEntryAttachments,
       settleCustomerReceivable,
       settleSupplierPayable,
       computeSakReport,
