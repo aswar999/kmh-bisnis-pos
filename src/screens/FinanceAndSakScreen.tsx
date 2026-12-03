@@ -321,6 +321,7 @@ export const FinanceAndSakScreen: React.FC = () => {
           <table>
             <tr><td>Total Saldo Kas &amp; Bank</td><td class="num">${formatRp(report.totalCashAndBank)}</td></tr>
             <tr><td>Piutang Pelanggan (Belum Lunas)</td><td class="num">${formatRp(report.totalReceivablesPo)}</td></tr>
+            ${report.operatorShareReceivable > 0 ? `<tr><td>Kelebihan Bayar Bagi Hasil Petugas</td><td class="num">${formatRp(report.operatorShareReceivable)}</td></tr>` : ''}
             <tr><td>Nilai Persediaan Bahan &amp; Barang Jadi</td><td class="num">${formatRp(report.totalInventoryValue)}</td></tr>
             <tr><td>Sewa dan Biaya Dibayar di Muka</td><td class="num">${formatRp(report.prepaidExpenses)}</td></tr>
             <tr><td>Nilai Buku Peralatan Usaha (setelah penyusutan)</td><td class="num">${formatRp(report.equipmentAssetValue)}</td></tr>
@@ -581,6 +582,12 @@ export const FinanceAndSakScreen: React.FC = () => {
               label="Piutang Pelanggan (Belum Lunas)"
               value={formatRp(report.totalReceivablesPo)}
             />
+            {report.operatorShareReceivable > 0 ? (
+              <LedgerRow
+                label="Kelebihan Bayar Bagi Hasil (ditagih ke petugas)"
+                value={formatRp(report.operatorShareReceivable)}
+              />
+            ) : null}
             <LedgerRow
               label="Nilai Persediaan Bahan & Barang Gudang"
               value={formatRp(report.totalInventoryValue)}

@@ -60,6 +60,8 @@ export interface SakReportSummary {
   totalAssets: number;
   totalPayablesSupplier: number;
   totalOperatorSharePayable: number;
+  /** Bagi hasil yang sudah dibayar melebihi haknya (mis. notanya dibatalkan sesudah dicairkan): piutang ke petugas. */
+  operatorShareReceivable: number;
   /** Uang muka pesanan yang barang/jasanya belum diserahkan (utang ke pelanggan). */
   customerDeposits: number;
   /** Sisa pokok pinjaman yang belum dibayar. */
@@ -275,7 +277,17 @@ export function computeSakReportFor(
   const prepaidExpenses = state.cashLedger
     .filter((c) => c.direction === 'out' && (c.coversMonths || 0) > 1)
     .reduce((acc, c) => acc + prepaidRemaining(c, nowIso), 0);
+  // Bagi hasil petugas yang sudah diakui sebagai beban tapi belum dicairkan = utang.
+  const totalShareAccrued = state.sales
+    .filter((s) => isActiveSale(s) && isDelivered(s))
+    .reduce((acc, s) => acc + s.totalOperatorShare, 0);
+  const totalSharePaid = state.cashLedger
+    .filter((c) => c.direction === 'out' && c.category === 'bagi_hasil_anggota')
+    .reduce((acc, c) => acc + c.amount, 0);
+  const totalOperatorSharePayable = Math.max(0, totalShareAccrued - totalSharePaid);
+  const operatorShareReceivable = Math.max(0, totalSharePaid - totalShareAccrued);
   const totalAssets =
+    operatorShareReceivable +
     totalCashAndBank +
     totalReceivablesPo +
     totalInventoryValue +
@@ -286,14 +298,6 @@ export function computeSakReportFor(
     (acc, p) => acc + Math.max(0, p.totalAmount - p.paidAmount),
     0
   );
-  // Bagi hasil petugas yang sudah diakui sebagai beban tapi belum dicairkan = utang.
-  const totalShareAccrued = state.sales
-    .filter((s) => isActiveSale(s) && isDelivered(s))
-    .reduce((acc, s) => acc + s.totalOperatorShare, 0);
-  const totalSharePaid = state.cashLedger
-    .filter((c) => c.direction === 'out' && c.category === 'bagi_hasil_anggota')
-    .reduce((acc, c) => acc + c.amount, 0);
-  const totalOperatorSharePayable = Math.max(0, totalShareAccrued - totalSharePaid);
   // Pinjaman diterima dikurangi pokok yang sudah dibayar. Bunga tidak mengurangi utang.
   const loanReceived = state.cashLedger
     .filter((c) => c.direction === 'in' && c.category === 'pinjaman_masuk')
@@ -339,6 +343,7 @@ export function computeSakReportFor(
     totalAssets,
     totalPayablesSupplier,
     totalOperatorSharePayable,
+    operatorShareReceivable,
     customerDeposits,
     loanPayable,
     totalLiabilities,

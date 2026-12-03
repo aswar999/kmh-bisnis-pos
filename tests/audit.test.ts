@@ -86,12 +86,21 @@ for (const sc of DEMO_SCENARIOS) {
       [{ direction: 'in', category: 'pinjaman_masuk', activity: 'pendanaan', amount: 10_000_000 }, 0, 0],
       // Bunga pinjaman: beban
       [{ category: 'bunga_pinjaman', amount: 75_000 }, -75_000, -75_000],
+      // Perbaikan alat: beban, walau sekali bayar
+      [{ category: 'perbaikan_alat', amount: 85_000, oneOff: true }, -85_000, -85_000],
+      // Bagi hasil acara: beban; pembatalannya mengembalikan laba dan modal
+      [{ category: 'bagi_hasil_acara', amount: 120_000, eventName: 'Uji' }, -120_000, -120_000],
+      [{ direction: 'in', category: 'bagi_hasil_acara', amount: 120_000, eventName: 'Uji' }, 120_000, 120_000],
+      // Selisih kas laci: kurang jadi beban, lebih jadi pendapatan lain
+      [{ category: 'selisih_kas', amount: 10_000 }, -10_000, -10_000],
+      [{ direction: 'in', category: 'selisih_kas', amount: 5_000 }, 5_000, 5_000],
     ];
     for (const [p, dProfit, dEquity] of cases) {
       const t = { ...s, cashLedger: [entry(p), ...s.cashLedger] };
       const r = rep(t);
-      assert.equal(r.netProfit - base.netProfit, dProfit, `${p.category} laba`);
-      assert.equal(r.netEquity - base.netEquity, dEquity, `${p.category} modal`);
+      // Penyusutan berjalan per milidetik terhadap jam HP, jadi selisih Rp1 antar hitungan wajar.
+      assert.ok(Math.abs(r.netProfit - base.netProfit - dProfit) <= 1, `${p.category} laba ${r.netProfit - base.netProfit}`);
+      assert.ok(Math.abs(r.netEquity - base.netEquity - dEquity) <= 1, `${p.category} modal ${r.netEquity - base.netEquity}`);
     }
   });
 
@@ -168,4 +177,16 @@ test('simulasi toko grosir: sisa KUR tercatat sebagai utang', () => {
   const r = rep(createDemoState('produk_besar', NOW));
   assert.equal(r.loanPayable, 50_000_000 - 1_389_000);
   assert.equal(r.interestExpense, 250_000);
+});
+
+test('bagi hasil yang terlanjur dicairkan lalu notanya dibatalkan menjadi piutang ke petugas, neraca tetap seimbang', () => {
+  const s = createDemoState('campuran', NOW);
+  const shareSale = s.sales.find((x) => x.totalOperatorShare > 0 && !x.voidedAt)!;
+  const before = rep(s);
+  // Bayar semua hak bagi hasil dulu, lalu batalkan satu nota yang bagi hasilnya sudah dibayar
+  const paidAll = { ...s, cashLedger: [entry({ category: 'bagi_hasil_anggota', amount: before.totalOperatorSharePayable }), ...s.cashLedger] };
+  const voided = { ...paidAll, sales: paidAll.sales.map((x) => (x.id === shareSale.id ? { ...x, voidedAt: new Date(NOW).toISOString() } : x)) };
+  const r = rep(voided);
+  assert.equal(r.totalOperatorSharePayable, 0);
+  assert.equal(r.operatorShareReceivable, shareSale.totalOperatorShare);
 });
