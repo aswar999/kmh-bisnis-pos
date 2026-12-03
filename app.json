@@ -37,7 +37,7 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "githubRepo": "aswar999/kmh-bisnis-pos",
+      "githubRepo": "aswar999/peka",
       "supportApiUrl": "https://script.google.com/macros/s/AKfycbxl9iS10cRT7KqcZU4oBh1YWqoA2EaFfY2f7SIuvjzdNTna4kQhMYoF8FFERnMwwo0y/exec"
     },
     "plugins": [

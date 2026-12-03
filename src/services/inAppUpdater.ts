@@ -16,7 +16,7 @@ export interface AppUpdateInfo {
   message: string;
 }
 
-const DEFAULT_GITHUB_REPO = 'aswar999/kmh-bisnis-pos';
+const DEFAULT_GITHUB_REPO = 'aswar999/peka';
 
 export function getInstalledAppVersion(): string {
   return (
@@ -63,7 +63,7 @@ export function isNewerVersion(remoteTag: string, localVer: string): boolean {
 /**
  * Mengecek pembaruan 2 lapis:
  * 1. Pembaruan kilat kode JS/UI via `expo-updates` (OTA — tanpa download APK sama sekali)
- * 2. Pembaruan rilis APK dari GitHub Releases (`api.github.com/repos/aswar999/kmh-bisnis-pos/releases/latest`)
+ * 2. Pembaruan rilis APK dari GitHub Releases (`api.github.com/repos/aswar999/peka/releases/latest`)
  */
 export async function checkForAppUpdates(): Promise<AppUpdateInfo> {
   const currentVersion = getInstalledAppVersion();

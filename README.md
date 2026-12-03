@@ -31,7 +31,7 @@
 ## Cara Menjalankan & Build APK Android
 
 ```bash
-cd kmh-bisnis-pos
+cd peka
 npm install
 
 # Menjalankan server pengembangan Expo
