@@ -18,6 +18,7 @@ import { listPlaces, profitByPlace } from '../utils/eventShare';
 import { checkEquity } from '../utils/openingBalances';
 import type { ReportLineKey } from '../utils/report';
 import { ReportDetailSheet } from '../components/ReportDetailSheet';
+import { ShowMoreButton, usePaged } from '../components/ShowMore';
 import { addPhoto, PhotoViewer, ReceiptPhotosField } from '../components/ReceiptPhotos';
 import { getThemePalette } from '../theme/themeTokens';
 import {
@@ -116,6 +117,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
+  const ledgerPage = usePaged(state.cashLedger);
   const actionSheet = useActionSheet();
   const [detail, setDetail] = useState<{ key: ReportLineKey; title: string } | null>(null);
   const openDetail = (key: ReportLineKey, title: string) => setDetail({ key, title });
@@ -774,7 +776,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             />
           </View>
 
-          {state.cashLedger.map((entry) => (
+          {ledgerPage.visible.map((entry) => (
             <A11yCard key={entry.id}>
               <View style={styles.rowBetween}>
                 <A11yText variant="subheading" style={{ flex: 1, marginRight: 8 }}>
@@ -800,6 +802,7 @@ export const FinanceAndSakScreen: React.FC = () => {
               )}
             </A11yCard>
           ))}
+          <ShowMoreButton shown={ledgerPage.visible.length} total={ledgerPage.total} onPress={ledgerPage.more} />
         </>
       ) : null}
 

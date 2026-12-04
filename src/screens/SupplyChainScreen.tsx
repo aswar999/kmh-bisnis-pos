@@ -14,6 +14,7 @@ import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from
 import { notify } from '../services/a11yFeedback';
 import { actorName, walletIdOfType } from '../utils/defaults';
 import { MUTATION_LABELS } from '../utils/stockLedger';
+import { ShowMoreButton, usePaged } from '../components/ShowMore';
 import { actionProps, ItemAction, OptionsButton, useActionSheet } from '../components/actions';
 
 export const SupplyChainScreen: React.FC = () => {
@@ -25,6 +26,7 @@ export const SupplyChainScreen: React.FC = () => {
     addRawMaterial,
     addSupplier,
   } = useKmhStore();
+  const mutPage = usePaged(state.stockMutations);
   const actionSheet = useActionSheet();
   const { palette } = useAccessibleTheme();
 
@@ -319,7 +321,7 @@ export const SupplyChainScreen: React.FC = () => {
 
       {tab === 'riwayat_mutasi' ? (
         <>
-          {state.stockMutations.map((mut) => (
+          {mutPage.visible.map((mut) => (
             <A11yCard key={mut.id}>
               <View accessible>
               <A11yText variant="subheading">{mut.rawMaterialName}</A11yText>
@@ -333,6 +335,7 @@ export const SupplyChainScreen: React.FC = () => {
               </View>
             </A11yCard>
           ))}
+          <ShowMoreButton shown={mutPage.visible.length} total={mutPage.total} onPress={mutPage.more} />
         </>
       ) : null}
 
