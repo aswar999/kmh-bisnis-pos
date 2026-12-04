@@ -1,6 +1,8 @@
 # Catatan Rilis PeKa
 
-## Versi berikutnya (belum dirilis)
+## Versi 1.5.0
+
+Diskon dan promo, pengingat di HP, dan pencatatan yang lebih luwes untuk kejadian yang tidak berurutan.
 
 ### Notifikasi dan pengingat
 
@@ -25,6 +27,10 @@
 - Diskon untuk menu tertentu hanya mengurangi penjualan dan bagi hasil menu itu, termasuk di laporan per unit.
 - Pemilik memilih cara bagi hasil terapis atau barista saat ada diskon: dari harga normal (bawaan, diskon ditanggung usaha) atau dari uang yang diterima. Pilihannya di Diskon dan Promo.
 - Data contoh berisi beberapa promo, termasuk Gratis Member.
+
+### Perbaikan
+
+- Menambah dan mengurangi barang di Kasir tidak lagi menimbulkan galat tersembunyi, dan bunyi serta pengumumannya tidak terulang.
 
 ## Versi 1.4.0
 
