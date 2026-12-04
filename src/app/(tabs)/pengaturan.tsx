@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { BookOpen, Calculator, Lightbulb, Landmark, Database, Info, LifeBuoy, Palette, Printer, RefreshCw, Store, CloudUpload, Volume2, type LucideIcon } from 'lucide-react-native';
+import { Bell, BookOpen, Calculator, Lightbulb, Landmark, Database, Info, LifeBuoy, Palette, Printer, RefreshCw, Store, CloudUpload, Volume2, type LucideIcon } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { ScrollView } from 'react-native';
 
@@ -20,6 +20,7 @@ const ICONS: Record<string, LucideIcon> = {
   'biaya-lain': Calculator,
   'bantu-hitung': Lightbulb,
   'saldo-awal': Landmark,
+  notifikasi: Bell,
   tentang: Info,
 };
 

@@ -1,3 +1,5 @@
+// Tugas latar harus terdaftar di tingkat modul, sebelum komponen apa pun.
+import '../services/backgroundTask';
 import {
   AtkinsonHyperlegibleNext_400Regular,
   AtkinsonHyperlegibleNext_600SemiBold,
@@ -18,6 +20,7 @@ import { announceShort, registerLiveBannerListener } from '../services/a11yFeedb
 import { installGlobalErrorHandler, setCurrentScreen } from '../services/errorLog';
 import { FONT, TAB_BAR_HEIGHT } from '../theme/themeTokens';
 import { ActionsProvider } from '../components/actions';
+import { ReminderSync } from '../components/ReminderSync';
 
 installGlobalErrorHandler();
 
@@ -85,6 +88,7 @@ function RootStack() {
           <Stack.Screen name="pesanan" options={{ title: 'Pesanan' }} />
         </Stack.Protected>
       </Stack>
+      <ReminderSync />
       <NoticeHost bottomOffset={(onTabs ? TAB_BAR_HEIGHT : 0) + insets.bottom} />
     </View>
   );

@@ -1,7 +1,7 @@
 import type { SettingsSection } from '../screens/PrinterAndCloudScreen';
 
 export interface SettingsEntry {
-  id: SettingsSection | 'tentang' | 'glosarium' | 'biaya-lain' | 'bantu-hitung' | 'saldo-awal';
+  id: SettingsSection | 'tentang' | 'glosarium' | 'biaya-lain' | 'bantu-hitung' | 'saldo-awal' | 'notifikasi';
   title: string;
   description: string;
 }
@@ -23,6 +23,7 @@ export const SETTINGS_GROUPS: { heading: string; items: SettingsEntry[] }[] = [
     items: [
       { id: 'tampilan', title: 'Tampilan', description: 'Tema warna, ukuran teks, dan jenis huruf' },
       { id: 'suara', title: 'Suara dan Getar', description: 'Bunyi dan getar saat berhasil atau gagal' },
+      { id: 'notifikasi', title: 'Notifikasi dan Pengingat', description: 'Pengingat pesanan, stok, shift, dan pembaruan aplikasi' },
       { id: 'sinkron', title: 'Cadangan Data', description: 'Simpan dan ambil data dari Google Sheets' },
       { id: 'pembaruan', title: 'Pembaruan Aplikasi', description: 'Periksa dan pasang versi terbaru' },
     ],
