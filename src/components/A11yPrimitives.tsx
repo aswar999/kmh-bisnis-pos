@@ -24,30 +24,51 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { useKmhStore } from '../context/KmhStoreContext';
+import { useOptionalKmhStore } from '../context/KmhStoreContext';
+import { DEFAULT_A11Y_SETTINGS } from '../data/seedData';
 import {
   isNativeTextFieldAvailable,
   NativeTextField,
   NativeTextFieldHandle,
 } from '../../modules/native-text-field';
-import { getScaleMultiplier, getThemePalette, ThemePalette } from '../theme/themeTokens';
+import { FONT, getScaleMultiplier, getThemePalette, ThemePalette } from '../theme/themeTokens';
 
 export function useAccessibleTheme(): {
   palette: ThemePalette;
   scale: number;
-  fontRegular?: string;
-  fontBold?: string;
+  fontRegular: string;
+  fontSemibold: string;
+  fontBold: string;
 } {
-  const { a11y } = useKmhStore();
+  // Di luar provider (layar error) pakai pengaturan bawaan.
+  const a11y = useOptionalKmhStore()?.a11y ?? DEFAULT_A11Y_SETTINGS;
   const palette = getThemePalette(a11y.theme);
   const scale = getScaleMultiplier(a11y.fontScale);
   return {
     palette,
     scale,
-    fontRegular: a11y.useDyslexicFont ? 'OpenDyslexic-Regular' : undefined,
-    fontBold: a11y.useDyslexicFont ? 'OpenDyslexic-Bold' : undefined,
+    // Atkinson Hyperlegible bawaan; OpenDyslexic bila pengguna memilihnya.
+    fontRegular: a11y.useDyslexicFont ? 'OpenDyslexic-Regular' : FONT.regular,
+    fontSemibold: a11y.useDyslexicFont ? 'OpenDyslexic-Bold' : FONT.semibold,
+    fontBold: a11y.useDyslexicFont ? 'OpenDyslexic-Bold' : FONT.bold,
   };
 }
+
+/**
+ * Teks di dalam kartu atau tombol yang sudah punya label lengkap. Pembaca layar seperti Jieshuo
+ * (TalkMan) membaca label kartu lalu membaca lagi teks di dalamnya; TalkBack menggabungkannya.
+ * Teks di dalam A11yGroup disembunyikan dari alat bantu supaya tidak terdengar dua kali.
+ */
+const GroupCtx = React.createContext(false);
+export const A11yGroup: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <GroupCtx.Provider value={true}>{children}</GroupCtx.Provider>
+);
+/** Props untuk menyembunyikan isi dari semua alat bantu (labelnya sudah ada di induk). */
+export const HIDDEN_FROM_A11Y = {
+  importantForAccessibility: 'no-hide-descendants' as const,
+  accessibilityElementsHidden: true,
+  'aria-hidden': true,
+};
 
 interface A11yTextProps {
   children: React.ReactNode;
@@ -57,6 +78,8 @@ interface A11yTextProps {
   style?: StyleProp<TextStyle>;
   isHeader?: boolean;
   accessibilityLabel?: string;
+  /** Sembunyikan dari alat bantu (isinya sudah dibacakan di tempat lain). */
+  a11yHidden?: boolean;
 }
 
 export const A11yText: React.FC<A11yTextProps> = ({
@@ -67,15 +90,18 @@ export const A11yText: React.FC<A11yTextProps> = ({
   style,
   isHeader = false,
   accessibilityLabel,
+  a11yHidden = false,
 }) => {
   const { palette, scale, fontRegular, fontBold } = useAccessibleTheme();
+  const inGroup = React.useContext(GroupCtx);
 
+  // Skala huruf mengikuti infiApp: tidak ada yang lebih kecil dari 15.
   const baseSizes = {
-    title: 22,
-    section: 18,
-    subheading: 16,
-    body: 15,
-    caption: 13,
+    title: 26,
+    section: 22,
+    subheading: 19,
+    body: 19,
+    caption: 15,
   };
 
   const isBold = bold || variant === 'title' || variant === 'section' || variant === 'subheading';
@@ -85,12 +111,13 @@ export const A11yText: React.FC<A11yTextProps> = ({
     <Text
       accessibilityRole={isHeader ? 'header' : 'text'}
       accessibilityLabel={accessibilityLabel}
+      {...(inGroup || a11yHidden ? HIDDEN_FROM_A11Y : {})}
       style={[
         {
           fontSize,
-          lineHeight: Math.round(fontSize * 1.42),
+          lineHeight: Math.round(fontSize * 1.4),
           color: color || palette.textPrimary,
-          fontWeight: isBold ? '700' : '400',
+          // Di Android tiap ketebalan adalah keluarga huruf sendiri, jadi tanpa fontWeight.
           fontFamily: isBold ? fontBold : fontRegular,
         },
         style,
@@ -111,6 +138,12 @@ interface A11yButtonProps {
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   compact?: boolean;
+  /**
+   * Peran untuk tombol yang punya keadaan "selected":
+   * radio = satu pilihan dari beberapa (bergambar lingkaran), tab = pindah bagian,
+   * switch = nyala atau mati. Tanpa role, tombol biasa.
+   */
+  role?: 'radio' | 'tab' | 'switch' | 'checkbox';
 }
 
 export const A11yButton: React.FC<A11yButtonProps> = ({
@@ -123,8 +156,10 @@ export const A11yButton: React.FC<A11yButtonProps> = ({
   disabled = false,
   style,
   compact = false,
+  role,
 }) => {
   const { palette, scale, fontBold } = useAccessibleTheme();
+  const isOn = Boolean(selected);
 
   let bg = palette.primary;
   let fg = palette.onPrimary;
@@ -151,36 +186,48 @@ export const A11yButton: React.FC<A11yButtonProps> = ({
   return (
     <Pressable
       accessible={true}
-      accessibilityRole="button"
+      accessibilityRole={role ?? 'button'}
       accessibilityLabel={accessibilityLabel || label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{
-        disabled,
-        selected: typeof selected === 'boolean' ? selected : undefined,
-      }}
+      accessibilityState={
+        role === 'radio' || role === 'switch' || role === 'checkbox'
+          ? { disabled, checked: isOn }
+          : { disabled, selected: typeof selected === 'boolean' ? selected : undefined }
+      }
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.buttonBase,
         {
           // Standar WCAG 2.2 2.5.8 & Android TalkBack: minimal tinggi & lebar 48dp!
-          minHeight: Math.round(48 * scale),
+          minHeight: Math.round(52 * scale),
           minWidth: Math.round(48 * scale),
           paddingHorizontal: compact ? 12 : 16,
           paddingVertical: compact ? 10 : 12,
           backgroundColor: bg,
           borderColor: borderCol,
-          borderWidth: selected ? 2.5 : 1.5,
+          borderWidth: selected ? 3 : 2,
           opacity: disabled ? 0.5 : pressed ? 0.84 : 1,
         },
+        role === 'radio' ? { flexDirection: 'row' } : null,
         style,
       ]}
     >
+      {role === 'radio' ? (
+        // Lingkaran radio: bentuk, bukan hanya warna, yang menandai pilihan
+        <View
+          importantForAccessibility="no-hide-descendants" aria-hidden
+          accessibilityElementsHidden
+          style={[choiceDot.dot, { borderColor: fg }]}
+        >
+          {isOn ? <View style={[choiceDot.inner, { backgroundColor: fg }]} /> : null}
+        </View>
+      ) : null}
       <Text
+        {...HIDDEN_FROM_A11Y}
         style={{
           color: fg,
-          fontSize: Math.round((compact ? 14 : 15) * scale),
-          fontWeight: '700',
+          fontSize: Math.round((compact ? 16 : 17) * scale),
           fontFamily: fontBold,
           textAlign: 'center',
         }}
@@ -292,6 +339,8 @@ export const A11yForm: React.FC<{ children: React.ReactNode }> = ({ children }) 
 interface A11yInputProps extends TextInputProps {
   label: string;
   helperText?: string;
+  /** Pesan galat, ditulis tepat di bawah kolom dan ikut dibacakan bersama labelnya. */
+  error?: string | null;
 }
 
 /**
@@ -305,6 +354,7 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
   {
     label,
     helperText,
+    error,
     style,
     placeholder,
     multiline,
@@ -331,7 +381,8 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
 
   const inChain = Boolean(chain) && !multiline;
   const autoReturnKey = inChain && !isLast ? 'next' : 'done';
-  const hintText = placeholder ? `${label}, ${placeholder}` : label;
+  const baseHint = placeholder ? `${label}, ${placeholder}` : label;
+  const hintText = error ? `${baseHint}. Galat: ${error}` : baseHint;
 
   return (
     <View style={styles.fieldWrap}>
@@ -340,8 +391,7 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
         accessibilityElementsHidden={true}
         style={{
           marginBottom: 6,
-          fontSize: Math.round(15 * scale),
-          fontWeight: '700',
+          fontSize: Math.round(17 * scale),
           fontFamily: fontBold,
           color: palette.textPrimary,
         }}
@@ -383,11 +433,12 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
           style={[
             styles.inputBase,
             {
-              minHeight: Math.round(48 * scale),
-              fontSize: Math.round(16 * scale),
+              minHeight: Math.round(52 * scale),
+              fontSize: Math.round(19 * scale),
               color: palette.textPrimary,
               backgroundColor: palette.bgSurface,
-              borderColor: palette.borderStrong,
+              borderColor: error ? palette.dangerBorder : palette.borderStrong,
+              borderWidth: error ? 3 : 2,
               fontFamily: fontRegular,
             },
             multiline ? { minHeight: Math.round(88 * scale) } : null,
@@ -422,11 +473,12 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
         style={[
           styles.inputBase,
           {
-            minHeight: Math.round(48 * scale),
-            fontSize: Math.round(16 * scale),
+            minHeight: Math.round(52 * scale),
+            fontSize: Math.round(19 * scale),
             color: palette.textPrimary,
             backgroundColor: palette.bgSurface,
-            borderColor: palette.borderStrong,
+            borderColor: error ? palette.dangerBorder : palette.borderStrong,
+            borderWidth: error ? 3 : 2,
             fontFamily: fontRegular,
           },
           multiline ? { minHeight: Math.round(88 * scale) } : null,
@@ -434,6 +486,15 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
         ]}
       />
       )}
+      {error ? (
+        <Text
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+          style={{ marginTop: 6, fontFamily: fontBold, fontSize: Math.round(15 * scale), color: palette.dangerText }}
+        >
+          Galat: {error}
+        </Text>
+      ) : null}
     </View>
   );
 });
@@ -445,11 +506,14 @@ export const A11yField = forwardRef<FocusableField, A11yInputProps>(function A11
 export const A11ySheetBackdrop: React.FC<{
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-}> = ({ children, style }) => (
-  <KeyboardAvoidingView behavior="padding" style={[styles.sheetBackdrop, style]}>
-    <A11yForm>{children}</A11yForm>
-  </KeyboardAvoidingView>
-);
+}> = ({ children, style }) => {
+  const { palette } = useAccessibleTheme();
+  return (
+    <KeyboardAvoidingView behavior="padding" style={[styles.sheetBackdrop, { backgroundColor: palette.scrim }, style]}>
+      <A11yForm>{children}</A11yForm>
+    </KeyboardAvoidingView>
+  );
+};
 
 export const A11yCard: React.FC<{
   children: React.ReactNode;
@@ -472,9 +536,14 @@ export const A11yCard: React.FC<{
   );
 };
 
+const choiceDot = StyleSheet.create({
+  dot: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, marginRight: 8, alignItems: 'center', justifyContent: 'center' },
+  inner: { width: 10, height: 10, borderRadius: 5 },
+});
+
 const styles = StyleSheet.create({
   buttonBase: {
-    borderRadius: 10,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -483,19 +552,220 @@ const styles = StyleSheet.create({
   },
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'flex-end',
   },
   inputBase: {
     borderWidth: 2,
-    borderRadius: 10,
+    borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
   card: {
-    borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 14,
+    borderWidth: 1,
+    borderRadius: 4,
+    padding: 16,
     marginBottom: 12,
   },
+});
+
+/**
+ * Sakelar satu baris (seperti SwitchRow di infiApp): seluruh baris bisa diketuk, TalkBack
+ * membaca "Label, sakelar, aktif". Label menyebut hal yang diatur, bukan tindakan.
+ */
+export const A11ySwitchRow: React.FC<{
+  label: string;
+  description?: string;
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+}> = ({ label, description, value, onValueChange }) => {
+  const { palette, scale, fontRegular, fontSemibold } = useAccessibleTheme();
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={description}
+      accessibilityState={{ checked: value }}
+      onPress={() => onValueChange(!value)}
+      style={[rowStyles.row, { borderColor: palette.border, minHeight: Math.round(56 * scale) }]}
+    >
+      <View {...HIDDEN_FROM_A11Y} style={{ flex: 1, marginRight: 12 }}>
+        <Text style={{ fontFamily: fontSemibold, fontSize: Math.round(19 * scale), color: palette.textPrimary }}>
+          {label}
+        </Text>
+        {description ? (
+          <Text
+            style={{ fontFamily: fontRegular, fontSize: Math.round(15 * scale), lineHeight: Math.round(21 * scale), color: palette.textSecondary, marginTop: 2 }}
+          >
+            {description}
+          </Text>
+        ) : null}
+      </View>
+      <View
+        importantForAccessibility="no-hide-descendants" aria-hidden
+        accessibilityElementsHidden
+        style={[
+          rowStyles.track,
+          { backgroundColor: value ? palette.primary : palette.bgElevated, borderColor: value ? palette.primary : palette.borderStrong },
+        ]}
+      >
+        <View style={[rowStyles.knob, { backgroundColor: value ? palette.onPrimary : palette.borderStrong, alignSelf: value ? 'flex-end' : 'flex-start' }]} />
+      </View>
+      {/* Status juga dengan kata, bukan hanya posisi dan warna */}
+      <Text
+        importantForAccessibility="no"
+        accessibilityElementsHidden
+        style={{ fontFamily: fontSemibold, fontSize: Math.round(15 * scale), color: palette.textPrimary, marginLeft: 8, minWidth: 52 }}
+      >
+        {value ? 'Aktif' : 'Mati'}
+      </Text>
+    </Pressable>
+  );
+};
+
+/** Baris daftar yang membuka halaman lain: ikon, judul, keterangan, dan panah. Satu fokus. */
+export const A11yListRow: React.FC<{
+  title: string;
+  description?: string;
+  icon?: React.ReactNode;
+  onPress: () => void;
+  hint?: string;
+}> = ({ title, description, icon, onPress, hint }) => {
+  const { palette, scale, fontRegular, fontSemibold } = useAccessibleTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={description ? `${title}. ${description}` : title}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => [
+        rowStyles.row,
+        { borderColor: palette.border, minHeight: Math.round(64 * scale), backgroundColor: pressed ? palette.bgElevated : 'transparent' },
+      ]}
+    >
+      {icon ? (
+        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ marginRight: 14 }} aria-hidden>
+          {icon}
+        </View>
+      ) : null}
+      <View {...HIDDEN_FROM_A11Y} style={{ flex: 1 }}>
+        <Text style={{ fontFamily: fontSemibold, fontSize: Math.round(19 * scale), color: palette.textPrimary }}>{title}</Text>
+        {description ? (
+          <Text
+            style={{ fontFamily: fontRegular, fontSize: Math.round(15 * scale), lineHeight: Math.round(21 * scale), color: palette.textSecondary, marginTop: 2 }}
+          >
+            {description}
+          </Text>
+        ) : null}
+      </View>
+      <Text importantForAccessibility="no" accessibilityElementsHidden style={{ fontSize: Math.round(22 * scale), color: palette.textSecondary, marginLeft: 8 }}>
+        {'\u203A'}
+      </Text>
+    </Pressable>
+  );
+};
+
+const rowStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+  },
+  track: {
+    width: 52,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  knob: { width: 20, height: 20, borderRadius: 10 },
+});
+
+/**
+ * Grup pilihan (radio), seperti Choice di infiApp. TalkBack membaca
+ * "Terang, tombol pilihan, terpilih, 1 dari 3". Dipakai sebagai ganti deretan tombol "terpilih".
+ */
+export function A11yChoice<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  horizontal = false,
+  style,
+}: {
+  label: string;
+  options: { value: T; label: string; description?: string }[];
+  value: T | null | undefined;
+  onChange: (value: T) => void;
+  /** Pilihan pendek boleh berjajar; bawaannya tersusun ke bawah. */
+  horizontal?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { palette, scale, fontRegular, fontSemibold, fontBold } = useAccessibleTheme();
+  return (
+    <View style={[{ marginBottom: 14 }, style]}>
+      <Text
+        importantForAccessibility="no"
+        accessibilityElementsHidden
+        style={{ fontFamily: fontBold, fontSize: Math.round(17 * scale), color: palette.textPrimary, marginBottom: 6 }}
+      >
+        {label}
+      </Text>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={label}
+        style={horizontal ? { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } : { gap: 8 }}
+      >
+        {options.map((o) => {
+          const checked = o.value === value;
+          return (
+            <Pressable
+              key={o.value}
+              accessibilityRole="radio"
+              accessibilityLabel={o.label}
+              accessibilityHint={o.description}
+              accessibilityState={{ checked }}
+              onPress={() => onChange(o.value)}
+              style={[
+                choiceStyles.item,
+                {
+                  minHeight: Math.round(52 * scale),
+                  borderColor: checked ? palette.primary : palette.borderStrong,
+                  borderWidth: checked ? 3 : 2,
+                  backgroundColor: checked ? palette.bgAccentSoft : palette.bgSurface,
+                },
+              ]}
+            >
+              {/* Lingkaran radio: bentuk, bukan hanya warna, yang menandai pilihan */}
+              <View
+                importantForAccessibility="no-hide-descendants" aria-hidden
+                accessibilityElementsHidden
+                style={[choiceStyles.dot, { borderColor: checked ? palette.primary : palette.borderStrong }]}
+              >
+                {checked ? <View style={[choiceStyles.dotInner, { backgroundColor: palette.primary }]} /> : null}
+              </View>
+              <View {...HIDDEN_FROM_A11Y} style={{ flexShrink: 1 }}>
+                <Text style={{ fontFamily: fontSemibold, fontSize: Math.round(17 * scale), color: palette.textPrimary }}>
+                  {o.label}
+                </Text>
+                {o.description ? (
+                  <Text style={{ fontFamily: fontRegular, fontSize: Math.round(15 * scale), color: palette.textSecondary }}>
+                    {o.description}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const choiceStyles = StyleSheet.create({
+  item: { flexDirection: 'row', alignItems: 'center', borderRadius: 4, paddingHorizontal: 12, paddingVertical: 8 },
+  dot: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, marginRight: 10, alignItems: 'center', justifyContent: 'center' },
+  dotInner: { width: 12, height: 12, borderRadius: 6 },
 });

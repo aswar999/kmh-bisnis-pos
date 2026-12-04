@@ -1,5 +1,12 @@
 import { PrinterSettings, SaleTransaction } from '../types/models';
-import { formatAngka, formatWaktuSingkat, labelMetodeBayar } from './formatters';
+import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from './formatters';
+
+/** Tanggal ambil pesanan di struk: tanggal tetap, bukan "besok", karena struk dibaca belakangan. */
+function dueLabel(sale: { dueAt?: string; dueTime?: string }): string {
+  const d = new Date(sale.dueAt as string);
+  const date = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+  return sale.dueTime ? `${date} ${sale.dueTime}` : date;
+}
 
 /**
  * Generator Struk Teks Rapi (32 karakter untuk 58mm, 48 karakter untuk 80mm)
@@ -52,8 +59,14 @@ export function buildPlainReceiptText(
   lines.push(padLeftRight('Waktu:', formatWaktuSingkat(sale.createdAt), width));
   lines.push(padLeftRight('Kasir:', sale.cashierName, width));
   lines.push(padLeftRight('Lokasi:', sale.eventName, width));
+  if (sale.fulfillment === 'pesanan' && sale.dueAt) {
+    lines.push(padLeftRight('Diambil:', dueLabel(sale), width));
+  }
   if (sale.customerName) {
     lines.push(padLeftRight('Pelanggan:', sale.customerName, width));
+  }
+  if (sale.staffName) {
+    lines.push(padLeftRight('Karyawan:', sale.staffName, width));
   }
   lines.push(sep);
 
@@ -62,8 +75,9 @@ export function buildPlainReceiptText(
     const qtyPrice = `  ${item.quantity} x ${formatAngka(item.unitPrice)}`;
     const sub = `Rp${formatAngka(item.subtotal)}`;
     lines.push(padLeftRight(qtyPrice, sub, width));
-    if (item.operatorName) {
-      lines.push(`  Petugas: ${item.operatorName}`.slice(0, width));
+    if (staffLineTag(item)) lines.push(`  ${staffLineTag(item)}`.slice(0, width));
+    if (showWorker(item)) {
+      lines.push(`  Dikerjakan: ${item.operatorName}`.slice(0, width));
     }
     if (item.note) {
       lines.push(`  Catatan: ${item.note}`.slice(0, width));
@@ -120,11 +134,18 @@ function asciiBytes(str: string): number[] {
  */
 export function buildEscPosBase64(
   sale: SaleTransaction,
-  printer: PrinterSettings
+  printer: PrinterSettings,
+  /** Perintah gambar raster logo (base64), hasil EscPosBluetooth.rasterizeImage. */
+  logoRasterBase64?: string
 ): string {
   const bytes: number[] = [];
   // ESC @ (Initialize printer)
   bytes.push(0x1b, 0x40);
+  if (logoRasterBase64) {
+    // ESC a 1 (tengah), gambar logo, lalu satu baris kosong
+    bytes.push(0x1b, 0x61, 0x01);
+    bytes.push(...base64ToBytes(logoRasterBase64), 0x0a);
+  }
   // ESC a 0 (Align left default, karena perataan tengah sudah dihitung presisi sesuai 32/48 kolom)
   bytes.push(0x1b, 0x61, 0x00);
 
@@ -147,8 +168,13 @@ export function buildEscPosBase64(
   bytes.push(0x0a, 0x0a, 0x0a);
   bytes.push(0x1d, 0x56, 0x42, 0x00);
 
-  // Encode ke Base64 tanpa ketergantungan Node Buffer agar berjalan di Hermes Android & Web
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  return bytesToBase64(bytes);
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Encode ke Base64 tanpa ketergantungan Node Buffer agar berjalan di Hermes Android & Web. */
+export function bytesToBase64(bytes: number[]): string {
   let result = '';
   let i = 0;
   while (i < bytes.length) {
@@ -162,10 +188,98 @@ export function buildEscPosBase64(
     const enc4 = isNaN(b3) ? 64 : b3 & 63;
 
     result +=
-      chars.charAt(enc1) +
-      chars.charAt(enc2) +
-      (enc3 === 64 ? '=' : chars.charAt(enc3)) +
-      (enc4 === 64 ? '=' : chars.charAt(enc4));
+      B64.charAt(enc1) +
+      B64.charAt(enc2) +
+      (enc3 === 64 ? '=' : B64.charAt(enc3)) +
+      (enc4 === 64 ? '=' : B64.charAt(enc4));
   }
   return result;
+}
+
+export function base64ToBytes(b64: string): number[] {
+  const clean = b64.replace(/[^A-Za-z0-9+/]/g, '');
+  const out: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (let i = 0; i < clean.length; i++) {
+    buffer = (buffer << 6) | B64.indexOf(clean[i]);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((buffer >> bits) & 0xff);
+    }
+  }
+  return out;
+}
+
+/**
+ * Struk dalam kalimat biasa untuk WhatsApp: tanpa garis pemisah dan tanpa kolom rata kanan,
+ * supaya enak dibaca pembaca layar dan tetap rapi untuk pengguna awas.
+ */
+export function buildReadableReceiptText(sale: SaleTransaction, printer: PrinterSettings): string {
+  // Spasi tak terputus dari Intl diganti spasi biasa supaya rapi di WhatsApp
+  const rp = (v: number) => formatRp(v).replace(/ /g, ' ');
+  const out: string[] = [];
+  out.push(`*${printer.shopHeaderName || 'Nota Penjualan'}*`);
+  if (printer.shopSubtitle) out.push(printer.shopSubtitle);
+  if (printer.shopPhone) out.push(`WhatsApp: ${printer.shopPhone}`);
+  out.push('');
+  out.push(`Nomor nota: ${sale.invoiceNumber}`);
+  out.push(`Waktu: ${formatWaktuSingkat(sale.createdAt)}`);
+  out.push(`Kasir: ${sale.cashierName}`);
+  if (sale.customerName) out.push(`Pelanggan: ${sale.customerName}`);
+  if (sale.fulfillment === 'pesanan' && sale.dueAt) out.push(`Diambil: ${dueLabel(sale)}`);
+  if (sale.fulfillment === 'pesanan' && sale.deliveryNote) out.push(`Catatan: ${sale.deliveryNote}`);
+  if (sale.staffName) out.push(`Karyawan: ${sale.staffName}`);
+  out.push('');
+  out.push('Pesanan:');
+  sale.lines.forEach((l, i) => {
+    let line = `${i + 1}. ${l.name}, ${formatAngka(l.quantity)} ${l.unitLabel} kali ${rp(l.unitPrice)}, jumlah ${rp(l.subtotal)}`;
+    if (staffLineTag(l)) line += `, ${staffLineTag(l).toLowerCase()}`;
+    if (showWorker(l)) line += `, dikerjakan oleh ${l.operatorName}`;
+    if (l.note) line += `, catatan: ${l.note}`;
+    out.push(line);
+  });
+  out.push('');
+  if (sale.discountAmount > 0) {
+    out.push(`Subtotal: ${rp(sale.subtotal)}`);
+    out.push(`Diskon: ${rp(sale.discountAmount)}`);
+  }
+  out.push(`*Total: ${rp(sale.totalAmount)}*`);
+  out.push(`Dibayar dengan ${labelMetodeBayar(sale.paymentMethod)}: ${rp(sale.amountPaid)}`);
+  if (sale.paymentStatus === 'lunas') {
+    if (sale.changeAmount > 0) out.push(`Kembalian: ${rp(sale.changeAmount)}`);
+  } else {
+    out.push(`Sisa yang belum dibayar: ${rp(sale.remainingDebt)}`);
+  }
+  if (printer.footerMessage) {
+    out.push('');
+    out.push(printer.footerMessage);
+  }
+  return out.join('\n');
+}
+
+/**
+ * Nama petugas hanya ditulis di struk untuk jasa (pijat, potong rambut, servis), supaya
+ * pelanggan tahu siapa yang mengerjakan. Untuk barang, nama petugas tidak berarti bagi pelanggan.
+ */
+export function showWorker(line: { operatorName?: string; kind?: string }): boolean {
+  return Boolean(line.operatorName) && line.kind === 'jasa_layanan';
+}
+
+/**
+ * Judul struk baru saat nama usaha berganti. Judul ikut berubah bila masih kosong, sama dengan
+ * nama usaha lama, atau berasal dari data contoh. Judul yang diisi sendiri tidak ditimpa.
+ */
+export function nextShopHeader(current: string, oldBusinessName: string, newBusinessName: string): string {
+  const cur = (current || '').trim().toUpperCase();
+  const followsName = !cur || cur === (oldBusinessName || '').trim().toUpperCase() || cur.endsWith('(CONTOH)');
+  return followsName ? newBusinessName.trim().toUpperCase() : current;
+}
+
+/** Keterangan baris pembelian karyawan di struk. */
+export function staffLineTag(line: { staffFree?: boolean; listPrice?: number; unitPrice: number }): string {
+  if (line.staffFree) return 'Jatah karyawan';
+  if (line.listPrice && line.listPrice > line.unitPrice) return 'Harga karyawan';
+  return '';
 }

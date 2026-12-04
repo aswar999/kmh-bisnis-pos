@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useKmhStore } from '../context/KmhStoreContext';
 import {
   A11ySheetBackdrop,
@@ -7,11 +7,11 @@ import {
   A11yCard,
   A11yField,
   A11yText,
-  useAccessibleTheme,
-} from './A11yPrimitives';
+  useAccessibleTheme, A11yGroup } from './A11yPrimitives';
 import { SaleTransaction } from '../types/models';
 import { formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
-import { announceShort, confirmAction } from '../services/a11yFeedback';
+import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden } from './actions';
+import { notify, confirmAction } from '../services/a11yFeedback';
 import { printSaleReceiptBluetooth } from '../services/bluetoothPrinter';
 
 type RangeKey = 'hari_ini' | 'semua';
@@ -30,6 +30,7 @@ export const SalesHistorySheet: React.FC<{
   const [range, setRange] = useState<RangeKey>('hari_ini');
   const [voidingId, setVoidingId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [reasonErr, setReasonErr] = useState('');
 
   const sales = useMemo(() => {
     const startOfDay = new Date();
@@ -49,7 +50,8 @@ export const SalesHistorySheet: React.FC<{
 
   const handleConfirmVoid = async (sale: SaleTransaction) => {
     if (!reason.trim()) {
-      announceShort('Isi alasan pembatalan dulu');
+      setReasonErr('Isi alasan pembatalan dulu');
+      notify('Isi alasan pembatalan dulu', 'error');
       return;
     }
     const ok = await confirmAction(
@@ -59,10 +61,32 @@ export const SalesHistorySheet: React.FC<{
     );
     if (!ok) return;
     const res = voidSale(sale.id, reason, cashierName);
-    announceShort(res.message);
+    notify(res.message, res.ok ? 'success' : 'error');
     setVoidingId(null);
     setReason('');
   };
+
+  const actionSheet = useActionSheet();
+  const dupHidden = useDuplicateHidden();
+  const saleActions = (sale: SaleTransaction): ItemAction[] => [
+    {
+      key: 'cetak',
+      label: 'Cetak ulang',
+      onPress: async () => {
+        const res = await printSaleReceiptBluetooth(sale, printer);
+        notify(res.message, res.ok ? 'success' : 'error');
+      },
+    },
+    {
+      key: 'batal',
+      label: 'Batalkan nota',
+      destructive: true,
+      onPress: () => {
+        setVoidingId(sale.id);
+        setReason('');
+      },
+    },
+  ];
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -88,6 +112,7 @@ export const SalesHistorySheet: React.FC<{
                 key={r.id}
                 compact
                 variant="secondary"
+                role="radio"
                 selected={range === r.id}
                 label={r.label}
                 accessibilityLabel={`Tampilkan nota ${r.label}`}
@@ -103,7 +128,7 @@ export const SalesHistorySheet: React.FC<{
 
           {sales.length === 0 ? (
             <A11yText variant="body" color={palette.textSecondary}>
-              Belum ada nota pada rentang ini.
+              {range === 'hari_ini' ? 'Belum ada nota hari ini.' : 'Belum ada nota.'}
             </A11yText>
           ) : null}
 
@@ -115,12 +140,17 @@ export const SalesHistorySheet: React.FC<{
                 key={sale.id}
                 style={isVoid ? { backgroundColor: palette.bgElevated } : undefined}
               >
-                <A11yText
-                  variant="subheading"
-                  isHeader
-                  accessibilityLabel={`Nota ${sale.invoiceNumber}${isVoid ? ', dibatalkan' : ''}, ${formatRpLisan(sale.totalAmount)}`}
-                >
-                  {sale.invoiceNumber} {isVoid ? '(BATAL)' : ''}
+                <Pressable
+                  accessible
+                  accessibilityRole={isVoid ? undefined : 'button'}
+                  accessibilityLabel={`Nota ${sale.invoiceNumber}${isVoid ? ', dibatalkan' : sale.fulfillment === 'pesanan' ? ', pesanan belum diserahkan' : ''}, ${formatRpLisan(sale.totalAmount)}, ${labelMetodeBayar(sale.paymentMethod)}${sale.remainingDebt > 0 ? `, sisa piutang ${formatRpLisan(sale.remainingDebt)}` : ''}. ${formatWaktuSingkat(sale.createdAt)}. ${describeItems(sale)}`}
+                  accessibilityHint={isVoid || isVoiding ? undefined : 'Ketuk dua kali untuk cetak ulang atau batalkan'}
+                  disabled={isVoid || isVoiding}
+                  onPress={() => actionSheet.open(`nota ${sale.invoiceNumber}`, saleActions(sale))}
+                  {...(isVoid || isVoiding ? {} : actionProps(actionSheet, `nota ${sale.invoiceNumber}`, saleActions(sale)))}
+                ><A11yGroup>
+                <A11yText variant="subheading">
+                  {sale.invoiceNumber} {isVoid ? '(dibatalkan)' : sale.fulfillment === 'pesanan' ? '(pesanan, belum diserahkan)' : ''}
                 </A11yText>
                 <A11yText variant="body">
                   {formatRp(sale.totalAmount)}, {labelMetodeBayar(sale.paymentMethod)}
@@ -136,31 +166,11 @@ export const SalesHistorySheet: React.FC<{
                     {sale.voidReason}
                   </A11yText>
                 ) : null}
+                </A11yGroup></Pressable>
 
                 {!isVoid && !isVoiding ? (
-                  <View style={[styles.rowBetween, { marginTop: 10 }]}>
-                    <A11yButton
-                      compact
-                      variant="secondary"
-                      label="Cetak Ulang"
-                      accessibilityLabel={`Cetak ulang nota ${sale.invoiceNumber}`}
-                      onPress={async () => {
-                        const res = await printSaleReceiptBluetooth(sale, printer);
-                        announceShort(res.message);
-                      }}
-                      style={{ flex: 1, marginRight: 8 }}
-                    />
-                    <A11yButton
-                      compact
-                      variant="danger"
-                      label="Batalkan Nota"
-                      accessibilityLabel={`Batalkan nota ${sale.invoiceNumber}`}
-                      onPress={() => {
-                        setVoidingId(sale.id);
-                        setReason('');
-                      }}
-                      style={{ flex: 1 }}
-                    />
+                  <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                    <OptionsButton title={`nota ${sale.invoiceNumber}`} actions={saleActions(sale)} />
                   </View>
                 ) : null}
 
@@ -170,7 +180,11 @@ export const SalesHistorySheet: React.FC<{
                       label="Alasan pembatalan"
                       placeholder="mis. salah input, pembeli batal"
                       value={reason}
-                      onChangeText={setReason}
+                      error={reasonErr}
+                      onChangeText={(v) => {
+                        setReason(v);
+                        setReasonErr('');
+                      }}
                       onSubmitEditing={() => handleConfirmVoid(sale)}
                     />
                     <View style={styles.rowBetween}>

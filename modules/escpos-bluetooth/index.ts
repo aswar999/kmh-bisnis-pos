@@ -10,6 +10,8 @@ interface EscPosBluetoothNative {
   isBluetoothEnabled(): Promise<boolean>;
   getPairedDevices(): Promise<PairedDevice[]>;
   printBase64(address: string, base64: string): Promise<boolean>;
+  /** Tidak ada di build lama; periksa dulu sebelum dipanggil. */
+  rasterizeImage?(base64: string, maxWidth: number, maxHeight: number): Promise<string>;
 }
 
 /**

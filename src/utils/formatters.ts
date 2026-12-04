@@ -76,11 +76,39 @@ export function makeUid(prefix: string): string {
   return `${prefix}-${Date.now()}-${rand}`;
 }
 
-export function makeInvoiceNo(seq: number, d = new Date()): string {
+/**
+ * Nomor nota: INV-YYYYMMDD-001. Bila HP punya kode (A, B, ...), kode ditaruh sebelum urutan:
+ * INV-YYYYMMDD-A001, supaya beberapa HP dalam satu usaha tidak pernah membuat nomor yang sama.
+ */
+export function makeInvoiceNo(seq: number, d = new Date(), deviceCode = ''): string {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
-  return `INV-${yyyy}${mm}${dd}-${String(seq).padStart(3, '0')}`;
+  return `INV-${yyyy}${mm}${dd}-${deviceCode}${String(seq).padStart(3, '0')}`;
+}
+
+/** Nomor WhatsApp untuk tautan wa.me: hanya angka, awalan 0 diganti 62. */
+export function normalizeWaPhone(raw?: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  return digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+}
+
+/** Kode HP yang sah: satu atau dua huruf besar. Kosong berarti satu HP saja. */
+export function cleanDeviceCode(code: string | null | undefined): string {
+  const c = (code || '').trim().toUpperCase();
+  return /^[A-Z]{1,2}$/.test(c) ? c : '';
+}
+
+/**
+ * Urutan nota berikutnya untuk satu hari dan satu kode HP: nomor terbesar yang sudah ada
+ * ditambah satu. Nota HP lain (kode berbeda) tidak ikut dihitung.
+ */
+export function nextInvoiceSeq(invoiceNumbers: readonly string[], datePart: string, deviceCode: string, lastIssued = 0): number {
+  const max = invoiceNumbers.reduce((acc, no) => {
+    const m = no.match(/^[A-Z]+-(\d{8})-([A-Z]{0,2})(\d+)$/);
+    return m && m[1] === datePart && m[2] === deviceCode ? Math.max(acc, parseInt(m[3], 10)) : acc;
+  }, 0);
+  return Math.max(max, lastIssued) + 1;
 }
 
 export function labelMetodeBayar(m: PaymentMethod): string {
@@ -92,25 +120,34 @@ export function labelMetodeBayar(m: PaymentMethod): string {
     case 'transfer':
       return 'Transfer Bank';
     case 'piutang_po':
-      return 'Pre-Order / Kasbon';
+      return 'Bayar Nanti (Kasbon)';
   }
 }
 
 export function labelKategoriKas(cat: CashCategory): string {
   const map: Record<CashCategory, string> = {
-    penjualan_kasir: 'Penjualan Kasir (POS)',
-    pelunasan_piutang: 'Pelunasan Piutang / Pre-Order',
-    belanja_bahan_baku: 'Belanja Bahan Baku Supply Chain',
-    sewa_dan_bazar: 'Sewa Tempat & Operasional',
-    transport_logistik: 'Transportasi & Logistik Stan',
-    bagi_hasil_anggota: 'Pencairan Bagi Hasil Petugas / Mitra',
-    listrik_internet_air: 'Listrik, Air & Internet Sekretariat',
-    kemasan_umum: 'Perlengkapan & Kemasan Umum',
-    pembelian_alat_aset: 'Pembelian Peralatan Usaha (Investasi Aset)',
-    modal_dan_hibah: 'Setoran Modal / Hibah Pemberdayaan UMKM',
-    pembayaran_utang_supplier: 'Pembayaran Utang Supplier / Konsinyasi',
-    transfer_antar_dompet: 'Mutasi / Transfer Antar Dompet Kas',
-    lainnya: 'Pemasukan / Pengeluaran Lainnya',
+    penjualan_kasir: 'Penjualan Kasir',
+    pelunasan_piutang: 'Pelunasan Piutang',
+    belanja_bahan_baku: 'Belanja Bahan',
+    sewa_dan_bazar: 'Sewa Tempat',
+    transport_logistik: 'Transport dan Pengiriman',
+    bagi_hasil_anggota: 'Pencairan Bagi Hasil Petugas',
+    bagi_hasil_acara: 'Bagi Hasil Acara',
+    listrik_internet_air: 'Listrik, Air, dan Internet',
+    gaji_karyawan: 'Gaji Karyawan',
+    selisih_kas: 'Selisih Kas Laci',
+    prive_pemilik: 'Ambil Uang untuk Pribadi (Prive)',
+    kemasan_umum: 'Perlengkapan dan Kemasan Umum',
+    perbaikan_alat: 'Perbaikan dan Perawatan Alat',
+    pembelian_alat_aset: 'Pembelian Alat Usaha',
+    modal_dan_hibah: 'Setoran Modal Pemilik',
+    hibah_bantuan: 'Hibah atau Bantuan',
+    pinjaman_masuk: 'Terima Pinjaman',
+    cicilan_pinjaman: 'Bayar Pokok Pinjaman',
+    bunga_pinjaman: 'Bunga Pinjaman',
+    pembayaran_utang_supplier: 'Pembayaran Utang ke Pemasok',
+    transfer_antar_dompet: 'Pindah Saldo Antar Dompet',
+    lainnya: 'Lainnya',
   };
   return map[cat] || cat;
 }
@@ -184,7 +221,7 @@ export function resolveMenuItemHppAndRecommendation(
       marginPercent: item.sellingPrice > 0 ? 100 : 0,
       recommendedMinPrice: null,
       recommendedIdealPrice: null,
-      advisoryNote: `Jasa murni tanpa bahan baku resep (HPP Bahan Rp 0). Pembagian biaya utama dicatat lewat Bagi Hasil Petugas (${item.operatorSharePercent}%) dan biaya perlengkapan umum di Buku Kas.`,
+      advisoryNote: `Jasa tanpa bahan (modal bahan Rp 0). Pembagian biaya utama dicatat lewat Bagi Hasil Petugas (${item.operatorSharePercent}%) dan biaya perlengkapan umum di Buku Kas.`,
     };
   }
 
@@ -213,8 +250,8 @@ export function resolveMenuItemHppAndRecommendation(
       recommendedIdealPrice: recipeCalc ? Math.ceil((recipeCalc * 2.0) / 1000) * 1000 : null,
       advisoryNote:
         recipeCalc && recipeCalc > 0
-          ? `HPP belum diaktifkan, namun dari takaran resep terhitung sekitar ${formatRp(recipeCalc)}/porsi.`
-          : 'HPP belum diisi (Rp 0). Menu tetap dapat dijual normal dengan harga perkiraan.',
+          ? `Modal (HPP) belum diaktifkan, namun dari takaran resep terhitung sekitar ${formatRp(recipeCalc)}/porsi.`
+          : 'Modal (HPP) belum diisi (Rp 0). Menu tetap dapat dijual normal dengan harga perkiraan.',
     };
   }
 
@@ -228,7 +265,7 @@ export function resolveMenuItemHppAndRecommendation(
 
   let advisoryNote = `Margin sehat (${marginPercent}%). Untung kotor ${formatRp(grossProfitPerUnit)} per ${item.unitLabel}.`;
   if (grossProfitPerUnit <= 0) {
-    advisoryNote = `Perhatian: Harga jual (${formatRp(item.sellingPrice)}) di bawah HPP (${formatRp(effectiveHpp)}). Saran harga minimal ${formatRp(recommendedMinPrice)}.`;
+    advisoryNote = `Perhatian: Harga jual (${formatRp(item.sellingPrice)}) di bawah modal (${formatRp(effectiveHpp)}). Saran harga minimal ${formatRp(recommendedMinPrice)}.`;
   } else if (marginPercent < 30) {
     advisoryNote = `Margin tipis (${marginPercent}%). Saran harga ideal UMKM: ${formatRp(recommendedMinPrice)} – ${formatRp(recommendedIdealPrice)} (opsional, tidak wajib).`;
   }

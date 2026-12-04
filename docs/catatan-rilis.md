@@ -1,0 +1,56 @@
+# Catatan Rilis PeKa
+
+## Versi 1.4.0
+
+Pembaruan besar sejak versi 1.1.0. Catat dengan peka, usaha jadi terbaca.
+
+### Tampilan dan kemudahan
+
+- Tampilan baru mengikuti infiApp: huruf Atkinson Hyperlegible, kontras tinggi, tab bawah dengan ikon dan teks.
+- Lebih cepat dan tidak membaca dua kali dengan TalkBack maupun Jieshuo.
+- Tindakan untuk tiap barang: ketuk barisnya, atau tekan tombol Pilihan.
+- Suara transaksi baru, dan suara tidak lagi memindahkan TalkBack ke speaker HP.
+- Daftar panjang seperti Riwayat Stok dan Buku Kas tidak lagi membuat aplikasi macet.
+
+### Pembukuan
+
+- Saldo awal untuk usaha yang sudah berjalan, dengan versi singkat untuk pemula.
+- Setiap angka di laporan bisa dibuka rinciannya sampai catatan asalnya.
+- Foto nota atau kuitansi bisa dilampirkan di catatan uang.
+- Pesanan dengan uang muka, pinjaman, hibah, biaya lain, dan penyusutan alat.
+- Pemeriksaan persamaan modal.
+
+### Kasir, stok, dan produksi
+
+- Nama pembeli di struk, harga karyawan, dan jatah gratis karyawan.
+- Catat Produksi: racikan dan barang buatan sendiri, misalnya kopi botol, dibuat lebih dulu dengan stok dan modal sendiri.
+- Batas simpan hasil produksi, diisi sendiri, dengan peringatan bila sudah lewat.
+- Stok dihitung dari catatan mutasi, sebagai persiapan memakai beberapa HP.
+- Batas stok menipis bisa diatur per bahan.
+- Kolom uang tidak lagi terisi angka contoh, jadi tidak ada angka karangan yang ikut tersimpan.
+
+### Pesanan
+
+- Pesanan bisa dicatat dengan cara bayar apa pun: lunas di depan, uang muka, atau bayar saat diambil.
+- Tanggal dan jam ambil atau kirim, serta alamat atau catatan. Tanggal ambil ikut tercetak di struk.
+- Layar Pesanan dari Kasir: pesanan dikelompokkan Terlambat, Hari Ini, Besok, 7 Hari ke Depan, lalu per bulan, cocok juga untuk pesanan jasa berbulan-bulan ke depan. Pilihannya: Serahkan, Terima Pelunasan, Kirim Pengingat lewat WhatsApp, Ubah Jadwal, dan Batalkan.
+- Pesanan yang tinggal 7 hari lagi dan belum lunas ditandai Perlu Dikonfirmasi.
+- Yang Perlu Disiapkan: jumlah yang harus dibuat dan bahan yang kurang untuk pesanan hari ini, besok, lusa, atau 7 hari ke depan.
+- Nomor WhatsApp dengan spasi atau tanda strip sekarang bisa dipakai untuk kirim struk dan pengingat.
+
+### Tempat dan acara
+
+- Lokasi tetap dan acara dibedakan, termasuk acara beberapa hari.
+- Laba per tempat, dan Bagi Hasil Acara menurut beban kerja.
+- Sisa barang rusak atau dibuang bisa dibebankan ke acara.
+
+### Bantu Hitung
+
+- Panduan harga jual untuk pemula.
+- Panduan gaji karyawan dengan data BPS per provinsi.
+
+### Lainnya
+
+- Tiket Bantuan untuk melaporkan masalah tanpa mengirim data usaha.
+- Enam contoh usaha untuk mencoba.
+- Halaman Tentang: PeKa lahir dari kebutuhan teman-teman KMH, bersama InfiArtt.

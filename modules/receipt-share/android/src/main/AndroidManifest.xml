@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Supaya WhatsApp dan WhatsApp Business terdeteksi di Android 11 ke atas -->
+  <queries>
+    <package android:name="com.whatsapp" />
+    <package android:name="com.whatsapp.w4b" />
+  </queries>
+  <application>
+    <provider
+      android:name="expo.modules.receiptshare.ReceiptShareFileProvider"
+      android:authorities="${applicationId}.receiptshare"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/receipt_share_paths" />
+    </provider>
+  </application>
+</manifest>

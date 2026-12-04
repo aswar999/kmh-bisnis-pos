@@ -1,49 +1,96 @@
+import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as Print from 'expo-print';
 import { ReportPeriod, useKmhStore } from '../context/KmhStoreContext';
 import {
   A11ySheetBackdrop,
   A11yButton,
   A11yCard,
+  A11yChoice,
   A11yField,
   A11yText,
-  useAccessibleTheme,
-} from '../components/A11yPrimitives';
-import { CashCategory, CashFlowActivity } from '../types/models';
+  useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
+import { CashCategory, CashFlowActivity, CashLedgerEntry, SaleTransaction } from '../types/models';
+import { actionProps, ItemAction, OptionsButton, runAction, useActionSheet, useDuplicateHidden } from '../components/actions';
+import { isDelivered } from '../utils/ledgerOps';
+import { listPlaces, profitByPlace } from '../utils/eventShare';
+import { checkEquity } from '../utils/openingBalances';
+import type { ReportLineKey } from '../utils/report';
+import { ReportDetailSheet } from '../components/ReportDetailSheet';
+import { ShowMoreButton, usePaged } from '../components/ShowMore';
+import { addPhoto, PhotoViewer, ReceiptPhotosField } from '../components/ReceiptPhotos';
+import { getThemePalette } from '../theme/themeTokens';
 import {
   formatRp,
   formatRpLisan,
   formatWaktuSingkat,
   labelKategoriKas,
 } from '../utils/formatters';
-import { announceShort } from '../services/a11yFeedback';
+import { announceShort, notify } from '../services/a11yFeedback';
+import { actorName, walletIdOfType } from '../utils/defaults';
 
 const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: string }[] = [
-  { id: 'sewa_dan_bazar', act: 'operasi', label: 'Sewa Tempat & Operasional' },
-  { id: 'transport_logistik', act: 'operasi', label: 'Transportasi & Logistik Stan' },
+  { id: 'sewa_dan_bazar', act: 'operasi', label: 'Sewa Tempat' },
+  { id: 'listrik_internet_air', act: 'operasi', label: 'Listrik, Air, dan Internet' },
+  { id: 'gaji_karyawan', act: 'operasi', label: 'Gaji Karyawan' },
+  { id: 'transport_logistik', act: 'operasi', label: 'Transport dan Pengiriman' },
   { id: 'bagi_hasil_anggota', act: 'operasi', label: 'Pencairan Bagi Hasil Petugas' },
-  { id: 'listrik_internet_air', act: 'operasi', label: 'Listrik, Air & Internet' },
-  { id: 'kemasan_umum', act: 'operasi', label: 'Kemasan & Perlengkapan Umum' },
-  { id: 'pembelian_alat_aset', act: 'investasi', label: 'Beli Alat Usaha (Investasi Aset)' },
+  { id: 'kemasan_umum', act: 'operasi', label: 'Kemasan dan Perlengkapan Umum' },
+  { id: 'perbaikan_alat', act: 'operasi', label: 'Perbaikan dan Perawatan Alat' },
+  { id: 'pembelian_alat_aset', act: 'investasi', label: 'Beli Alat Usaha (dicatat sebagai aset)' },
   { id: 'lainnya', act: 'operasi', label: 'Pengeluaran Lainnya' },
+  { id: 'cicilan_pinjaman', act: 'pendanaan', label: 'Bayar Cicilan Pinjaman' },
+  { id: 'prive_pemilik', act: 'pendanaan', label: 'Ambil Uang untuk Pribadi (Prive)' },
 ];
 
+/** Biaya yang bisa rutin atau sekali bayar (renovasi, perbaikan besar, pasang spanduk). */
+const MAYBE_ONE_OFF: CashCategory[] = ['perbaikan_alat', 'lainnya', 'kemasan_umum', 'transport_logistik'];
+
+/** Biaya yang biasa dibayar di muka untuk beberapa bulan. */
+const PREPAYABLE: CashCategory[] = ['sewa_dan_bazar', 'listrik_internet_air', 'lainnya'];
+
 const INCOME_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: string }[] = [
-  { id: 'modal_dan_hibah', act: 'pendanaan', label: 'Setoran Modal / Hibah Sponsor UMKM' },
+  { id: 'modal_dan_hibah', act: 'pendanaan', label: 'Setoran Modal Pemilik' },
+  { id: 'hibah_bantuan', act: 'pendanaan', label: 'Hibah atau Bantuan (tidak dikembalikan)' },
+  { id: 'pinjaman_masuk', act: 'pendanaan', label: 'Terima Pinjaman (KUR, koperasi, keluarga)' },
   { id: 'lainnya', act: 'operasi', label: 'Pemasukan Non-Kasir Lainnya' },
 ];
 
-type PeriodKey = 'hari_ini' | 'tujuh_hari' | 'bulan_ini' | 'bulan_lalu' | 'tahun_ini' | 'semua';
+const CATEGORY_HELP: Partial<Record<CashCategory, string>> = {
+  perbaikan_alat:
+    'Servis atau ganti suku cadang alat yang sudah ada, misalnya kabel sealer putus atau servis mesin kopi. Mengurangi laba hari itu. Bila membeli alat baru yang awet lebih dari setahun, pilih Beli Alat Usaha.',
+  prive_pemilik: 'Uang usaha yang dipakai untuk keperluan pribadi tidak mengurangi laba, tapi mengurangi modal usaha.',
+  modal_dan_hibah: 'Uang pribadi pemilik yang dimasukkan ke usaha. Menambah modal, bukan laba.',
+  hibah_bantuan:
+    'Bantuan yang tidak perlu dikembalikan, misalnya bantuan pemerintah, CSR, atau hadiah lomba. Dicatat sebagai pendapatan di luar usaha, terpisah dari laba jualan, dan tidak ikut dihitung di Hitung Biaya Lain. Bila bantuannya bersyarat, baca Hibah di Glosarium.',
+  pinjaman_masuk:
+    'Uang yang wajib dikembalikan dicatat sebagai utang, bukan modal dan bukan pendapatan. Tulis nama pemberi pinjaman di keterangan.',
+  cicilan_pinjaman:
+    'Pisahkan pokok dan bunga. Pokok mengurangi utang pinjaman. Bunga adalah beban dan mengurangi laba. Lihat rinciannya di jadwal cicilan dari pemberi pinjaman.',
+};
+
+type PeriodKey = 'hari_ini' | 'tujuh_hari' | 'tiga_puluh_hari' | 'bulan_ini' | 'bulan_lalu' | 'tahun_ini' | 'semua';
 
 const PERIOD_OPTIONS: { id: PeriodKey; label: string }[] = [
   { id: 'hari_ini', label: 'Hari Ini' },
   { id: 'tujuh_hari', label: '7 Hari' },
+  { id: 'tiga_puluh_hari', label: '30 Hari' },
   { id: 'bulan_ini', label: 'Bulan Ini' },
   { id: 'bulan_lalu', label: 'Bulan Lalu' },
   { id: 'tahun_ini', label: 'Tahun Ini' },
   { id: 'semua', label: 'Semua' },
 ];
+
+/**
+ * Bulan berjalan yang belum selesai: biaya bulanan (gaji, sewa) bisa sudah tercatat penuh
+ * sementara penjualannya baru beberapa hari. Hasil: jumlah hari berjalan, atau null bila bukan itu.
+ */
+export function partialMonthDays(key: PeriodKey, now = new Date()): number | null {
+  if (key !== 'bulan_ini') return null;
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return now.getDate() < lastDay ? now.getDate() : null;
+}
 
 /** Laba Rugi & Arus Kas harus per periode; Neraca tetap posisi hari ini. */
 function resolvePeriod(key: PeriodKey): ReportPeriod | undefined {
@@ -54,6 +101,8 @@ function resolvePeriod(key: PeriodKey): ReportPeriod | undefined {
       return { from: startOfDay.toISOString() };
     case 'tujuh_hari':
       return { from: new Date(startOfDay.getTime() - 6 * 86400000).toISOString() };
+    case 'tiga_puluh_hari':
+      return { from: new Date(startOfDay.getTime() - 29 * 86400000).toISOString() };
     case 'bulan_ini':
       return { from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString() };
     case 'bulan_lalu':
@@ -76,8 +125,17 @@ export const FinanceAndSakScreen: React.FC = () => {
     addManualCashEntry,
     transferBetweenWallets,
     settleCustomerReceivable,
+    settleOpeningReceivable,
+    setEntryAttachments,
     settleSupplierPayable,
+    markSaleDelivered,
   } = useKmhStore();
+  const ledgerPage = usePaged(state.cashLedger);
+  const actionSheet = useActionSheet();
+  const [detail, setDetail] = useState<{ key: ReportLineKey; title: string } | null>(null);
+  const openDetail = (key: ReportLineKey, title: string) => setDetail({ key, title });
+  const dupHidden = useDuplicateHidden();
+  const router = useRouter();
   const { palette } = useAccessibleTheme();
 
   const [subTab, setSubTab] = useState<
@@ -87,23 +145,35 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [periodKey, setPeriodKey] = useState<PeriodKey>('bulan_ini');
   const period = useMemo(() => resolvePeriod(periodKey), [periodKey]);
   const periodLabel = PERIOD_OPTIONS.find((p) => p.id === periodKey)?.label || '';
+  const partialDays = partialMonthDays(periodKey);
 
   // Modal Catat Uang Masuk / Keluar
   const [cashModalDir, setCashModalDir] = useState<'in' | 'out' | null>(null);
   const [cashCategory, setCashCategory] = useState<CashCategory>('sewa_dan_bazar');
   const [cashActivity, setCashActivity] = useState<CashFlowActivity>('operasi');
   const [cashUnitId, setCashUnitId] = useState<string>('all');
-  const [cashWalletId, setCashWalletId] = useState<string>('wal-tunai');
+  const [cashWalletId, setCashWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
   const [cashAmountInput, setCashAmountInput] = useState<string>('');
+  const [amountErr, setAmountErr] = useState('');
   const [cashDescInput, setCashDescInput] = useState<string>('');
+  const [cashPhotos, setCashPhotos] = useState<string[]>([]);
+  const [viewPhotos, setViewPhotos] = useState<string[] | null>(null);
   // Masa manfaat alat (bulan) untuk penyusutan; 0 = tidak disusutkan
   const [assetLifeMonths, setAssetLifeMonths] = useState<number>(48);
+  const [coversMonths, setCoversMonths] = useState<number>(1);
+  const [oneOff, setOneOff] = useState(false);
+  /** Biaya untuk acara tertentu (bazar, pernikahan): dipakai di Bagi Hasil Acara. */
+  const [cashEventName, setCashEventName] = useState('');
+  const eventNames = useMemo(() => listPlaces(state).slice(0, 8).map((p) => p.name), [state]);
+  const byPlace = useMemo(() => profitByPlace(state, period), [state, period]);
+  const isOneOff = cashModalDir === 'out' && oneOff && MAYBE_ONE_OFF.includes(cashCategory);
+  const [interestInput, setInterestInput] = useState<string>('');
 
   // Modal Transfer Antar Dompet
   const [transferOpen, setTransferOpen] = useState(false);
-  const [fromWallet, setFromWallet] = useState('wal-bank');
-  const [toWallet, setToWallet] = useState('wal-tunai');
-  const [transferAmountInput, setTransferAmountInput] = useState('100000');
+  const [fromWallet, setFromWallet] = useState(() => walletIdOfType(state.wallets, 'bank'));
+  const [toWallet, setToWallet] = useState(() => walletIdOfType(state.wallets, 'tunai'));
+  const [transferAmountInput, setTransferAmountInput] = useState('');
   const [transferNoteInput, setTransferNoteInput] = useState('');
 
   const report = useMemo(
@@ -112,9 +182,12 @@ export const FinanceAndSakScreen: React.FC = () => {
   );
 
   const unpaidPoSales = useMemo(
-    () => state.sales.filter((s) => !s.voidedAt && s.remainingDebt > 0),
+    () => state.sales.filter((s) => !s.voidedAt && isDelivered(s) && s.remainingDebt > 0),
     [state.sales]
   );
+  const openingDebts = useMemo(() => (state.openingReceivables || []).filter((r) => r.totalAmount > r.paidAmount), [state.openingReceivables]);
+  const equity = useMemo(() => checkEquity(state, walletBalances), [state, walletBalances]);
+  const openOrders = useMemo(() => state.sales.filter((s) => !s.voidedAt && !isDelivered(s)), [state.sales]);
 
   const unpaidPayables = useMemo(
     () => state.payables.filter((p) => p.status === 'belum_lunas'),
@@ -134,6 +207,29 @@ export const FinanceAndSakScreen: React.FC = () => {
     return Array.from(map.entries());
   }, [state.sales]);
 
+  /** Pilihan pada catatan Buku Kas: lihat atau tambah foto bukti. */
+  const entryActions = (entry: CashLedgerEntry): ItemAction[] => [
+    ...(entry.attachments?.length
+      ? [{ key: 'lihat', label: `Lihat foto bukti (${entry.attachments.length})`, onPress: () => setViewPhotos(entry.attachments || []) }]
+      : []),
+    {
+      key: 'kamera',
+      label: 'Tambah foto bukti dari kamera',
+      onPress: async () => {
+        const uri = await addPhoto('kamera');
+        if (uri) setEntryAttachments(entry.id, [...(entry.attachments || []), uri]);
+      },
+    },
+    {
+      key: 'galeri',
+      label: 'Tambah foto bukti dari galeri',
+      onPress: async () => {
+        const uri = await addPhoto('galeri');
+        if (uri) setEntryAttachments(entry.id, [...(entry.attachments || []), uri]);
+      },
+    },
+  ];
+
   const openCashEntryModal = (dir: 'in' | 'out') => {
     setCashModalDir(dir);
     if (dir === 'out') {
@@ -144,14 +240,41 @@ export const FinanceAndSakScreen: React.FC = () => {
       setCashActivity('pendanaan');
     }
     setCashAmountInput('');
+    setInterestInput('');
+    setCashEventName(state.shifts.find((s) => s.status === 'open')?.eventName || '');
+    setOneOff(false);
+    setCoversMonths(1);
     setCashDescInput('');
+    setCashPhotos([]);
   };
 
   const handleSaveCashEntry = () => {
     if (!cashModalDir) return;
     const amt = parseInt(cashAmountInput.replace(/\D/g, '') || '0', 10);
+    if (cashCategory === 'cicilan_pinjaman') {
+      const interest = parseInt(interestInput.replace(/\D/g, '') || '0', 10);
+      if (amt <= 0 && interest <= 0) {
+        setAmountErr('Isi pokok, bunga, atau keduanya');
+        notify('Isi pokok, bunga, atau keduanya', 'error');
+        return;
+      }
+      if (amt > report.loanPayable) {
+        const msg = `Pokok melebihi sisa pinjaman ${formatRpLisan(report.loanPayable)}. Catat dulu pinjamannya lewat Uang Masuk, Terima Pinjaman.`;
+        setAmountErr(msg);
+        notify(msg, 'error');
+        return;
+      }
+      const desc = cashDescInput.trim() || 'Cicilan pinjaman';
+      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId, recordedBy: actorName(state) };
+      if (amt > 0) addManualCashEntry({ ...base, activity: 'pendanaan', category: 'cicilan_pinjaman', amount: amt, description: `${desc} (pokok)` });
+      if (interest > 0) addManualCashEntry({ ...base, activity: 'operasi', category: 'bunga_pinjaman', amount: interest, description: `${desc} (bunga)` });
+      setCashModalDir(null);
+      notify(`Cicilan dicatat: pokok ${formatRpLisan(amt)}, bunga ${formatRpLisan(interest)}`, 'success', 'saved');
+      return;
+    }
     if (amt <= 0) {
-      announceShort('Nominal rupiah wajib lebih dari nol');
+      setAmountErr('Nominal rupiah wajib lebih dari nol');
+      notify('Nominal rupiah wajib lebih dari nol', 'error');
       return;
     }
     addManualCashEntry({
@@ -162,55 +285,108 @@ export const FinanceAndSakScreen: React.FC = () => {
       walletId: cashWalletId,
       amount: amt,
       description: cashDescInput.trim() || labelKategoriKas(cashCategory),
-      recordedBy: 'Bendahara',
+      recordedBy: actorName(state),
       usefulLifeMonths: cashCategory === 'pembelian_alat_aset' ? assetLifeMonths : undefined,
+      coversMonths: cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? coversMonths : undefined,
+      oneOff: isOneOff || undefined,
+      eventName: cashModalDir === 'out' && cashActivity === 'operasi' && cashEventName ? cashEventName : undefined,
+      attachments: cashPhotos.length ? cashPhotos : undefined,
     });
+    setCashPhotos([]);
+    setCoversMonths(1);
+    setOneOff(false);
     setCashModalDir(null);
-    announceShort(
-      cashModalDir === 'in' ? 'Uang masuk berhasil dicatat' : 'Uang keluar berhasil dicatat'
+    notify(
+      cashModalDir === 'in' ? 'Uang masuk berhasil dicatat' : 'Uang keluar berhasil dicatat',
+      'success',
+      'saved'
     );
   };
+
+  /** Pelunasan piutang: ditanya dulu karena mencatat uang masuk. */
+  const receivableActions = (sale: SaleTransaction): ItemAction[] => [
+    {
+      key: 'tunai',
+      label: 'Terima pelunasan tunai',
+      confirm: `Catat ${formatRp(sale.remainingDebt)} dari ${sale.customerName || sale.invoiceNumber} masuk ke laci tunai?`,
+      onPress: () => {
+        settleCustomerReceivable(sale.id, sale.remainingDebt, walletIdOfType(state.wallets, 'tunai'));
+        notify('Piutang dicatat lunas ke laci tunai', 'success', 'paid');
+      },
+    },
+    {
+      key: 'bank',
+      label: 'Terima lewat bank atau QRIS',
+      confirm: `Catat ${formatRp(sale.remainingDebt)} dari ${sale.customerName || sale.invoiceNumber} masuk ke rekening bank usaha?`,
+      onPress: () => {
+        settleCustomerReceivable(sale.id, sale.remainingDebt, walletIdOfType(state.wallets, 'bank'));
+        notify('Piutang dicatat lunas ke rekening bank usaha', 'success', 'paid');
+      },
+    },
+  ];
+
+  const payableAction = (id: string, name: string, amount: number): ItemAction => ({
+    key: 'lunasi',
+    label: 'Lunasi dari bank usaha',
+    confirm: `Catat pembayaran ${formatRp(amount)} ke ${name} dari rekening bank usaha?`,
+    onPress: () => {
+      settleSupplierPayable(id, amount, walletIdOfType(state.wallets, 'bank'));
+      notify('Utang berhasil dilunasi', 'success', 'saved');
+    },
+  });
 
   const handlePrintFinancialReport = async () => {
     const unitTitle =
       unitFilter === 'all'
         ? 'Gabungan Seluruh Unit'
         : state.units.find((u) => u.id === unitFilter)?.name || unitFilter;
+    // Laporan cetak selalu memakai tema terang, apa pun tema layar.
+    const ink = getThemePalette('kmh_light');
     const html = `<!doctype html>
       <html lang="id">
         <head>
           <meta charset="utf-8" />
           <style>
-            body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
+            body { font-family: Arial, sans-serif; padding: 24px; color: ${ink.textPrimary}; }
             h1 { font-size: 20px; margin-bottom: 4px; }
-            h2 { font-size: 16px; margin-top: 20px; border-bottom: 2px solid #991B1B; padding-bottom: 4px; }
+            h2 { font-size: 16px; margin-top: 20px; border-bottom: 2px solid ${ink.primary}; padding-bottom: 4px; }
             table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-            td, th { border: 1px solid #ccc; padding: 8px; text-align: left; }
+            td, th { border: 1px solid ${ink.border}; padding: 8px; text-align: left; }
             .num { text-align: right; font-weight: bold; }
           </style>
         </head>
         <body>
-          <h1>Laporan Keuangan UMKM (Standar SAK EMKM) — ${state.businessName}</h1>
+          <h1>Laporan Keuangan Usaha (sesuai SAK EMKM) — ${state.businessName}</h1>
           <p>Lingkup Unit: <strong>${unitTitle}</strong> | Periode: <strong>${periodLabel}</strong> | Dicetak: ${new Date().toLocaleString('id-ID')}</p>
           <h2>1. Laporan Laba Rugi</h2>
           <table>
             <tr><td>Pendapatan Usaha Bersih (Omzet)</td><td class="num">${formatRp(report.netRevenue)}</td></tr>
-            <tr><td>Dikurangi: Total HPP &amp; Bahan Susut (Waste)</td><td class="num">(${formatRp(report.totalCogsHpp)})</td></tr>
-            <tr><td><strong>Laba Kotor (Gross Profit)</strong></td><td class="num">${formatRp(report.grossProfit)}</td></tr>
+            <tr><td>Dikurangi: Modal Barang Terjual (HPP) dan Bahan Susut</td><td class="num">(${formatRp(report.totalCogsHpp)})</td></tr>
+            <tr><td><strong>Laba Kotor</strong></td><td class="num">${formatRp(report.grossProfit)}</td></tr>
+            <tr><td>Ditambah: Pendapatan Lain</td><td class="num">${formatRp(report.otherIncome)}</td></tr>
             <tr><td>Dikurangi: Bagi Hasil Petugas / Mitra</td><td class="num">(${formatRp(report.operatorShareExpense)})</td></tr>
+            ${report.staffAllowanceCost > 0 ? `<tr><td>Dikurangi: Jatah Gratis Karyawan (modal barang)</td><td class="num">(${formatRp(report.staffAllowanceCost)})</td></tr>` : ''}
             <tr><td>Dikurangi: Beban Operasional</td><td class="num">(${formatRp(report.operatingExpenses)})</td></tr>
             <tr><td>Dikurangi: Beban Penyusutan Peralatan</td><td class="num">(${formatRp(report.depreciationExpense)})</td></tr>
-            <tr><td><strong>LABA / RUGI BERSIH USAHA</strong></td><td class="num">${formatRp(report.netProfit)}</td></tr>
+            <tr><td><strong>Laba / Rugi dari Kegiatan Usaha</strong></td><td class="num">${formatRp(report.operatingProfit)}</td></tr>
+            <tr><td>Dikurangi: Bunga Pinjaman</td><td class="num">(${formatRp(report.interestExpense)})</td></tr>
+            <tr><td>Ditambah: Hibah dan Bantuan (di luar usaha)</td><td class="num">${formatRp(report.grantIncome)}</td></tr>
+            <tr><td><strong>LABA / RUGI BERSIH</strong></td><td class="num">${formatRp(report.netProfit)}</td></tr>
           </table>
           <h2>2. Laporan Posisi Keuangan (Neraca Sederhana)</h2>
           <table>
             <tr><td>Total Saldo Kas &amp; Bank</td><td class="num">${formatRp(report.totalCashAndBank)}</td></tr>
-            <tr><td>Piutang Pelanggan (Pre-Order Belum Lunas)</td><td class="num">${formatRp(report.totalReceivablesPo)}</td></tr>
+            <tr><td>Piutang Pelanggan (Belum Lunas)</td><td class="num">${formatRp(report.totalReceivablesPo)}</td></tr>
+            ${report.operatorShareReceivable > 0 ? `<tr><td>Kelebihan Bayar Bagi Hasil Petugas</td><td class="num">${formatRp(report.operatorShareReceivable)}</td></tr>` : ''}
             <tr><td>Nilai Persediaan Bahan &amp; Barang Jadi</td><td class="num">${formatRp(report.totalInventoryValue)}</td></tr>
+            <tr><td>Sewa dan Biaya Dibayar di Muka</td><td class="num">${formatRp(report.prepaidExpenses)}</td></tr>
             <tr><td>Nilai Buku Peralatan Usaha (setelah penyusutan)</td><td class="num">${formatRp(report.equipmentAssetValue)}</td></tr>
             <tr><td><strong>TOTAL ASET</strong></td><td class="num">${formatRp(report.totalAssets)}</td></tr>
-            <tr><td>Utang Supplier / Konsinyasi Anggota</td><td class="num">${formatRp(report.totalPayablesSupplier)}</td></tr>
+            <tr><td>Utang ke Pemasok dan Penitip</td><td class="num">${formatRp(report.totalPayablesSupplier)}</td></tr>
             <tr><td>Utang Bagi Hasil Petugas</td><td class="num">${formatRp(report.totalOperatorSharePayable)}</td></tr>
+            <tr><td>Uang Muka Pesanan (belum diserahkan)</td><td class="num">${formatRp(report.customerDeposits)}</td></tr>
+            <tr><td>Sisa Pokok Pinjaman</td><td class="num">${formatRp(report.loanPayable)}</td></tr>
+            <tr><td><strong>TOTAL KEWAJIBAN</strong></td><td class="num">${formatRp(report.totalLiabilities)}</td></tr>
             <tr><td><strong>EKUITAS / MODAL BERSIH</strong></td><td class="num">${formatRp(report.netEquity)}</td></tr>
           </table>
         </body>
@@ -224,21 +400,19 @@ export const FinanceAndSakScreen: React.FC = () => {
       contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
       keyboardShouldPersistTaps="handled"
     >
-      <A11yText variant="title" isHeader style={{ marginBottom: 8 }}>
-        Pencatatan Keuangan UMKM & Laporan SAK EMKM
-      </A11yText>
 
       <View style={styles.wrapRow} accessibilityRole="tablist">
         {[
           { id: 'laba_rugi', label: 'Laba Rugi & Neraca' },
           { id: 'arus_kas', label: 'Arus Kas & Dompet' },
           { id: 'buku_kas', label: 'Uang Masuk/Keluar' },
-          { id: 'utang_piutang', label: 'Piutang PO & Bagi Hasil' },
+          { id: 'utang_piutang', label: 'Utang, Piutang, dan Bagi Hasil' },
         ].map((t) => (
           <A11yButton
             key={t.id}
             compact
             variant="secondary"
+            role="tab"
             selected={subTab === t.id}
             label={t.label}
             onPress={() => setSubTab(t.id as typeof subTab)}
@@ -258,6 +432,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 key={p.id}
                 compact
                 variant="outline"
+                role="radio"
                 selected={periodKey === p.id}
                 label={p.label}
                 accessibilityLabel={`Periode ${p.label}`}
@@ -286,6 +461,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 key={u.id}
                 compact
                 variant="outline"
+                role="radio"
                 selected={unitFilter === u.id}
                 label={u.label}
                 onPress={() => setUnitFilter(u.id)}
@@ -308,7 +484,7 @@ export const FinanceAndSakScreen: React.FC = () => {
               bold
               color={report.netProfit >= 0 ? palette.successText : palette.dangerText}
             >
-              RINGKASAN LABA BERSIH USAHA
+              Ringkasan Laba Bersih Usaha
             </A11yText>
             <A11yText
               variant="title"
@@ -319,60 +495,113 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
             {report.hasEstimatedOrUnsetHpp ? (
               <A11yText variant="caption" color={palette.warnText} style={{ marginTop: 4 }}>
-                Catatan: Sebagian menu terjual masih memakai HPP Rp 0 (belum diisi). Isi komposisi bahan atau modal per item di tab Menu & Resep agar laba lebih akurat.
+                Catatan: sebagian barang yang terjual belum punya modal (tercatat Rp 0). Isi resep atau modal per barang di tab Menu supaya laba lebih tepat.
               </A11yText>
             ) : null}
           </A11yCard>
+          <A11yButton
+            variant="outline"
+            label="Bantu Hitung: Gaji, Harga, dan Bagi Hasil Acara"
+            onPress={() => router.push('/bantu-hitung')}
+            style={{ marginBottom: 12 }}
+          />
 
           <A11yCard>
-            <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-              1. Rincian Laporan Laba Rugi (SAK EMKM)
+            <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+              Untung Rugi
             </A11yText>
-            <LedgerRow label="Pendapatan Kotor" value={formatRp(report.grossRevenue)} />
-            <LedgerRow label="Potongan Diskon" value={`- ${formatRp(report.totalDiscounts)}`} />
+            <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+              Ketuk baris bertanda panah untuk melihat catatan yang membentuk angkanya.
+            </A11yText>
+            <LedgerRow label="Pendapatan Kotor" value={formatRp(report.grossRevenue)} onOpen={() => openDetail('grossRevenue', 'Pendapatan Kotor')} />
+            <LedgerRow label="Potongan Diskon" value={`- ${formatRp(report.totalDiscounts)}`} onOpen={() => openDetail('totalDiscounts', 'Potongan Diskon')} />
+            {report.staffPriceDiscounts > 0 ? (
+              <LedgerRow
+                label="Termasuk potongan harga karyawan"
+                value={formatRp(report.staffPriceDiscounts)}
+              />
+            ) : null}
             <LedgerRow
               label="Pendapatan Usaha Bersih (Omzet)"
               value={formatRp(report.netRevenue)}
               bold
             />
             <LedgerRow
-              label="HPP Produk/Layanan Terjual"
+              label="Modal Barang Terjual (HPP)"
               value={`- ${formatRp(report.soldItemsHpp)}`}
+              onOpen={() => openDetail('soldItemsHpp', 'Modal Barang Terjual')}
             />
             <LedgerRow
               label={
                 report.wasteMaterialCost >= 0
-                  ? 'Selisih Stok Opname (Rusak / Susut)'
-                  : 'Selisih Stok Opname (Kelebihan Stok)'
+                  ? 'Selisih Hitung Stok (Rusak atau Susut)'
+                  : 'Selisih Hitung Stok (Lebih)'
               }
               value={
                 report.wasteMaterialCost >= 0
                   ? `- ${formatRp(report.wasteMaterialCost)}`
                   : `+ ${formatRp(-report.wasteMaterialCost)}`
               }
+              onOpen={() => openDetail('wasteMaterialCost', 'Selisih Hitung Stok')}
             />
             <LedgerRow
-              label="Laba Kotor (Gross Profit)"
+              label="Laba Kotor"
               value={formatRp(report.grossProfit)}
               bold
             />
+            {report.otherIncome > 0 ? (
+              <LedgerRow label="Pendapatan Lain (di luar kasir)" value={formatRp(report.otherIncome)} onOpen={() => openDetail('otherIncome', 'Pendapatan Lain')} />
+            ) : null}
             <LedgerRow
               label="Hak Bagi Hasil Petugas / Mitra"
               value={`- ${formatRp(report.operatorShareExpense)}`}
+              onOpen={() => openDetail('operatorShareExpense', 'Hak Bagi Hasil Petugas')}
             />
+            {report.staffAllowanceCost > 0 ? (
+              <LedgerRow
+                label="Jatah Gratis Karyawan (modal barangnya)"
+                value={`- ${formatRp(report.staffAllowanceCost)}`}
+                onOpen={() => openDetail('staffAllowanceCost', 'Jatah Gratis Karyawan')}
+              />
+            ) : null}
             <LedgerRow
               label="Beban Operasional (Sewa, Transport, Listrik)"
               value={`- ${formatRp(report.operatingExpenses)}`}
+              onOpen={() => openDetail('operatingExpenses', 'Beban Operasional')}
             />
             <LedgerRow
               label="Beban Penyusutan Peralatan"
               value={`- ${formatRp(report.depreciationExpense)}`}
+              onOpen={() => openDetail('depreciationExpense', 'Beban Penyusutan')}
             />
+            {report.interestExpense > 0 || report.grantIncome > 0 ? (
+              <>
+                <LedgerRow label="Laba / Rugi dari Kegiatan Usaha" value={formatRp(report.operatingProfit)} bold />
+                {report.interestExpense > 0 ? (
+                  <LedgerRow label="Bunga Pinjaman" value={`- ${formatRp(report.interestExpense)}`} onOpen={() => openDetail('interestExpense', 'Bunga Pinjaman')} />
+                ) : null}
+                {report.grantIncome > 0 ? (
+                  <LedgerRow label="Hibah dan Bantuan (di luar usaha)" value={`+ ${formatRp(report.grantIncome)}`} onOpen={() => openDetail('grantIncome', 'Hibah dan Bantuan')} />
+                ) : null}
+              </>
+            ) : null}
             <LedgerRow
-              label="Laba / Rugi Bersih Usaha"
+              label="Laba / Rugi Bersih"
               value={formatRp(report.netProfit)}
               bold
             />
+            {partialDays !== null ? (
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 6 }}>
+                Bulan ini baru berjalan {partialDays} hari. Biaya bulanan yang sudah dibayar, seperti gaji dan sewa, tercatat
+                penuh, sedangkan penjualannya baru {partialDays} hari. Laba bisa terlihat kecil atau minus sampai akhir bulan.
+                Pilih 30 Hari untuk gambaran sebulan penuh.
+              </A11yText>
+            ) : null}
+            {report.grantIncome > 0 ? (
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 6 }}>
+                Untuk menilai sehat tidaknya usaha, lihat Laba dari Kegiatan Usaha. Hibah tidak datang setiap bulan.
+              </A11yText>
+            ) : null}
             {report.sharedOperatingExpenses > 0 ? (
               <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 6 }}>
                 Belum termasuk biaya bersama semua unit {formatRp(report.sharedOperatingExpenses)}{' '}
@@ -381,9 +610,38 @@ export const FinanceAndSakScreen: React.FC = () => {
             ) : null}
           </A11yCard>
 
+          {byPlace.rows.length > 0 ? (
+            <A11yCard>
+              <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+                Laba per Tempat
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+                Periode {periodLabel}. Laba tiap outlet atau acara: penjualan dikurangi modal barang, bagi hasil, dan biaya
+                yang ditandai untuk tempat itu.
+              </A11yText>
+              {byPlace.rows.map((r) => (
+                <View key={r.name} accessible style={{ paddingVertical: 6, borderBottomWidth: 1, borderColor: palette.border }}>
+                  <A11yText bold>
+                    {r.name}, {r.kind === 'lokasi' ? 'lokasi tetap' : 'acara'}
+                  </A11yText>
+                  <A11yText>
+                    Penjualan {formatRp(r.netRevenue)} dari {r.salesCount} nota. Biaya tempat {formatRp(r.costTotal + r.wasteCost)}.{' '}
+                    {r.profit >= 0 ? `Laba ${formatRp(r.profit)}.` : `Rugi ${formatRp(-r.profit)}.`}
+                  </A11yText>
+                </View>
+              ))}
+              {byPlace.untaggedCosts > 0 ? (
+                <A11yText style={{ marginTop: 8 }}>
+                  Biaya umum yang tidak ditandai untuk satu tempat: {formatRp(byPlace.untaggedCosts)}. Biaya ini ditanggung
+                  bersama semua tempat dan sudah masuk Untung Rugi di atas.
+                </A11yText>
+              ) : null}
+            </A11yCard>
+          ) : null}
+
           <A11yCard>
             <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
-              2. Laporan Posisi Keuangan (Neraca UMKM)
+              Harta, Utang, dan Modal (Neraca)
             </A11yText>
             <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
               Posisi per hari ini, gabungan semua unit (tidak terpengaruh filter periode & unit).
@@ -393,28 +651,55 @@ export const FinanceAndSakScreen: React.FC = () => {
               value={formatRp(report.totalCashAndBank)}
             />
             <LedgerRow
-              label="Piutang Pelanggan (PO Belum Lunas)"
+              label="Piutang Pelanggan (Belum Lunas)"
               value={formatRp(report.totalReceivablesPo)}
             />
+            {report.operatorShareReceivable > 0 ? (
+              <LedgerRow
+                label="Kelebihan Bayar Bagi Hasil (ditagih ke petugas)"
+                value={formatRp(report.operatorShareReceivable)}
+              />
+            ) : null}
             <LedgerRow
               label="Nilai Persediaan Bahan & Barang Gudang"
               value={formatRp(report.totalInventoryValue)}
             />
+            {report.prepaidExpenses > 0 ? (
+              <LedgerRow label="Sewa dan Biaya Dibayar di Muka" value={formatRp(report.prepaidExpenses)} />
+            ) : null}
             <LedgerRow
               label="Nilai Buku Peralatan Usaha (setelah penyusutan)"
               value={formatRp(report.equipmentAssetValue)}
             />
-            <LedgerRow label="TOTAL ASET USAHA" value={formatRp(report.totalAssets)} bold />
+            <LedgerRow label="Total Harta Usaha" value={formatRp(report.totalAssets)} bold />
             <LedgerRow
-              label="Utang Supplier & Konsinyasi Belum Lunas"
+              label="Utang ke Pemasok dan Penitip"
               value={formatRp(report.totalPayablesSupplier)}
             />
             <LedgerRow
               label="Utang Bagi Hasil Petugas Belum Dicairkan"
               value={formatRp(report.totalOperatorSharePayable)}
             />
-            <LedgerRow label="TOTAL KEWAJIBAN" value={formatRp(report.totalLiabilities)} bold />
-            <LedgerRow label="EKUITAS / MODAL BERSIH" value={formatRp(report.netEquity)} bold />
+            {report.customerDeposits > 0 ? (
+              <LedgerRow label="Uang Muka Pesanan (belum diserahkan)" value={formatRp(report.customerDeposits)} />
+            ) : null}
+            {report.loanPayable > 0 ? (
+              <LedgerRow label="Sisa Pokok Pinjaman" value={formatRp(report.loanPayable)} />
+            ) : null}
+            <LedgerRow label="Total Utang" value={formatRp(report.totalLiabilities)} bold />
+            <LedgerRow label="Modal Bersih (Ekuitas)" value={formatRp(report.netEquity)} bold />
+            {equity ? (
+              <View accessible style={{ marginTop: 8 }}>
+                <A11yText variant="caption" color={palette.textSecondary}>
+                  Cek rumus modal: modal awal {formatRp(equity.openingEquity)}, ditambah laba {formatRp(equity.profit)}, ditambah
+                  setoran {formatRp(equity.ownerIn)}, dikurangi pengambilan {formatRp(equity.ownerOut)}, seharusnya{' '}
+                  {formatRp(equity.expected)}.{' '}
+                  {Math.abs(equity.difference) <= 1000
+                    ? 'Cocok dengan neraca.'
+                    : `Selisih ${formatRp(equity.difference)} dengan neraca. Biasanya karena stok atau saldo awal diubah setelah ada transaksi. Periksa Hitung Ulang Stok dan Saldo Awal.`}
+                </A11yText>
+              </View>
+            ) : null}
           </A11yCard>
 
           <A11yButton
@@ -430,13 +715,16 @@ export const FinanceAndSakScreen: React.FC = () => {
           <A11yCard>
             <View style={styles.rowBetween}>
               <A11yText variant="section" isHeader>
-                Saldo Dompet Usaha Terpisah
+                Saldo Tiap Dompet
               </A11yText>
               <A11yButton
                 compact
                 variant="outline"
                 label="Pindah Saldo"
-                onPress={() => setTransferOpen(true)}
+                onPress={() => {
+                  setTransferAmountInput('');
+                  setTransferOpen(true);
+                }}
               />
             </View>
             <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
@@ -454,7 +742,7 @@ export const FinanceAndSakScreen: React.FC = () => {
 
           <A11yCard>
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-              Laporan Arus Kas (3 Aktivitas Riil)
+              Arus Uang Masuk dan Keluar
             </A11yText>
             <LedgerRow
               label="Kas Masuk Aktivitas Operasi (Jualan & Pelunasan)"
@@ -512,7 +800,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             />
           </View>
 
-          {state.cashLedger.map((entry) => (
+          {ledgerPage.visible.map((entry) => (
             <A11yCard key={entry.id}>
               <View style={styles.rowBetween}>
                 <A11yText variant="subheading" style={{ flex: 1, marginRight: 8 }}>
@@ -529,26 +817,107 @@ export const FinanceAndSakScreen: React.FC = () => {
               <A11yText variant="caption" color={palette.textSecondary}>
                 {formatWaktuSingkat(entry.createdAt)} • {labelKategoriKas(entry.category)} • Dompet:{' '}
                 {state.wallets.find((w) => w.id === entry.walletId)?.name || entry.walletId}
+                {entry.attachments?.length ? ` • ${entry.attachments.length} foto bukti` : ''}
               </A11yText>
+              {entry.isInternalTransfer ? null : (
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <OptionsButton title={entry.description} actions={entryActions(entry)} />
+                </View>
+              )}
             </A11yCard>
           ))}
+          <ShowMoreButton shown={ledgerPage.visible.length} total={ledgerPage.total} onPress={ledgerPage.more} />
         </>
       ) : null}
 
       {subTab === 'utang_piutang' ? (
         <>
-          <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-            1. Piutang Pre-Order / Kasbon Pelanggan ({unpaidPoSales.length})
+          <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+            Pesanan Belum Diserahkan ({openOrders.length})
           </A11yText>
-          {unpaidPoSales.length === 0 ? (
+          <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+            Uang muka pesanan masih titipan pelanggan. Penjualan dan modalnya baru dihitung saat ditandai sudah diserahkan.
+          </A11yText>
+          <A11yButton
+            compact
+            variant="secondary"
+            label="Buka Layar Pesanan"
+            accessibilityHint="Pesanan per tanggal ambil, pengingat WhatsApp, dan yang perlu disiapkan"
+            onPress={() => router.push('/pesanan')}
+            style={{ marginBottom: 8 }}
+          />
+          {openOrders.length === 0 ? (
             <A11yCard>
-              <A11yText>Semua pesanan Pre-Order sudah lunas.</A11yText>
+              <A11yText>Tidak ada pesanan yang menunggu diserahkan.</A11yText>
+            </A11yCard>
+          ) : (
+            openOrders.map((s) => {
+              const deliver: ItemAction = {
+                key: 'serahkan',
+                label: 'Tandai sudah diserahkan',
+                confirm: `Pesanan ${s.invoiceNumber} untuk ${s.customerName || 'pelanggan'} sudah diserahkan? Penjualan ${formatRp(s.totalAmount)} dihitung hari ini dan stok dipotong.`,
+                onPress: () => {
+                  markSaleDelivered(s.id, s.cashierName || 'Kasir');
+                  notify(
+                    s.remainingDebt > 0
+                      ? `Pesanan diserahkan. Sisa tagihan ${formatRpLisan(s.remainingDebt)} sekarang menjadi piutang`
+                      : 'Pesanan diserahkan dan dihitung sebagai penjualan',
+                    'success',
+                    'saved'
+                  );
+                },
+              };
+              const actions = [deliver, ...(s.remainingDebt > 0 ? receivableActions(s) : [])];
+              return (
+                <A11yCard key={s.id}>
+                  <Pressable
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={`Pesanan ${s.customerName || 'pelanggan'}, nota ${s.invoiceNumber}, total ${formatRpLisan(s.totalAmount)}, uang muka ${formatRpLisan(s.amountPaid)}${s.notes ? `. Catatan: ${s.notes}` : ''}`}
+                    accessibilityHint="Ketuk dua kali untuk membuka pilihan"
+                    onPress={() => actionSheet.open(`pesanan ${s.invoiceNumber}`, actions)}
+                    {...actionProps(actionSheet, `pesanan ${s.invoiceNumber}`, actions)}
+                  ><A11yGroup>
+                    <A11yText variant="subheading">
+                      {s.customerName || 'Pelanggan'} ({s.invoiceNumber})
+                    </A11yText>
+                    <A11yText variant="body">
+                      Total {formatRp(s.totalAmount)}, uang muka {formatRp(s.amountPaid)}
+                    </A11yText>
+                    {s.notes ? (
+                      <A11yText variant="caption" color={palette.textSecondary}>
+                        Catatan: {s.notes}
+                      </A11yText>
+                    ) : null}
+                  </A11yGroup></Pressable>
+                  <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                    <OptionsButton title={`pesanan ${s.invoiceNumber}`} actions={actions} />
+                  </View>
+                </A11yCard>
+              );
+            })
+          )}
+
+          <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
+            Piutang Pelanggan ({unpaidPoSales.length + openingDebts.length})
+          </A11yText>
+          {unpaidPoSales.length + openingDebts.length === 0 ? (
+            <A11yCard>
+              <A11yText>Semua piutang pelanggan sudah lunas.</A11yText>
             </A11yCard>
           ) : (
             unpaidPoSales.map((s) => (
               <A11yCard key={s.id}>
+                <Pressable
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={`${s.customerName || 'Pelanggan'}, nota ${s.invoiceNumber}, sisa belum dibayar ${formatRpLisan(s.remainingDebt)}${s.notes ? `. Catatan: ${s.notes}` : ''}`}
+                  accessibilityHint="Ketuk dua kali untuk membuka pilihan"
+                  onPress={() => actionSheet.open(s.customerName || s.invoiceNumber, receivableActions(s))}
+                  {...actionProps(actionSheet, s.customerName || s.invoiceNumber, receivableActions(s))}
+                ><A11yGroup>
                 <A11yText variant="subheading">
-                  {s.customerName || 'Pelanggan PO'} ({s.invoiceNumber})
+                  {s.customerName || 'Pelanggan'} ({s.invoiceNumber})
                 </A11yText>
                 <A11yText variant="body" bold color={palette.warnText}>
                   Sisa Belum Dibayar: {formatRp(s.remainingDebt)} (dari total {formatRp(s.totalAmount)})
@@ -558,44 +927,68 @@ export const FinanceAndSakScreen: React.FC = () => {
                     Catatan: {s.notes}
                   </A11yText>
                 ) : null}
-                <View style={[styles.wrapRow, { marginTop: 8 }]}>
-                  <A11yButton
-                    compact
-                    variant="primary"
-                    label="Terima Pelunasan Tunai"
-                    onPress={() => {
-                      settleCustomerReceivable(s.id, s.remainingDebt, 'wal-tunai');
-                      announceShort('Piutang dicatat lunas ke laci tunai');
-                    }}
-                    style={{ marginRight: 8, marginBottom: 6 }}
-                  />
-                  <A11yButton
-                    compact
-                    variant="secondary"
-                    label="Terima Pelunasan Bank/QRIS"
-                    onPress={() => {
-                      settleCustomerReceivable(s.id, s.remainingDebt, 'wal-bank');
-                      announceShort('Piutang dicatat lunas ke rekening bank usaha');
-                    }}
-                    style={{ marginBottom: 6 }}
-                  />
+                </A11yGroup></Pressable>
+                <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <OptionsButton title={s.customerName || s.invoiceNumber} actions={receivableActions(s)} />
                 </View>
               </A11yCard>
             ))
           )}
 
+          {openingDebts.map((r) => {
+            const rem = r.totalAmount - r.paidAmount;
+            const acts: ItemAction[] = [
+              { w: walletIdOfType(state.wallets, 'tunai'), label: 'Terima pelunasan tunai' },
+              { w: walletIdOfType(state.wallets, 'bank'), label: 'Terima pelunasan transfer' },
+            ].map((o) => ({
+              key: o.label,
+              label: o.label,
+              confirm: `Catat ${formatRp(rem)} dari ${r.customerName} masuk?`,
+              onPress: () => {
+                settleOpeningReceivable(r.id, rem, o.w);
+                notify(`Piutang ${r.customerName} dicatat lunas`, 'success', 'paid');
+              },
+            }));
+            return (
+              <A11yCard key={r.id}>
+                <Pressable
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={`${r.customerName}, piutang lama dari saldo awal, sisa ${formatRpLisan(rem)}`}
+                  accessibilityHint="Ketuk dua kali untuk membuka pilihan"
+                  onPress={() => actionSheet.open(r.customerName, acts)}
+                  {...actionProps(actionSheet, r.customerName, acts)}
+                >
+                  <A11yText variant="subheading" a11yHidden>
+                    {r.customerName} (piutang lama)
+                  </A11yText>
+                  <A11yText variant="body" bold color={palette.warnText} a11yHidden>
+                    Sisa Belum Dibayar: {formatRp(rem)}
+                  </A11yText>
+                </Pressable>
+                <View {...dupHidden} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <OptionsButton title={r.customerName} actions={acts} />
+                </View>
+              </A11yCard>
+            );
+          })}
+
           <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
-            2. Utang Supplier & Konsinyasi Anggota ({unpaidPayables.length})
+            Utang ke Pemasok dan Penitip ({unpaidPayables.length})
           </A11yText>
           {unpaidPayables.length === 0 ? (
             <A11yCard>
-              <A11yText>Tidak ada utang supplier/konsinyasi yang tertunda.</A11yText>
+              <A11yText>Tidak ada utang ke pemasok atau penitip.</A11yText>
             </A11yCard>
           ) : (
             unpaidPayables.map((p) => {
               const rem = Math.max(0, p.totalAmount - p.paidAmount);
               return (
                 <A11yCard key={p.id}>
+                  <View
+                    accessible
+                    accessibilityLabel={`${p.creditorName}, sisa utang ${formatRpLisan(rem)}. ${p.description}`}
+                  ><A11yGroup>
                   <A11yText variant="subheading">{p.creditorName}</A11yText>
                   <A11yText variant="body" bold color={palette.dangerText}>
                     Sisa Utang: {formatRp(rem)}
@@ -603,23 +996,23 @@ export const FinanceAndSakScreen: React.FC = () => {
                   <A11yText variant="caption" color={palette.textSecondary}>
                     {p.description}
                   </A11yText>
-                  <A11yButton
-                    compact
-                    variant="primary"
-                    label="Lunasi dari Bank Usaha"
-                    onPress={() => {
-                      settleSupplierPayable(p.id, rem, 'wal-bank');
-                      announceShort('Utang berhasil dilunasi');
-                    }}
-                    style={{ marginTop: 8 }}
-                  />
+                  </A11yGroup></View>
+                  <View>
+                    <A11yButton
+                      compact
+                      variant="primary"
+                      label="Lunasi dari Bank Usaha"
+                      onPress={() => runAction(payableAction(p.id, p.creditorName, rem))}
+                      style={{ marginTop: 8 }}
+                    />
+                  </View>
                 </A11yCard>
               );
             })
           )}
 
           <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
-            3. Rekap Akumulasi Bagi Hasil Petugas
+            Bagi Hasil Petugas
           </A11yText>
           <A11yCard>
             {operatorSharesEarned.length === 0 ? (
@@ -661,11 +1054,14 @@ export const FinanceAndSakScreen: React.FC = () => {
                 key={c.id + c.label}
                 compact
                 variant="secondary"
+                role="radio"
                 selected={cashCategory === c.id}
                 label={c.label}
                 onPress={() => {
                   setCashCategory(c.id);
                   setCashActivity(c.act);
+                  // Perbaikan alat biasanya sekali saja; pengguna tetap bisa mengubahnya.
+                  setOneOff(c.id === 'perbaikan_alat');
                 }}
                 style={{ marginBottom: 6 }}
               />
@@ -680,6 +1076,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                   key={w.id}
                   compact
                   variant="outline"
+                  role="radio"
                   selected={cashWalletId === w.id}
                   label={w.name}
                   onPress={() => setCashWalletId(w.id)}
@@ -700,6 +1097,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                   key={u.id}
                   compact
                   variant="outline"
+                  role="radio"
                   selected={cashUnitId === u.id}
                   label={u.label}
                   onPress={() => setCashUnitId(u.id)}
@@ -729,6 +1127,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                       key={o.months}
                       compact
                       variant="outline"
+                      role="radio"
                       selected={assetLifeMonths === o.months}
                       label={o.label}
                       accessibilityLabel={o.months === 0 ? 'Tidak disusutkan, mis. tanah' : `Umur pakai ${o.label}`}
@@ -740,19 +1139,95 @@ export const FinanceAndSakScreen: React.FC = () => {
               </>
             ) : null}
 
+            {cashModalDir === 'out' && cashActivity === 'operasi' && eventNames.length > 0 ? (
+              <A11yChoice<string>
+                label="Untuk tempat atau acara tertentu?"
+                value={cashEventName || 'tidak'}
+                onChange={(v) => setCashEventName(v === 'tidak' ? '' : v)}
+                options={[
+                  { value: 'tidak', label: 'Biaya umum, bukan untuk satu tempat' },
+                  ...eventNames.map((n) => ({ value: n, label: `Untuk ${n}` })),
+                ]}
+              />
+            ) : null}
+            {cashModalDir === 'out' && MAYBE_ONE_OFF.includes(cashCategory) ? (
+              <>
+                <A11yChoice<string>
+                  label="Biaya ini rutin atau sekali saja?"
+                  value={oneOff ? 'sekali' : 'rutin'}
+                  onChange={(v) => setOneOff(v === 'sekali')}
+                  options={[
+                    { value: 'rutin', label: 'Rutin, ada setiap bulan' },
+                    { value: 'sekali', label: 'Sekali saja, mis. renovasi atau perbaikan' },
+                  ]}
+                />
+                {oneOff ? (
+                  <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: -8, marginBottom: 12 }}>
+                    Tetap mengurangi laba bulan ini, tapi tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain, jadi modal penuh menu tidak ikut naik.
+                  </A11yText>
+                ) : null}
+              </>
+            ) : null}
+            {cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) ? (
+              <A11yChoice<string>
+                label="Dibayar untuk berapa bulan?"
+                horizontal
+                value={String(coversMonths)}
+                onChange={(v) => setCoversMonths(Number(v))}
+                options={[
+                  { value: '1', label: '1 bulan' },
+                  { value: '3', label: '3 bulan' },
+                  { value: '6', label: '6 bulan' },
+                  { value: '12', label: '1 tahun' },
+                ]}
+              />
+            ) : null}
+            {cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) && coversMonths > 1 ? (
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: -8, marginBottom: 12 }}>
+                Dibebankan rata {coversMonths} bulan, jadi laporan bulan ini tidak terlihat rugi besar. Sisanya tercatat
+                sebagai sewa dibayar di muka di neraca.
+              </A11yText>
+            ) : null}
+            {CATEGORY_HELP[cashCategory] ? (
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 12 }}>
+                {CATEGORY_HELP[cashCategory]}
+              </A11yText>
+            ) : null}
+            {cashCategory === 'cicilan_pinjaman' ? (
+              <A11yText variant="body" style={{ marginBottom: 12 }}>
+                Sisa pokok pinjaman: {formatRp(report.loanPayable)}
+              </A11yText>
+            ) : null}
             <A11yField
-              label="Nominal Rupiah"
+              label={cashCategory === 'cicilan_pinjaman' ? 'Pokok yang Dibayar (Rupiah)' : 'Nominal Rupiah'}
               keyboardType="numeric"
               placeholder="Contoh: 50000"
               value={cashAmountInput}
-              onChangeText={setCashAmountInput}
+              error={amountErr}
+              onChangeText={(v) => {
+                setCashAmountInput(v);
+                setAmountErr('');
+              }}
             />
+            {cashCategory === 'cicilan_pinjaman' ? (
+              <A11yField
+                label="Bunga yang Dibayar (Rupiah)"
+                keyboardType="numeric"
+                placeholder="Contoh: 25000"
+                value={interestInput}
+                onChangeText={(v) => {
+                  setInterestInput(v);
+                  setAmountErr('');
+                }}
+              />
+            ) : null}
             <A11yField
               label="Keterangan Transaksi"
               placeholder="Contoh: Bensin antar barang"
               value={cashDescInput}
               onChangeText={setCashDescInput}
             />
+            <ReceiptPhotosField uris={cashPhotos} onChange={setCashPhotos} />
 
             <View style={[styles.rowBetween, { marginBottom: 24 }]}>
               <A11yButton
@@ -788,7 +1263,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             ]}
           >
             <A11yText variant="section" isHeader style={{ marginBottom: 8 }}>
-              Pindah Saldo Antar Dompet Kas
+              Pindah Saldo Antar Dompet
             </A11yText>
             <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
               Tidak dihitung sebagai omzet maupun beban biaya di Laporan Laba Rugi.
@@ -802,6 +1277,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                   key={w.id}
                   compact
                   variant="secondary"
+                  role="radio"
                   selected={fromWallet === w.id}
                   label={w.name}
                   onPress={() => setFromWallet(w.id)}
@@ -819,6 +1295,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                   key={w.id}
                   compact
                   variant="secondary"
+                  role="radio"
                   selected={toWallet === w.id}
                   label={w.name}
                   onPress={() => setToWallet(w.id)}
@@ -851,9 +1328,13 @@ export const FinanceAndSakScreen: React.FC = () => {
                 label="Pindahkan"
                 onPress={() => {
                   const amt = parseInt(transferAmountInput.replace(/\D/g, '') || '0', 10);
+                  if (amt <= 0) {
+                    notify('Isi nominal yang dipindahkan', 'error');
+                    return;
+                  }
                   transferBetweenWallets(fromWallet, toWallet, amt, transferNoteInput);
                   setTransferOpen(false);
-                  announceShort('Saldo dompet berhasil dipindahkan');
+                  notify('Saldo dompet berhasil dipindahkan', 'success');
                 }}
                 style={{ flex: 1 }}
               />
@@ -861,26 +1342,48 @@ export const FinanceAndSakScreen: React.FC = () => {
           </View>
         </A11ySheetBackdrop>
       </Modal>
+      <PhotoViewer uris={viewPhotos || []} visible={viewPhotos !== null} onClose={() => setViewPhotos(null)} />
+      <ReportDetailSheet detail={detail} unitFilter={unitFilter} period={period} periodLabel={periodLabel} onClose={() => setDetail(null)} />
     </ScrollView>
   );
 };
 
-const LedgerRow: React.FC<{ label: string; value: string; bold?: boolean }> = ({
+/** Satu baris laporan. Dengan `onOpen`, baris bisa diketuk untuk melihat catatan yang membentuknya. */
+const LedgerRow: React.FC<{ label: string; value: string; bold?: boolean; onOpen?: () => void }> = ({
   label,
   value,
   bold = false,
+  onOpen,
 }) => {
   const { palette } = useAccessibleTheme();
-  return (
-    <View
-      accessible={true}
-      accessibilityLabel={`${label}: ${value}`}
-      style={[styles.ledgerRow, { borderBottomColor: palette.border }]}
-    >
-      <A11yText bold={bold} style={{ flex: 1, paddingRight: 8 }}>
+  const content = (
+    <>
+      <A11yText bold={bold} style={{ flex: 1, paddingRight: 8 }} a11yHidden>
         {label}
       </A11yText>
-      <A11yText bold={bold}>{value}</A11yText>
+      <A11yText bold={bold} a11yHidden>
+        {value}
+        {onOpen ? ' ›' : ''}
+      </A11yText>
+    </>
+  );
+  if (onOpen) {
+    return (
+      <Pressable
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${value}`}
+        accessibilityHint="Ketuk dua kali untuk melihat catatannya"
+        onPress={onOpen}
+        style={({ pressed }) => [styles.ledgerRow, { borderBottomColor: palette.border, opacity: pressed ? 0.7 : 1 }]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+  return (
+    <View accessible={true} accessibilityLabel={`${label}: ${value}`} style={[styles.ledgerRow, { borderBottomColor: palette.border }]}>
+      {content}
     </View>
   );
 };
@@ -901,11 +1404,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    justifyContent: 'flex-end',
   },
   modalSheet: {
     maxHeight: '88%',

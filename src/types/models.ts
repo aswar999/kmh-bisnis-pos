@@ -47,17 +47,20 @@ export interface RawMaterial {
   conversionFactor: number; // mis. 1 kg = 1000 gram
   lastPurchasePackPrice: number; // mis. Rp 160.000 per kg
   costPerRecipeUnit: number; // mis. Rp 160 per gram (Moving Average)
-  stockBasecamp: number; // Stok di Gudang Basecamp Rungkut (dalam recipeUnit)
+  stockBasecamp: number; // Stok di gudang (dalam recipeUnit)
   stockBooth: number; // Stok dibawa ke Stan Bazar (dalam recipeUnit)
   minStockAlert: number; // Reorder point (dalam recipeUnit)
   fifoBatchInfo?: string; // mis. "Batch Roast 25 Nov — Exp Mei 2027"
   supplierId?: string;
   /**
    * Diisi bila ini BAHAN OLAHAN (mis. Espresso dari biji kopi, Susu Creamer dari UHT + creamer).
-   * Bahan olahan tidak distok; pemakaiannya dipecah ke bahan dasar saat menu terjual.
+   * Bahan olahan bisa diproduksi lebih dulu (lihat utils/production.ts) sehingga punya stok.
+   * Bila stoknya habis, pemakaiannya dipecah ke bahan dasar saat menu terjual.
    */
   madeFrom?: { rawMaterialId: string; amount: number }[];
   batchYield?: number; // hasil jadi dari takaran madeFrom, dalam recipeUnit (mis. 40 ml)
+  /** Batas simpan hasil produksi dalam hari, diisi pengguna. Kosong = tidak diingatkan. */
+  shelfLifeDays?: number;
 }
 
 export type StockMutationType =
@@ -66,7 +69,17 @@ export type StockMutationType =
   | 'kirim_ke_bazar'
   | 'kembali_dari_bazar'
   | 'stok_opname_waste'
-  | 'batal_penjualan';
+  | 'batal_penjualan'
+  /** Barang jadi terjual lewat kasir. */
+  | 'jual_barang_jadi'
+  /** Barang jadi dibeli untuk dijual lagi. */
+  | 'beli_barang_jadi'
+  /** Stok diisi atau diubah langsung (saldo awal, ubah menu, data lama). Tidak masuk laba rugi. */
+  | 'penyesuaian_stok'
+  /** Bahan terpakai untuk produksi racikan atau barang jadi buatan sendiri. */
+  | 'produksi_bahan'
+  /** Hasil produksi masuk stok. */
+  | 'produksi_hasil';
 
 export interface StockMutation {
   id: string;
@@ -81,6 +94,10 @@ export interface StockMutation {
   note: string;
   recordedBy: string;
   referenceId?: string; // ID nota penjualan yang memotong stok ini
+  /** Barang jadi (bukan bahan) yang rusak atau dibuang: rawMaterialId berisi ID menu ini. */
+  catalogItemId?: string;
+  /** Acara tempat barang rusak atau dibuang, untuk Bagi Hasil Acara. */
+  eventName?: string;
 }
 
 // ==================== PILAR 2: RESEP & SOP SEMUA USER + HPP ====================
@@ -141,6 +158,14 @@ export interface CatalogMenuItem {
   unitLabel: string; // gelas, bungkus, sesi, pcs
   operatorSharePercent: number; // Bagi hasil barista / terapis / mitra (%)
   active: boolean;
+  /** Lama pengerjaan jasa dalam menit, untuk membagi biaya lain sesuai waktu kerja. */
+  durationMinutes?: number;
+  /** Harga tetap untuk karyawan. Kosong = tidak ada harga karyawan. */
+  staffPrice?: number;
+  /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */
+  staffFreePerShift?: number;
+  /** Batas simpan dalam hari untuk barang jadi buatan sendiri, diisi pengguna. Kosong = tidak diingatkan. */
+  shelfLifeDays?: number;
 }
 
 // ==================== PILAR 3: KASIR LIVE & PRINTER BLUETOOTH ====================
@@ -162,6 +187,10 @@ export interface CartLine {
   operatorName?: string;
   operatorSharePercent: number;
   note?: string;
+  /** Harga normal saat baris ini memakai harga karyawan atau jatah gratis. */
+  listPrice?: number;
+  /** Jatah gratis karyawan: bukan penjualan; modalnya dicatat sebagai biaya karyawan. */
+  staffFree?: boolean;
 }
 
 export interface SaleLineRecord extends CartLine {
@@ -201,9 +230,25 @@ export interface SaleTransaction {
   paymentStatus: 'lunas' | 'belum_lunas';
   customerName?: string;
   customerPhone?: string;
+  /** Pembelian oleh karyawan (harga karyawan atau jatah gratis). */
+  staffOperatorId?: string;
+  staffName?: string;
   notes?: string;
   installments: DebtInstallment[];
   syncedToSheets?: boolean;
+  /**
+   * Pesanan yang barang atau jasanya diserahkan nanti (mis. rias pengantin, katering).
+   * Sebelum diserahkan, uang muka adalah utang ke pelanggan: belum ada pendapatan, stok belum dipotong.
+   * Kosong = diserahkan saat transaksi.
+   */
+  fulfillment?: 'pesanan' | 'diserahkan';
+  deliveredAt?: string;
+  /** Pesanan: tanggal ambil atau kirim (pukul 12 waktu HP bila jam tidak diisi). */
+  dueAt?: string;
+  /** Pesanan: jam ambil atau kirim, mis. "14.00". Boleh kosong. */
+  dueTime?: string;
+  /** Pesanan: alamat kirim atau catatan lain. */
+  deliveryNote?: string;
   /** Nota dibatalkan: stok dikembalikan, uang dikembalikan, tidak dihitung di laporan. */
   voidedAt?: string;
   voidReason?: string;
@@ -235,6 +280,8 @@ export interface PrinterSettings {
   shopSubtitle: string;
   shopPhone: string;
   footerMessage: string;
+  /** Logo usaha, PNG base64 tanpa awalan data:, sudah diperkecil (lebar maksimal 384 piksel). */
+  logoBase64?: string;
 }
 
 // ==================== PILAR 4, 5, 6: BUKU KAS, ARUS KAS & LABA RUGI ====================
@@ -254,10 +301,19 @@ export type CashCategory =
   | 'sewa_dan_bazar'
   | 'transport_logistik'
   | 'bagi_hasil_anggota'
+  | 'bagi_hasil_acara'
   | 'listrik_internet_air'
+  | 'gaji_karyawan'
+  | 'selisih_kas'
+  | 'prive_pemilik'
   | 'kemasan_umum'
+  | 'perbaikan_alat'
   | 'pembelian_alat_aset'
-  | 'modal_dan_hibah'
+  | 'modal_dan_hibah' // setoran modal pemilik (nama lama dipertahankan agar data lama tetap terbaca)
+  | 'hibah_bantuan'
+  | 'pinjaman_masuk'
+  | 'cicilan_pinjaman'
+  | 'bunga_pinjaman'
   | 'pembayaran_utang_supplier'
   | 'transfer_antar_dompet'
   | 'lainnya';
@@ -275,6 +331,14 @@ export interface CashLedgerEntry {
   referenceId?: string;
   recordedBy: string;
   isInternalTransfer?: boolean; // Tidak dihitung sebagai omzet/beban di Laba Rugi
+  /** Biaya yang dibayar di muka untuk beberapa bulan (mis. sewa setahun); dibebankan rata per bulan. */
+  coversMonths?: number;
+  /** Biaya sekali bayar (renovasi, perbaikan besar): masuk laba rugi, tidak dihitung sebagai biaya bulanan. */
+  oneOff?: boolean;
+  /** Nama acara (bazar, pernikahan) bila biaya ini untuk acara tertentu. */
+  eventName?: string;
+  /** Foto bukti transaksi (nota, kuitansi): uri file di folder aplikasi. */
+  attachments?: string[];
   syncedToSheets?: boolean;
 }
 
@@ -288,6 +352,8 @@ export interface FixedAsset {
   usefulLifeMonths: number; // 0 = tidak disusutkan
   residualValue?: number;
   ledgerEntryId?: string;
+  /** Alat yang sudah dimiliki saat mulai memakai PeKa (dari Saldo Awal). */
+  opening?: boolean;
 }
 
 export interface PayableRecord {
@@ -299,6 +365,30 @@ export interface PayableRecord {
   totalAmount: number;
   paidAmount: number;
   status: 'belum_lunas' | 'lunas';
+  /** Utang yang sudah ada saat mulai memakai PeKa (dari Saldo Awal). */
+  opening?: boolean;
+}
+
+/** Piutang pelanggan yang sudah ada saat mulai memakai PeKa (tanpa nota di aplikasi). */
+export interface OpeningReceivable {
+  id: string;
+  createdAt: string;
+  customerName: string;
+  description: string;
+  totalAmount: number;
+  paidAmount: number;
+  status: 'belum_lunas' | 'lunas';
+}
+
+/** Saldo awal usaha yang sudah berjalan sebelum memakai PeKa. */
+export interface OpeningBalances {
+  /** Tanggal mulai pembukuan di PeKa (ISO). */
+  date: string;
+  /** Sisa pokok pinjaman saat mulai. */
+  loan: number;
+  /** Modal awal = harta awal - utang awal, untuk cek rumus modal. */
+  equity: number;
+  savedAt: string;
 }
 
 // ==================== AKSESIBILITAS & SINKRONISASI GOOGLE SHEETS REST API v4 ====================
@@ -310,8 +400,8 @@ export interface AccessibilitySettings {
   fontScale: FontScaleChoice;
   useDyslexicFont: boolean;
   hapticFeedback: boolean;
-  ttsReadRecipeSteps: boolean;
-  activeRoleView: 'semua_akses' | 'kasir_operasional' | 'pembaca_resep';
+  /** Suara pendek untuk hasil tindakan (berhasil, gagal, lunas). */
+  soundEffects: boolean;
 }
 
 export interface GoogleSheetsDirectConfig {
@@ -347,4 +437,38 @@ export interface KmhAppState {
   /** Nilai peralatan lama yang dicatat sebelum fitur penyusutan (tidak disusutkan). */
   equipmentAssetValue: number;
   fixedAssets?: FixedAsset[];
+  /** Jawaban pengguna di halaman Hitung Biaya Lain. */
+  overheadSettings?: OverheadSettings;
+  /** Pengaturan bagi hasil acara: porsi kas dan bobot peran. */
+  eventShareSettings?: import('../utils/eventShare').EventShareSettings;
+  /** Acara yang dibuat sebelum hari H, supaya biaya persiapan bisa ditandai. */
+  events?: PlannedEvent[];
+  /** Saldo awal usaha yang sudah berjalan (uang, stok, alat, piutang, utang, pinjaman). */
+  openingBalances?: OpeningBalances;
+  openingReceivables?: OpeningReceivable[];
+  /** Provinsi dan daerah usaha, dipakai Hitung Gaji Karyawan. */
+  businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
+  /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */
+  eventDrafts?: Record<string, import('../utils/eventShare').EventDraft>;
+}
+
+export interface PlannedEvent {
+  id: string;
+  name: string;
+  /** Lokasi tetap (outlet, toko) atau acara (bazar, pernikahan). Kosong = acara. */
+  kind?: 'acara' | 'lokasi';
+  /** Tanggal mulai acara (ISO), boleh kosong. */
+  date?: string;
+  /** Tanggal selesai acara beruntun (ISO), boleh kosong. */
+  endDate?: string;
+  createdAt: string;
+}
+
+/** Jawaban untuk biaya yang belum tercatat; sisanya dihitung dari catatan. */
+export interface OverheadSettings {
+  /** Biaya per bulan; undefined = belum ditanyakan, 0 = memang tidak ada. */
+  extraMonthly?: { sewa?: number; utilitas?: number; gaji?: number; lainnya?: number };
+  ownerWageMonthly?: number;
+  method?: 'otomatis' | 'harga' | 'rata';
+  reviewedAt?: string;
 }

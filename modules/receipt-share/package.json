@@ -1,0 +1,7 @@
+{
+  "name": "receipt-share",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bagikan gambar struk beserta teksnya ke WhatsApp atau aplikasi lain.",
+  "main": "index.ts"
+}

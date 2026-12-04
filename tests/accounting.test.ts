@@ -57,3 +57,38 @@ test('angka desimal gaya Indonesia dibaca benar', () => {
   assert.equal(parseDecimalInput(''), 0);
   assert.equal(parseDecimalInput('abc'), 0);
 });
+
+import { expenseInPeriod, prepaidRemaining } from '../src/utils/accounting';
+import { CashLedgerEntry } from '../src/types/models';
+
+const sewa = (coversMonths?: number): CashLedgerEntry => ({
+  id: 'x',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  direction: 'out',
+  activity: 'operasi',
+  category: 'sewa_dan_bazar',
+  unitId: 'all',
+  walletId: 'wal-bank',
+  amount: 12_000_000,
+  description: 'Sewa ruko',
+  recordedBy: 'Pemilik',
+  coversMonths,
+});
+
+test('sewa setahun dibebankan rata, tidak sekaligus di bulan bayar', () => {
+  const jan = expenseInPeriod(sewa(12), '2026-01-01T00:00:00.000Z', '2026-01-31T23:59:59.000Z');
+  assert.ok(jan > 900_000 && jan < 1_100_000, `Januari sekitar Rp1 juta, dapat ${jan}`);
+  const full = expenseInPeriod(sewa(12), undefined, '2027-06-01T00:00:00.000Z');
+  assert.equal(full, 12_000_000, 'setelah setahun seluruhnya sudah menjadi beban');
+  assert.equal(expenseInPeriod(sewa(), '2026-01-01T00:00:00.000Z', '2026-01-31T00:00:00.000Z'), 12_000_000, 'biaya biasa sekaligus');
+  assert.equal(expenseInPeriod(sewa(), '2026-02-01T00:00:00.000Z', '2026-02-28T00:00:00.000Z'), 0);
+});
+
+test('sisa sewa dibayar di muka tercatat sebagai aset', () => {
+  const rem = prepaidRemaining(sewa(12), '2026-07-02T00:00:00.000Z');
+  assert.ok(rem > 5_800_000 && rem < 6_200_000, `setengah tahun tersisa sekitar Rp6 juta, dapat ${rem}`);
+  assert.equal(prepaidRemaining(sewa(), '2026-07-02T00:00:00.000Z'), 0);
+  // Beban + sisa selalu sama dengan uang yang dibayar
+  const at = '2026-04-15T00:00:00.000Z';
+  assert.equal(expenseInPeriod(sewa(12), undefined, at) + prepaidRemaining(sewa(12), at), 12_000_000);
+});
