@@ -84,7 +84,7 @@ Bagian ini penting untuk tim IT, karena menentukan bagaimana server menyimpan da
 1. **Harga bahan memakai harga rata-rata.** Setiap belanja baru mengubah harga rata-rata bahan.
 2. **Penjualan mengurangi bahan sesuai resep.** Harga pokok terjual dihitung dari resep itu.
 3. **Barang rusak dan jatah gratis karyawan** dicatat sebagai beban, bukan penjualan.
-4. **Jumlah stok saat ini masih disimpan sebagai angka di catatan bahan.** Ini akan diubah supaya jumlah stok dihitung dari mutasi stok, agar aman dipakai banyak HP. Ini langkah pertama sebelum sinkron.
+4. **Jumlah stok dihitung dari mutasi stok.** Setiap perubahan stok punya catatan mutasi, dan angka stok bisa dihitung ulang dari mutasi itu. Jadi aman dipakai banyak HP: server cukup menyalurkan mutasi.
 
 ### Bagi hasil dan karyawan
 

@@ -262,6 +262,20 @@ export async function saveA11ySettings(settings: AccessibilitySettings): Promise
   return writeJsonKey(KEY_A11Y, settings);
 }
 
+/**
+ * Kode HP untuk nomor nota (A, B, ...). Milik HP ini saja, tidak ikut data usaha atau sinkron.
+ * Nanti diberikan server saat HP didaftarkan ke usaha; kosong berarti HP tunggal.
+ */
+const KEY_DEVICE_CODE = 'peka_device_code_v1';
+
+export async function loadDeviceCode(): Promise<string> {
+  return readJsonKey<string>(KEY_DEVICE_CODE, () => '');
+}
+
+export async function saveDeviceCode(code: string): Promise<void> {
+  return writeJsonKey(KEY_DEVICE_CODE, code);
+}
+
 export async function loadGoogleSheetsConfig(): Promise<GoogleSheetsDirectConfig> {
   return readJsonKey<GoogleSheetsDirectConfig>(KEY_SHEETS, () => DEFAULT_GOOGLE_SHEETS_CONFIG);
 }

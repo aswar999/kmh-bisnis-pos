@@ -76,11 +76,33 @@ export function makeUid(prefix: string): string {
   return `${prefix}-${Date.now()}-${rand}`;
 }
 
-export function makeInvoiceNo(seq: number, d = new Date()): string {
+/**
+ * Nomor nota: INV-YYYYMMDD-001. Bila HP punya kode (A, B, ...), kode ditaruh sebelum urutan:
+ * INV-YYYYMMDD-A001, supaya beberapa HP dalam satu usaha tidak pernah membuat nomor yang sama.
+ */
+export function makeInvoiceNo(seq: number, d = new Date(), deviceCode = ''): string {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
-  return `INV-${yyyy}${mm}${dd}-${String(seq).padStart(3, '0')}`;
+  return `INV-${yyyy}${mm}${dd}-${deviceCode}${String(seq).padStart(3, '0')}`;
+}
+
+/** Kode HP yang sah: satu atau dua huruf besar. Kosong berarti satu HP saja. */
+export function cleanDeviceCode(code: string | null | undefined): string {
+  const c = (code || '').trim().toUpperCase();
+  return /^[A-Z]{1,2}$/.test(c) ? c : '';
+}
+
+/**
+ * Urutan nota berikutnya untuk satu hari dan satu kode HP: nomor terbesar yang sudah ada
+ * ditambah satu. Nota HP lain (kode berbeda) tidak ikut dihitung.
+ */
+export function nextInvoiceSeq(invoiceNumbers: readonly string[], datePart: string, deviceCode: string, lastIssued = 0): number {
+  const max = invoiceNumbers.reduce((acc, no) => {
+    const m = no.match(/^[A-Z]+-(\d{8})-([A-Z]{0,2})(\d+)$/);
+    return m && m[1] === datePart && m[2] === deviceCode ? Math.max(acc, parseInt(m[3], 10)) : acc;
+  }, 0);
+  return Math.max(max, lastIssued) + 1;
 }
 
 export function labelMetodeBayar(m: PaymentMethod): string {

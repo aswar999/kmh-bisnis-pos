@@ -113,3 +113,27 @@ test('pesanan: uang muka jadi utang, penjualan dihitung saat diserahkan', () => 
   // Kedua kali tidak berpengaruh
   assert.equal(applyMarkDelivered(after, order.id, 'Kasir', new Date(NOW).toISOString(), (p) => p), after);
 });
+
+import { reportLineDetails, ReportLineKey } from '../src/utils/report';
+import { createDemoState as demo, DEMO_SCENARIOS as ALL_DEMOS } from '../src/data/demoScenarios';
+
+test('rincian tiap baris Laba Rugi dijumlah sama persis dengan angka laporan', () => {
+  const keys: ReportLineKey[] = [
+    'grossRevenue', 'totalDiscounts', 'soldItemsHpp', 'wasteMaterialCost', 'operatorShareExpense',
+    'staffAllowanceCost', 'otherIncome', 'operatingExpenses', 'depreciationExpense', 'interestExpense', 'grantIncome',
+  ];
+  const now = Date.parse('2026-12-02T12:00:00+07:00');
+  const periods = [undefined, { from: new Date(now - 7 * 86_400_000).toISOString(), to: new Date(now).toISOString() }];
+  for (const sc of ALL_DEMOS) {
+    const s = demo(sc.id, now);
+    for (const unit of ['all', ...s.units.map((u) => u.id)]) {
+      for (const period of periods) {
+        const r = computeSakReportFor(s, {}, unit, period);
+        for (const k of keys) {
+          const sum = reportLineDetails(s, k, unit, period).reduce((a, x) => a + x.amount, 0);
+          assert.ok(Math.abs(sum - (r[k] as number)) <= 1, `${sc.id} ${unit} ${k}: rincian ${sum}, laporan ${r[k]}`);
+        }
+      }
+    }
+  }
+});

@@ -22,6 +22,8 @@ import { explodeMaterialUsage, isIntermediateMaterial } from '../utils/bom';
 import { splitByUnit } from '../utils/ledgerOps';
 import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 import { computeEventProfit, DEFAULT_EVENT_SETTINGS } from '../utils/eventShare';
+import { actorName } from '../utils/defaults';
+import { reconcileStockFull } from '../utils/stockLedger';
 
 /**
  * Data simulasi untuk mencoba aplikasi: tiga jenis usaha, masing-masing skala kecil dan besar.
@@ -322,28 +324,45 @@ function sell(
   if (!payment.preorder)
   saleLines.forEach((sl) => {
     const cat = d.catalog.find((c) => c.id === sl.catalogItemId) as CatalogMenuItem;
-    if (cat.kind === 'barang_jadi') cat.finishedStock = Math.max(0, cat.finishedStock - sl.quantity);
+    if (cat.kind === 'barang_jadi') {
+      const taken = sl.quantity;
+      cat.finishedStock -= taken;
+      if (taken > 0)
+        d.stockMutations.unshift({
+          id: `mut-${saleId}-${cat.id}`, createdAt, rawMaterialId: cat.id, rawMaterialName: cat.name, catalogItemId: cat.id,
+          mutationType: 'jual_barang_jadi', quantityRecipeUnit: -taken, recipeUnit: cat.unitLabel, totalCostImpact: 0,
+          location: 'booth', note: `Terjual Nota ${invoiceNumber}`, recordedBy: cashierName, referenceId: saleId,
+        });
+    }
     const rcp = cat.autoDeductBom ? d.recipes.find((r) => r.id === cat.recipeId) : undefined;
     rcp?.ingredients.forEach((ing) => explodeMaterialUsage(ing.rawMaterialId, ing.amount * sl.quantity, d.materials, usage));
   });
-  usage.forEach((qty, materialId) => {
+  usage.forEach((raw, materialId) => {
     const m = d.materials.find((x) => x.id === materialId) as RawMaterial;
-    const fromBooth = Math.min(m.stockBooth, qty);
-    m.stockBooth = Math.round((m.stockBooth - fromBooth) * 100) / 100;
-    m.stockBasecamp = Math.max(0, Math.round((m.stockBasecamp - (qty - fromBooth)) * 100) / 100);
-    d.stockMutations.unshift({
-      id: `mut-${saleId}-${materialId}`,
-      createdAt,
-      rawMaterialId: m.id,
-      rawMaterialName: m.name,
-      mutationType: 'pakai_kasir_resep',
-      quantityRecipeUnit: -Math.round(qty * 100) / 100,
-      recipeUnit: m.recipeUnit,
-      totalCostImpact: Math.round(qty * m.costPerRecipeUnit),
-      location: 'booth',
-      note: `Pemakaian resep otomatis Nota ${invoiceNumber}`,
-      recordedBy: cashierName,
-      referenceId: saleId,
+    // Sama seperti kasir di aplikasi: toko dulu, kekurangannya dari gudang, satu catatan per tempat.
+    const qty = Math.round(raw * 100) / 100;
+    const fromBooth = Math.min(Math.max(0, m.stockBooth), qty);
+    const fromBase = Math.min(Math.max(0, m.stockBasecamp), Math.round((qty - fromBooth) * 100) / 100);
+    // Kekurangan tetap dicatat di toko (stok minus), sama seperti kasir di aplikasi.
+    const shortQty = Math.round((qty - fromBooth - fromBase) * 100) / 100;
+    m.stockBooth -= fromBooth + shortQty;
+    m.stockBasecamp -= fromBase;
+    ([['booth', fromBooth + shortQty], ['basecamp', fromBase]] as const).forEach(([loc, q]) => {
+      if (q <= 0) return;
+      d.stockMutations.unshift({
+        id: `mut-${saleId}-${materialId}-${loc}`,
+        createdAt,
+        rawMaterialId: m.id,
+        rawMaterialName: m.name,
+        mutationType: 'pakai_kasir_resep',
+        quantityRecipeUnit: -q,
+        recipeUnit: m.recipeUnit,
+        totalCostImpact: Math.round(q * m.costPerRecipeUnit),
+        location: loc,
+        note: `Pemakaian resep otomatis Nota ${invoiceNumber}`,
+        recordedBy: cashierName,
+        referenceId: saleId,
+      });
     });
   });
 
@@ -863,13 +882,16 @@ function wasteAt(sim: Sim, daysAgo: number, kind: 'item' | 'material', id: strin
   const m = d.materials.find((x) => x.id === id) as RawMaterial;
   const q = Math.min(qty, m.stockBooth + m.stockBasecamp);
   if (q <= 0) return;
-  const fromBooth = Math.min(q, m.stockBooth);
+  const fromBooth = Math.min(q, Math.max(0, m.stockBooth));
   m.stockBooth -= fromBooth;
   m.stockBasecamp -= q - fromBooth;
-  d.stockMutations.unshift({
-    id: uid(sim, 'mut'), createdAt: t, rawMaterialId: m.id, rawMaterialName: m.name,
-    mutationType: 'stok_opname_waste', quantityRecipeUnit: -q, recipeUnit: m.recipeUnit, totalCostImpact: Math.round(q * m.costPerRecipeUnit),
-    location: 'booth', note: `${reason}${eventName ? `, acara ${eventName}` : ''}`, recordedBy: 'Pemilik', eventName,
+  ([['booth', fromBooth], ['basecamp', q - fromBooth]] as const).forEach(([loc, part]) => {
+    if (part <= 0) return;
+    d.stockMutations.unshift({
+      id: uid(sim, 'mut'), createdAt: t, rawMaterialId: m.id, rawMaterialName: m.name,
+      mutationType: 'stok_opname_waste', quantityRecipeUnit: -part, recipeUnit: m.recipeUnit, totalCostImpact: Math.round(part * m.costPerRecipeUnit),
+      location: loc, note: `${reason}${eventName ? `, acara ${eventName}` : ''}`, recordedBy: 'Pemilik', eventName,
+    });
   });
 }
 
@@ -1621,6 +1643,21 @@ function buildCampuranBesar(now: number): KmhAppState {
 }
 
 export function createDemoState(scenario: DemoScenario, now = Date.now()): KmhAppState {
+  const state = buildScenario(scenario, now);
+  // Stok awal contoh dicatat sebagai mutasi penyesuaian di awal periode, supaya jumlah stok
+  // bisa dihitung ulang dari mutasi seperti data sungguhan.
+  const times = [...state.stockMutations.map((m) => m.createdAt), ...state.sales.map((x) => x.createdAt)].sort();
+  const start = times.length ? new Date(new Date(times[0]).getTime() - 60_000).toISOString() : new Date(now).toISOString();
+  let n = 0;
+  return reconcileStockFull(state, {
+    nowIso: start,
+    by: actorName(state),
+    note: 'Stok awal contoh',
+    makeId: (prefix) => `${prefix}-awal-${++n}`,
+  });
+}
+
+function buildScenario(scenario: DemoScenario, now: number): KmhAppState {
   switch (scenario) {
     case 'produk_besar':
       return buildProdukBesar(now);

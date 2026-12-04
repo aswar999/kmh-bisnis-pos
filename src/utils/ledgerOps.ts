@@ -41,7 +41,7 @@ export function applyRestockGood(
   const avg = Math.round((oldStock * basis + total) / (oldStock + qty));
 
   const catalog = prev.catalog.map((c) =>
-    c.id !== item.id ? c : { ...c, finishedStock: oldStock + qty, hppMode: 'manual' as const, manualHpp: avg }
+    c.id !== item.id ? c : { ...c, finishedStock: c.finishedStock + qty, hppMode: 'manual' as const, manualHpp: avg }
   );
   const desc = `Belanja ${qty} ${item.unitLabel} ${item.name}${p.supplierName ? ` (${p.supplierName})` : ''}`;
   const cashLedger: CashLedgerEntry[] =
@@ -80,7 +80,21 @@ export function applyRestockGood(
           ...prev.payables,
         ]
       : prev.payables;
-  return { ...prev, catalog, cashLedger, payables };
+  const mutation: StockMutation = {
+    id: makeId('mut'),
+    createdAt: nowIso,
+    rawMaterialId: item.id,
+    rawMaterialName: item.name,
+    catalogItemId: item.id,
+    mutationType: 'beli_barang_jadi',
+    quantityRecipeUnit: qty,
+    recipeUnit: item.unitLabel,
+    totalCostImpact: total,
+    location: 'basecamp',
+    note: desc,
+    recordedBy: p.recordedBy,
+  };
+  return { ...prev, catalog, cashLedger, payables, stockMutations: [mutation, ...prev.stockMutations] };
 }
 
 /**
@@ -116,7 +130,7 @@ export function recognitionDate(sale: Pick<SaleTransaction, 'createdAt' | 'deliv
 
 /**
  * Potong stok untuk barang yang diserahkan: barang jadi berkurang, bahan resep dipotong
- * (bahan olahan dipecah ke bahan dasarnya). Stok tidak pernah di bawah nol.
+ * (bahan olahan dipecah ke bahan dasarnya). Bila stok tercatat kurang, stok menjadi minus.
  */
 export function deductStockForSale(
   prev: KmhAppState,
@@ -126,10 +140,28 @@ export function deductStockForSale(
   nowIso: string,
   makeId: (prefix: string) => string
 ): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> {
+  const newMutations: StockMutation[] = [];
   const catalog = prev.catalog.map((cat) => {
     if (cat.kind !== 'barang_jadi') return cat;
     const qty = lines.filter((l) => l.catalogItemId === cat.id).reduce((a, l) => a + l.quantity, 0);
-    return qty > 0 ? { ...cat, finishedStock: Math.max(0, cat.finishedStock - qty) } : cat;
+    if (qty <= 0) return cat;
+    // Dicatat penuh walau stok tercatat kurang; stok minus menandakan perlu hitung ulang stok.
+    newMutations.push({
+      id: makeId('mut'),
+      createdAt: nowIso,
+      rawMaterialId: cat.id,
+      rawMaterialName: cat.name,
+      catalogItemId: cat.id,
+      mutationType: 'jual_barang_jadi',
+      quantityRecipeUnit: -qty,
+      recipeUnit: cat.unitLabel,
+      totalCostImpact: 0,
+      location: stockSource,
+      note: `Terjual Nota ${ref.invoiceNumber}`,
+      recordedBy: ref.by,
+      referenceId: ref.saleId,
+    });
+    return { ...cat, finishedStock: cat.finishedStock - qty };
   });
 
   const usage = new Map<string, number>();
@@ -144,37 +176,39 @@ export function deductStockForSale(
     );
   });
 
-  const newMutations: StockMutation[] = [];
   const materials = prev.materials.map((mat) => {
-    const usedQty = usage.get(mat.id);
-    if (!usedQty) return mat;
-    let booth = mat.stockBooth;
-    let base = mat.stockBasecamp;
-    const first = stockSource === 'booth' ? booth : base;
-    const fromFirst = Math.min(first, usedQty);
-    const rest = usedQty - fromFirst;
-    if (stockSource === 'booth') {
-      booth -= fromFirst;
-      base = Math.max(0, base - rest);
-    } else {
-      base -= fromFirst;
-      booth = Math.max(0, booth - rest);
-    }
-    newMutations.push({
-      id: makeId('mut'),
-      createdAt: nowIso,
-      rawMaterialId: mat.id,
-      rawMaterialName: mat.name,
-      mutationType: 'pakai_kasir_resep',
-      quantityRecipeUnit: -Math.round(usedQty * 100) / 100,
-      recipeUnit: mat.recipeUnit,
-      totalCostImpact: Math.round(usedQty * mat.costPerRecipeUnit),
-      location: stockSource,
-      note: `Pemakaian resep otomatis Nota ${ref.invoiceNumber}`,
-      recordedBy: ref.by,
-      referenceId: ref.saleId,
+    const raw = usage.get(mat.id);
+    if (!raw) return mat;
+    // Dibulatkan 2 desimal sekali, dipakai sama persis untuk stok dan catatan mutasinya.
+    const usedQty = Math.round(raw * 100) / 100;
+    if (usedQty <= 0) return mat;
+    const other: 'booth' | 'basecamp' = stockSource === 'booth' ? 'basecamp' : 'booth';
+    const level = (loc: 'booth' | 'basecamp') => Math.max(0, loc === 'booth' ? mat.stockBooth : mat.stockBasecamp);
+    const fromFirst = Math.min(level(stockSource), usedQty);
+    // Kekurangan diambil dari tempat lain. Bila masih kurang, sisanya tetap dicatat di tempat
+    // jualan (stok jadi minus), supaya modal di nota sama dengan nilai stok yang terpotong.
+    const fromOther = Math.min(level(other), Math.round((usedQty - fromFirst) * 100) / 100);
+    const short = Math.round((usedQty - fromFirst - fromOther) * 100) / 100;
+    const take = { [stockSource]: fromFirst + short, [other]: fromOther } as Record<'booth' | 'basecamp', number>;
+    (['booth', 'basecamp'] as const).forEach((loc) => {
+      const q = take[loc];
+      if (q <= 0) return;
+      newMutations.push({
+        id: makeId('mut'),
+        createdAt: nowIso,
+        rawMaterialId: mat.id,
+        rawMaterialName: mat.name,
+        mutationType: 'pakai_kasir_resep',
+        quantityRecipeUnit: -q,
+        recipeUnit: mat.recipeUnit,
+        totalCostImpact: Math.round(q * mat.costPerRecipeUnit),
+        location: loc,
+        note: `Pemakaian resep otomatis Nota ${ref.invoiceNumber}`,
+        recordedBy: ref.by,
+        referenceId: ref.saleId,
+      });
     });
-    return { ...mat, stockBooth: booth, stockBasecamp: base };
+    return { ...mat, stockBooth: mat.stockBooth - take.booth, stockBasecamp: mat.stockBasecamp - take.basecamp };
   });
 
   return { catalog, materials, stockMutations: [...newMutations, ...prev.stockMutations] };

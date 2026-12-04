@@ -13,6 +13,7 @@ import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '..
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 import { notify } from '../services/a11yFeedback';
 import { actorName, walletIdOfType } from '../utils/defaults';
+import { MUTATION_LABELS } from '../utils/stockLedger';
 import { actionProps, ItemAction, OptionsButton, useActionSheet } from '../components/actions';
 
 export const SupplyChainScreen: React.FC = () => {
@@ -324,7 +325,7 @@ export const SupplyChainScreen: React.FC = () => {
               <A11yText variant="subheading">{mut.rawMaterialName}</A11yText>
               <A11yText variant="body" bold>
                 {mut.quantityRecipeUnit > 0 ? '+' : ''}
-                {formatAngka(mut.quantityRecipeUnit)} {mut.recipeUnit} ({mut.mutationType})
+                {formatAngka(mut.quantityRecipeUnit)} {mut.recipeUnit} ({MUTATION_LABELS[mut.mutationType] || mut.mutationType})
               </A11yText>
               <A11yText variant="caption" color={palette.textSecondary}>
                 {formatWaktuSingkat(mut.createdAt)} • {mut.note}

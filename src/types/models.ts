@@ -66,7 +66,13 @@ export type StockMutationType =
   | 'kirim_ke_bazar'
   | 'kembali_dari_bazar'
   | 'stok_opname_waste'
-  | 'batal_penjualan';
+  | 'batal_penjualan'
+  /** Barang jadi terjual lewat kasir. */
+  | 'jual_barang_jadi'
+  /** Barang jadi dibeli untuk dijual lagi. */
+  | 'beli_barang_jadi'
+  /** Stok diisi atau diubah langsung (saldo awal, ubah menu, data lama). Tidak masuk laba rugi. */
+  | 'penyesuaian_stok';
 
 export interface StockMutation {
   id: string;

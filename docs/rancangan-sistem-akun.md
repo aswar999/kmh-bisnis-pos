@@ -120,15 +120,20 @@ Catatan uang dan barang tidak pernah dihapus. Contohnya penjualan, buku kas, mut
 
 Data induk bisa diubah, misalnya menu, harga, bahan, pemasok, dan dompet. Kalau dua orang mengubah hal yang sama, perubahan terakhir yang dipakai. Perubahan sebelumnya tetap tersimpan di riwayat.
 
-### Perubahan penting yang dibutuhkan: jumlah stok
+### Jumlah stok dihitung dari mutasi (sudah dikerjakan)
 
-Saat ini jumlah stok disimpan sebagai angka di catatan bahan, yaitu stockBasecamp dan stockBooth. Kalau dua HP menjual pada saat yang sama, keduanya mengubah angka yang sama, dan salah satu pengurangan bisa hilang.
+Dulu jumlah stok hanya disimpan sebagai angka di catatan bahan dan barang jadi. Kalau dua HP menjual pada saat yang sama, salah satu pengurangan bisa hilang.
 
-Usulan: jumlah stok dihitung dari jumlah semua mutasi stok, bukan disimpan sebagai angka yang ditimpa. Angka di catatan bahan hanya menjadi simpanan hasil hitungan. Perubahan ini perlu dikerjakan dan diuji sebelum sinkron dimulai.
+Sekarang setiap perubahan stok punya catatan mutasi: belanja, terjual, terpakai resep, pindah tempat, rusak, hitung ulang, nota batal, dan penyesuaian. Angka stok di catatan bahan hanya simpanan hasil hitungan, dan selalu bisa dihitung ulang dari mutasi. Setelah menerima mutasi dari HP lain, HP cukup menghitung ulang.
 
-### Nomor struk
+Aturan tambahan:
+- Stok yang diisi langsung, misalnya saldo awal atau ubah menu, dicatat sebagai mutasi penyesuaian. Penyesuaian tidak masuk laba rugi.
+- Data lama disamakan sekali saat aplikasi dibuka, dengan satu mutasi penyesuaian per bahan yang selisih.
+- Kalau stok tercatat kurang saat menjual, pemakaian tetap dicatat penuh dan stok menjadi minus. Ini tanda perlu hitung ulang stok, dan menjaga modal di nota sama dengan nilai stok yang terpotong.
 
-Nomor struk sekarang dibuat di satu HP. Dengan banyak HP, setiap HP diberi awalan sendiri, misalnya A-0001 dan B-0001, supaya nomornya tidak pernah sama.
+### Nomor struk (sudah dikerjakan)
+
+Setiap HP bisa punya kode satu huruf, misalnya A atau B. Nomor struk menjadi INV-20261204-A001 dan INV-20261204-B001, dan urutannya dihitung per HP, jadi nomornya tidak pernah sama. HP tanpa kode tetap memakai bentuk lama, INV-20261204-001. Kodenya nanti diberikan server saat HP didaftarkan.
 
 ## Salinan ke Google Drive
 
@@ -174,7 +179,7 @@ Foto bukti transaksi paling banyak memakan tempat, sekitar 200 KB per foto. Usul
 
 ## Urutan pengerjaan
 
-1. Jumlah stok dihitung dari mutasi, dan nomor struk diberi awalan per HP. Dikerjakan dan diuji tanpa server.
+1. Jumlah stok dihitung dari mutasi, dan nomor struk diberi kode per HP. Sudah selesai dan diuji.
 2. Pembuatan API tahap 1 di server InfiArtt, sesuai kebutuhan-api.md.
 3. Masuk dengan Google, membuat usaha, dan memindahkan data dari mode tanpa akun.
 4. Sinkron satu pemilik dengan dua HP.

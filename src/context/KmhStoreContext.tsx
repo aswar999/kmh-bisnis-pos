@@ -38,6 +38,7 @@ import {
   loadA11ySettings,
   loadGoogleSheetsConfig,
   loadKmhState,
+  loadDeviceCode,
   onStorageMigration,
   loadPrinterSettings,
   saveA11ySettings,
@@ -48,6 +49,8 @@ import {
 import {
   formatRp,
   makeInvoiceNo,
+  nextInvoiceSeq,
+  cleanDeviceCode,
   makeUid,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
@@ -57,6 +60,7 @@ import {
   syncPushToGoogleSheetsV4,
 } from '../services/googleSheetsDirectSync';
 import { actorName, DEFAULT_PLACE } from '../utils/defaults';
+import { reconcileStockChange, reconcileStockFull } from '../utils/stockLedger';
 
 export type { ReportPeriod, SakReportSummary };
 
@@ -241,7 +245,15 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ]);
       if (!mounted) return;
       if (loadedState) {
-        setState(loadedState);
+        // Data lama: stok yang belum punya catatan mutasi disamakan dengan penyesuaian sekali.
+        const reconciled = reconcileStockFull(loadedState, {
+          nowIso: new Date().toISOString(),
+          by: actorName(loadedState),
+          note: 'Penyesuaian awal: stok disamakan dengan catatan mutasi',
+          makeId: makeUid,
+        });
+        if (reconciled !== loadedState) saveKmhState(reconciled);
+        setState(reconciled);
       } else {
         setNeedsSetup(true);
       }
@@ -263,9 +275,20 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [state]);
 
   const commitState = useCallback(
-    (updater: (prev: KmhAppState) => KmhAppState, triggerBgSync = false) => {
+    (updater: (prev: KmhAppState) => KmhAppState, triggerBgSync = false, stockNote?: string) => {
       setState((prev) => {
-        const next = updater(prev);
+        // Stok yang berubah tanpa catatan mutasi dicatat sebagai penyesuaian, supaya jumlah
+        // stok selalu bisa dihitung ulang dari mutasi (lihat utils/stockLedger.ts).
+        const raw = updater(prev);
+        const { state: next, unexpected } = reconcileStockChange(prev, raw, {
+          nowIso: new Date().toISOString(),
+          by: actorName(raw),
+          note: stockNote || 'Penyesuaian otomatis: stok berubah tanpa catatan',
+          makeId: makeUid,
+        });
+        if (__DEV__ && unexpected.length && !stockNote) {
+          console.warn('Stok berubah tanpa catatan mutasi:', unexpected.join(', '));
+        }
         // Langsung terbaca oleh aksi berikutnya (mis. ketukan "Bayar" beruntun)
         stateRef.current = next;
         saveKmhState(next);
@@ -343,23 +366,29 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const invoiceSeqRef = useRef<Record<string, number>>({});
+  const deviceCodeRef = useRef('');
+  useEffect(() => {
+    loadDeviceCode().then((c) => (deviceCodeRef.current = cleanDeviceCode(c)));
+  }, []);
 
   /**
-   * Nomor nota unik per hari: INV-YYYYMMDD-001, -002, ...
-   * Diambil dari nomor terbesar hari itu (bukan jumlah semua nota), sehingga tidak
-   * berulang setelah reset, sinkron tarik, atau ketukan ganda.
+   * Nomor nota unik per hari dan per HP: INV-YYYYMMDD-001 (atau INV-YYYYMMDD-A001 bila HP
+   * punya kode). Diambil dari nomor terbesar hari itu (bukan jumlah semua nota), sehingga
+   * tidak berulang setelah reset, sinkron tarik, atau ketukan ganda.
    */
   const nextInvoiceNumber = useCallback((): string => {
     const now = new Date();
-    const dayPrefix = makeInvoiceNo(0, now).replace(/-000$/, '');
-    const datePart = dayPrefix.split('-')[1];
-    const maxExisting = stateRef.current.sales.reduce((max, s) => {
-      const m = s.invoiceNumber.match(/^[A-Z]+-(\d{8})-(\d+)$/);
-      return m && m[1] === datePart ? Math.max(max, parseInt(m[2], 10)) : max;
-    }, 0);
-    const seq = Math.max(maxExisting, invoiceSeqRef.current[datePart] || 0) + 1;
-    invoiceSeqRef.current[datePart] = seq;
-    return makeInvoiceNo(seq, now);
+    const code = deviceCodeRef.current;
+    const datePart = makeInvoiceNo(0, now).split('-')[1];
+    const key = `${datePart}-${code}`;
+    const seq = nextInvoiceSeq(
+      stateRef.current.sales.map((s) => s.invoiceNumber),
+      datePart,
+      code,
+      invoiceSeqRef.current[key] || 0
+    );
+    invoiceSeqRef.current[key] = seq;
+    return makeInvoiceNo(seq, now, code);
   }, []);
 
   const walletBalances = useMemo(() => {
@@ -538,12 +567,29 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (!sale || sale.voidedAt) return prev;
 
         // 1. Kembalikan stok barang jadi (pesanan yang belum diserahkan belum memotong stok)
+        const returnMutations: StockMutation[] = [];
         const catalog = prev.catalog.map((cat) => {
           if (cat.kind !== 'barang_jadi' || !isDelivered(sale)) return cat;
           const qty = sale.lines
             .filter((l) => l.catalogItemId === cat.id)
             .reduce((acc, l) => acc + l.quantity, 0);
-          return qty > 0 ? { ...cat, finishedStock: cat.finishedStock + qty } : cat;
+          if (qty <= 0) return cat;
+          returnMutations.push({
+            id: makeUid('mut'),
+            createdAt: nowIso,
+            rawMaterialId: cat.id,
+            rawMaterialName: cat.name,
+            catalogItemId: cat.id,
+            mutationType: 'batal_penjualan',
+            quantityRecipeUnit: qty,
+            recipeUnit: cat.unitLabel,
+            totalCostImpact: 0,
+            location: sale.stockSource,
+            note: `Stok kembali, Nota ${sale.invoiceNumber} dibatalkan`,
+            recordedBy: who,
+            referenceId: sale.id,
+          });
+          return { ...cat, finishedStock: cat.finishedStock + qty };
         });
 
         // 2. Kembalikan bahan baku yang dipotong resep (nota lama dicocokkan lewat catatan)
@@ -553,7 +599,6 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             (m.referenceId === sale.id ||
               (!m.referenceId && m.note.endsWith(`Nota ${sale.invoiceNumber}`)))
         );
-        const returnMutations: StockMutation[] = [];
         const materials = prev.materials.map((mat) => {
           const mine = usedMutations.filter((m) => m.rawMaterialId === mat.id);
           if (mine.length === 0) return mat;
@@ -896,28 +941,32 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const delta = newTotal - oldTotal;
         if (delta === 0 && cleanBase === mat.stockBasecamp) return prev;
 
-        const costImpact = Math.round(Math.abs(delta) * mat.costPerRecipeUnit);
+        // Satu catatan per tempat yang berubah, supaya stok tiap tempat bisa dihitung ulang.
+        const perPlace: [('basecamp' | 'booth'), number][] = [
+          ['basecamp', cleanBase - mat.stockBasecamp],
+          ['booth', cleanBooth - mat.stockBooth],
+        ];
+        const opnameMutations: StockMutation[] = perPlace
+          .filter(([, d]) => Math.abs(d) > 0.0001)
+          .map(([loc, d]) => ({
+            id: makeUid('mut'),
+            createdAt: nowIso,
+            rawMaterialId: mat.id,
+            rawMaterialName: mat.name,
+            mutationType: 'stok_opname_waste' as const,
+            quantityRecipeUnit: d,
+            recipeUnit: mat.recipeUnit,
+            totalCostImpact: Math.round(Math.abs(d) * mat.costPerRecipeUnit),
+            location: loc,
+            note: reason.trim() || 'Penyesuaian fisik Hitung Ulang Stok',
+            recordedBy: actorName(prev),
+          }));
         return {
           ...prev,
           materials: prev.materials.map((m) =>
             m.id !== mat.id ? m : { ...m, stockBasecamp: cleanBase, stockBooth: cleanBooth }
           ),
-          stockMutations: [
-            {
-              id: makeUid('mut'),
-              createdAt: nowIso,
-              rawMaterialId: mat.id,
-              rawMaterialName: mat.name,
-              mutationType: 'stok_opname_waste',
-              quantityRecipeUnit: delta,
-              recipeUnit: mat.recipeUnit,
-              totalCostImpact: costImpact,
-              location: 'basecamp',
-              note: reason.trim() || 'Penyesuaian fisik Hitung Ulang Stok',
-              recordedBy: actorName(prev),
-            },
-            ...prev.stockMutations,
-          ],
+          stockMutations: [...opnameMutations, ...prev.stockMutations],
         };
       }, true);
     },
@@ -930,7 +979,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       commitState((prev) => ({
         ...prev,
         materials: [...prev.materials, { ...mat, id }],
-      }), true);
+      }), true, 'Stok awal bahan baru');
       return id;
     },
     [commitState]
@@ -985,7 +1034,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                     : c.finishedStock,
               }
         ),
-      }), true);
+      }), true, 'Stok diubah lewat Ubah Menu');
     },
     [commitState]
   );
@@ -995,7 +1044,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       commitState((prev) => ({
         ...prev,
         catalog: [...prev.catalog, { ...item, id: makeUid('cat') }],
-      }), true);
+      }), true, 'Stok awal barang baru');
     },
     [commitState]
   );
@@ -1318,7 +1367,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const saveOpeningBalances = useCallback(
     (p: OpeningPayload) => {
-      commitState((prev) => applyOpeningBalances(prev, p, new Date().toISOString(), makeUid), true);
+      commitState((prev) => applyOpeningBalances(prev, p, new Date().toISOString(), makeUid), true, 'Saldo awal');
     },
     [commitState]
   );
@@ -1422,30 +1471,34 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!mat) return { ok: false, message: 'Bahan tidak ditemukan' };
       const total = mat.stockBooth + mat.stockBasecamp;
       if (qty > total) return { ok: false, message: `Stok ${mat.name} tinggal ${total} ${mat.recipeUnit}` };
-      const fromBooth = Math.min(qty, mat.stockBooth);
+      const fromBooth = Math.min(qty, Math.max(0, mat.stockBooth));
       const cost = Math.round(qty * mat.costPerRecipeUnit);
+      const parts: ['booth' | 'basecamp', number][] = [
+        ['booth', fromBooth],
+        ['basecamp', qty - fromBooth],
+      ];
+      const wasteMutations: StockMutation[] = parts
+        .filter(([, q]) => q > 0)
+        .map(([loc, q]) => ({
+          id: makeUid('mut'),
+          createdAt: nowIso,
+          rawMaterialId: mat.id,
+          rawMaterialName: mat.name,
+          mutationType: 'stok_opname_waste' as const,
+          quantityRecipeUnit: -q,
+          recipeUnit: mat.recipeUnit,
+          totalCostImpact: Math.round(q * mat.costPerRecipeUnit),
+          location: loc,
+          note,
+          recordedBy: p.by,
+          eventName: p.eventName,
+        }));
       commitState((prev) => ({
         ...prev,
         materials: prev.materials.map((m) =>
           m.id === mat.id ? { ...m, stockBooth: m.stockBooth - fromBooth, stockBasecamp: m.stockBasecamp - (qty - fromBooth) } : m
         ),
-        stockMutations: [
-          {
-            id: makeUid('mut'),
-            createdAt: nowIso,
-            rawMaterialId: mat.id,
-            rawMaterialName: mat.name,
-            mutationType: 'stok_opname_waste',
-            quantityRecipeUnit: -qty,
-            recipeUnit: mat.recipeUnit,
-            totalCostImpact: cost,
-            location: fromBooth === qty ? 'booth' : 'basecamp',
-            note,
-            recordedBy: p.by,
-            eventName: p.eventName,
-          },
-          ...prev.stockMutations,
-        ],
+        stockMutations: [...wasteMutations, ...prev.stockMutations],
       }), true);
       return { ok: true, message: `${qty} ${mat.recipeUnit} ${mat.name} dicatat rusak atau dibuang, modal ${formatRp(cost)}` };
     },
@@ -1661,7 +1714,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ? prev.catalog.map((c) => (c.id === itemId ? item : c))
             : [...prev.catalog, item],
         };
-      }, true);
+      }, true, 'Stok diubah lewat Ubah Menu');
       return itemId;
     },
     [commitState]

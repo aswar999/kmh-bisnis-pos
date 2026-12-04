@@ -135,7 +135,7 @@ POST /businesses/{id}/devices
 - Dipanggil sekali saat HP pertama kali dipakai di usaha itu.
 - Dikirim: nama HP, misalnya Samsung A15.
 - Dibalas: id HP dan satu huruf awalan, misalnya A, B, atau C.
-- Huruf awalan dipakai di nomor struk, misalnya A-20261204-001, supaya dua HP tidak pernah membuat nomor yang sama.
+- Huruf itu dipakai di nomor struk, misalnya INV-20261204-A001, supaya dua HP tidak pernah membuat nomor yang sama. Aplikasi sudah siap memakai kode ini.
 
 ## 5. Sinkron catatan
 
