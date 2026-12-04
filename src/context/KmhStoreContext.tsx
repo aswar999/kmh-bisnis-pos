@@ -82,6 +82,10 @@ interface CheckoutPayload {
   stockSource: 'booth' | 'basecamp';
   /** Barang atau jasa diserahkan nanti: uang muka jadi utang ke pelanggan, stok belum dipotong. */
   isPreorder?: boolean;
+  /** Pesanan: tanggal dan jam ambil atau kirim, serta alamat atau catatan. */
+  dueAt?: string;
+  dueTime?: string;
+  deliveryNote?: string;
 }
 
 interface RestockPayload {
@@ -175,6 +179,8 @@ interface KmhContextValue {
   addPlannedEvent: (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }) => boolean;
   /** Sisa barang rusak, basi, atau dibuang: stok berkurang, modalnya jadi kerugian (dan beban acara bila ada). */
   recordLeftoverWaste: (p: { kind: 'item' | 'material'; id: string; qty: number; reason: string; eventName?: string; by: string }) => { ok: boolean; message: string };
+  /** Ubah jadwal ambil atau kirim satu pesanan. */
+  updateOrderSchedule: (saleId: string, p: { dueAt: string; dueTime?: string; deliveryNote?: string }) => void;
   /** Batas stok menipis satu bahan (satuan resep). 0 = hanya diingatkan saat habis. */
   setMaterialMinStock: (materialId: string, qty: number) => void;
   /** Catat Produksi: racikan atau barang jadi buatan sendiri dibuat lebih dulu. */
@@ -471,6 +477,9 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         remainingDebt,
         paymentStatus,
         fulfillment: payload.isPreorder ? 'pesanan' : undefined,
+        dueAt: payload.isPreorder ? payload.dueAt : undefined,
+        dueTime: payload.isPreorder && payload.dueTime ? payload.dueTime : undefined,
+        deliveryNote: payload.isPreorder && payload.deliveryNote?.trim() ? payload.deliveryNote.trim() : undefined,
         customerName: payload.customerName?.trim() || undefined,
         customerPhone: payload.customerPhone?.trim() || undefined,
         staffOperatorId: payload.staffOperatorId,
@@ -1442,6 +1451,20 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const updateOrderSchedule = useCallback(
+    (saleId: string, p: { dueAt: string; dueTime?: string; deliveryNote?: string }) => {
+      commitState((prev) => ({
+        ...prev,
+        sales: prev.sales.map((s) =>
+          s.id === saleId
+            ? { ...s, dueAt: p.dueAt, dueTime: p.dueTime || undefined, deliveryNote: p.deliveryNote?.trim() || undefined }
+            : s
+        ),
+      }), true);
+    },
+    [commitState]
+  );
+
   const setMaterialMinStock = useCallback(
     (materialId: string, qty: number) => {
       commitState((prev) => ({
@@ -1826,6 +1849,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       recordLeftoverWaste,
       recordProduction,
       setMaterialMinStock,
+      updateOrderSchedule,
       saveEventDraft,
       cancelEventPayout,
       addBusinessUnit,
@@ -1880,6 +1904,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       recordLeftoverWaste,
       recordProduction,
       setMaterialMinStock,
+      updateOrderSchedule,
       saveEventDraft,
       cancelEventPayout,
       addBusinessUnit,

@@ -1,6 +1,13 @@
 import { PrinterSettings, SaleTransaction } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from './formatters';
 
+/** Tanggal ambil pesanan di struk: tanggal tetap, bukan "besok", karena struk dibaca belakangan. */
+function dueLabel(sale: { dueAt?: string; dueTime?: string }): string {
+  const d = new Date(sale.dueAt as string);
+  const date = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+  return sale.dueTime ? `${date} ${sale.dueTime}` : date;
+}
+
 /**
  * Generator Struk Teks Rapi (32 karakter untuk 58mm, 48 karakter untuk 80mm)
  * dan Encoder Byte ESC/POS Standar Printer Thermal Bluetooth UMKM (seperti Kasir Pintar).
@@ -52,6 +59,9 @@ export function buildPlainReceiptText(
   lines.push(padLeftRight('Waktu:', formatWaktuSingkat(sale.createdAt), width));
   lines.push(padLeftRight('Kasir:', sale.cashierName, width));
   lines.push(padLeftRight('Lokasi:', sale.eventName, width));
+  if (sale.fulfillment === 'pesanan' && sale.dueAt) {
+    lines.push(padLeftRight('Diambil:', dueLabel(sale), width));
+  }
   if (sale.customerName) {
     lines.push(padLeftRight('Pelanggan:', sale.customerName, width));
   }
@@ -218,6 +228,8 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
   out.push(`Waktu: ${formatWaktuSingkat(sale.createdAt)}`);
   out.push(`Kasir: ${sale.cashierName}`);
   if (sale.customerName) out.push(`Pelanggan: ${sale.customerName}`);
+  if (sale.fulfillment === 'pesanan' && sale.dueAt) out.push(`Diambil: ${dueLabel(sale)}`);
+  if (sale.fulfillment === 'pesanan' && sale.deliveryNote) out.push(`Catatan: ${sale.deliveryNote}`);
   if (sale.staffName) out.push(`Karyawan: ${sale.staffName}`);
   out.push('');
   out.push('Pesanan:');

@@ -48,6 +48,9 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
       <Row left="Waktu" right={formatWaktuSingkat(sale.createdAt)} />
       <Row left="Kasir" right={sale.cashierName} />
       {sale.customerName ? <Row left="Pelanggan" right={sale.customerName} /> : null}
+      {sale.fulfillment === 'pesanan' && sale.dueAt ? (
+        <Row left="Diambil" right={`${new Date(sale.dueAt).toLocaleDateString('id-ID')}${sale.dueTime ? ` ${sale.dueTime}` : ''}`} />
+      ) : null}
       {sale.staffName ? <Row left="Karyawan" right={sale.staffName} /> : null}
       <View style={styles.rule} />
 

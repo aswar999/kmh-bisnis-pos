@@ -20,6 +20,7 @@ import {
 } from '../types/models';
 import { isIntermediateMaterial } from '../utils/bom';
 import { allocateRecipeHpp, applyProduction, consumeMaterials, ProductionPayload } from '../utils/production';
+import { dueDateFromToday } from '../utils/orders';
 import { applyMarkDelivered, splitByUnit } from '../utils/ledgerOps';
 import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 import { computeEventProfit, DEFAULT_EVENT_SETTINGS } from '../utils/eventShare';
@@ -244,6 +245,8 @@ function sell(
     discount?: number;
     customer?: string;
     preorder?: boolean;
+    /** Pesanan: jadwal ambil atau kirim, nomor WhatsApp, dan catatan. */
+    due?: { at: string; time?: string; note?: string; phone?: string };
     /** Pembeli karyawan: harga karyawan dan jatah gratis. */
     staff?: { id: string; name: string };
   },
@@ -316,6 +319,10 @@ function sell(
     staffOperatorId: payment.staff?.id,
     staffName: payment.staff?.name,
     fulfillment: payment.preorder ? 'pesanan' : undefined,
+    dueAt: payment.preorder ? payment.due?.at : undefined,
+    dueTime: payment.preorder ? payment.due?.time : undefined,
+    deliveryNote: payment.preorder ? payment.due?.note : undefined,
+    customerPhone: payment.due?.phone,
     installments: isPo && cashIn > 0 ? [{ id: `inst-${saleId}`, paidAt: createdAt, amount: cashIn, walletId: payment.walletId, note: 'Uang muka' }] : [],
     syncedToSheets: false,
   });
@@ -1059,7 +1066,10 @@ function buildProduk(now: number): KmhAppState {
     }
     if (day === 9) wasteAt(sim, day, 'material', 'mat-susucreamer', 300, 'Sisa susu creamer bazar tidak habis, dibuang', BAZAR);
     // Pesanan PO kopi botol bulanan: dipesan dan dibayar dulu, diproduksi, lalu diserahkan.
-    if (day === 6) sellAt(sim, day, [10, 0], [{ itemId: 'cat-botol', qty: 30 }], { method: 'transfer', walletId: 'wal-bank', customer: 'Kantor Kelurahan Melati', preorder: true }, 'Dina');
+    if (day === 6) sellAt(sim, day, [10, 0], [{ itemId: 'cat-botol', qty: 30 }], { method: 'transfer', walletId: 'wal-bank', customer: 'Kantor Kelurahan Melati', preorder: true, due: { at: dueDateFromToday(-5, sim.now), time: '09.00', note: 'Rapat bulanan kelurahan' } }, 'Dina');
+    // Pesanan yang masih menunggu: lunas di depan untuk besok, dan uang muka untuk hari ini.
+    if (day === 1) sellAt(sim, day, [19, 0], [{ itemId: 'cat-botol', qty: 20 }], { method: 'transfer', walletId: 'wal-bank', customer: 'Bu Rina', preorder: true, due: { at: dueDateFromToday(1, sim.now), time: '10.00', phone: '0812-3456-7890' } }, 'Dina');
+    if (day === 0) sellAt(sim, day, [7, 30], [{ itemId: 'cat-kopsuren', qty: 15 }], { method: 'piutang_po', walletId: 'wal-tunai', paid: 100_000, customer: 'Arisan RT 05', preorder: true, due: { at: dueDateFromToday(0, sim.now), time: '15.00', note: 'Antar ke balai RT 05' } }, 'Dina');
     if (day === 5) produceAt(sim, day, 6, { kind: 'item', id: 'cat-botol', quantity: 30, location: 'basecamp', shelfLifeDays: 7 }, 'Dina');
     if (day === 5) deliverAt(sim, day, 9, 'Kantor Kelurahan Melati', 'Dina');
     staffTake(sim, day, 7, dina, [{ itemId: 'cat-kopsuren', qty: 1, staffFree: true }], 'Dina');
@@ -1545,7 +1555,7 @@ function buildJasaBesar(now: number): KmhAppState {
     if (day % 4 === 0) sellAt(sim, day, [7, 0], [{ itemId: 'cat-wisuda', qty: 2, operatorId: 'op-ratna' }], { method: 'qris', walletId: 'wal-qris' }, 'Kasir Salon');
     // Rias pengantin: dipesan dengan uang muka, sisanya dibayar saat acara
     if (day === 7) sellAt(sim, day, [13, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_000_000, customer: 'Keluarga Bapak Hartono' }, 'Kasir Salon');
-    if (day === 2) sellAt(sim, day, [14, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_500_000, customer: 'Mbak Kirana', preorder: true }, 'Kasir Salon');
+    if (day === 2) sellAt(sim, day, [14, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_500_000, customer: 'Mbak Kirana', preorder: true, due: { at: dueDateFromToday(5, sim.now), time: '06.00', note: 'Rias di rumah mempelai' } }, 'Kasir Salon');
     if (day % 7 === 1) payShares(sim, day);
     depositCash(sim, day, 500_000);
   }
@@ -1678,7 +1688,7 @@ function buildCampuranBesar(now: number): KmhAppState {
       sellAt(sim, day, hm, cart, randomPayment(sim, 0.5, 0.4), 'Sari');
     });
     // Turun mesin: dikerjakan beberapa hari, pelanggan membayar uang muka
-    if (day === 4) sellAt(sim, day, [10, 0], [{ itemId: 'cat-turunmesin', qty: 1, operatorId: 'op-rahmat' }, { itemId: 'cat-rantai', qty: 1 }], { method: 'piutang_po', walletId: 'wal-tunai', paid: 400_000, customer: 'Mas Fajar', preorder: true }, 'Sari');
+    if (day === 4) sellAt(sim, day, [10, 0], [{ itemId: 'cat-turunmesin', qty: 1, operatorId: 'op-rahmat' }, { itemId: 'cat-rantai', qty: 1 }], { method: 'piutang_po', walletId: 'wal-tunai', paid: 400_000, customer: 'Mas Fajar', preorder: true, due: { at: dueDateFromToday(0, sim.now), time: '16.00' } }, 'Sari');
     if (day === 9) sellAt(sim, day, [9, 30], [{ itemId: 'cat-besar', qty: 1, operatorId: 'op-joko' }, { itemId: 'cat-aki', qty: 1 }], { method: 'piutang_po', walletId: 'wal-tunai', paid: 100_000, customer: 'Pak RT Slamet' }, 'Sari');
     if (day % 7 === 1) payShares(sim, day);
     depositCash(sim, day, 500_000);

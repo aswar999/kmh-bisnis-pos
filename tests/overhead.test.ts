@@ -1,3 +1,4 @@
+import { isDelivered } from '../src/utils/ledgerOps';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoState, DEMO_SCENARIOS } from '../src/data/demoScenarios';
@@ -126,7 +127,8 @@ test('hari ini dan hari pertama mencatat yang belum penuh tidak dihitung sebagai
   const s = { ...full, sales: full.sales.filter((x) => Date.parse(x.createdAt) >= since) };
   const r = computeOverhead(s, t);
   assert.equal(r.daysOfData, 3, 'hari pertama (setengah hari) dan hari ini tidak dihitung');
-  const counted = s.sales.filter((x) => Date.parse(x.createdAt) >= day(3) && Date.parse(x.createdAt) < day(0));
+  // Pesanan yang belum diserahkan belum dihitung sebagai penjualan.
+  const counted = s.sales.filter((x) => isDelivered(x) && Date.parse(x.createdAt) >= day(3) && Date.parse(x.createdAt) < day(0));
   const revenue = counted.reduce((a, x) => a + x.totalAmount, 0);
   assert.equal(r.revenueMonthly, Math.round((revenue * 30) / 3));
 

@@ -243,6 +243,12 @@ export interface SaleTransaction {
    */
   fulfillment?: 'pesanan' | 'diserahkan';
   deliveredAt?: string;
+  /** Pesanan: tanggal ambil atau kirim (pukul 12 waktu HP bila jam tidak diisi). */
+  dueAt?: string;
+  /** Pesanan: jam ambil atau kirim, mis. "14.00". Boleh kosong. */
+  dueTime?: string;
+  /** Pesanan: alamat kirim atau catatan lain. */
+  deliveryNote?: string;
   /** Nota dibatalkan: stok dikembalikan, uang dikembalikan, tidak dihitung di laporan. */
   voidedAt?: string;
   voidReason?: string;

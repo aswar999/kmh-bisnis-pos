@@ -838,6 +838,14 @@ export const FinanceAndSakScreen: React.FC = () => {
           <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
             Uang muka pesanan masih titipan pelanggan. Penjualan dan modalnya baru dihitung saat ditandai sudah diserahkan.
           </A11yText>
+          <A11yButton
+            compact
+            variant="secondary"
+            label="Buka Layar Pesanan"
+            accessibilityHint="Pesanan per tanggal ambil, pengingat WhatsApp, dan yang perlu disiapkan"
+            onPress={() => router.push('/pesanan')}
+            style={{ marginBottom: 8 }}
+          />
           {openOrders.length === 0 ? (
             <A11yCard>
               <A11yText>Tidak ada pesanan yang menunggu diserahkan.</A11yText>

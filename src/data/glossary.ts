@@ -136,6 +136,11 @@ export const GLOSSARY: GlossaryEntry[] = [
       'Gambaran keadaan usaha pada satu saat: apa yang dimiliki (uang, stok, alat), apa yang masih harus dibayar (utang), dan sisanya milik pemilik (modal).',
   },
   {
+    term: 'Pesanan',
+    meaning:
+      'Barang atau jasa yang diserahkan nanti, misalnya dimsum, kue, katering, atau rias pengantin. Bisa dibayar lunas di depan, dengan uang muka, atau saat diambil. Dicatat di Kasir dengan menyalakan Diserahkan Nanti dan mengisi tanggal ambil. Layar Pesanan menampilkan pesanan per tanggal dan bahan yang perlu disiapkan.',
+  },
+  {
     term: 'Penitip',
     aka: 'Konsinyasi',
     meaning:

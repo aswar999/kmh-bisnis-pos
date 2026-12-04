@@ -1,3 +1,4 @@
+import { isDelivered } from '../src/utils/ledgerOps';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoState, DEMO_SCENARIOS } from '../src/data/demoScenarios';
@@ -65,7 +66,9 @@ test('simulasi produk memotong bahan dasar Kopsuren lewat espresso', () => {
     .filter((m) => m.rawMaterialId === 'mat-kopi' && m.mutationType === 'pakai_kasir_resep')
     .reduce((a, m) => a - m.quantityRecipeUnit, 0);
   // Setiap Kopsuren dan Americano memakai 40 ml espresso = 13 g kopi
+  // Pesanan yang belum diserahkan belum memotong stok.
   const cups = s.sales
+    .filter((x) => isDelivered(x))
     .flatMap((x) => x.lines)
     .filter((l) => l.catalogItemId === 'cat-kopsuren' || l.catalogItemId === 'cat-americano')
     .reduce((a, l) => a + l.quantity, 0);

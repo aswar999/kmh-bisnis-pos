@@ -87,6 +87,12 @@ export function makeInvoiceNo(seq: number, d = new Date(), deviceCode = ''): str
   return `INV-${yyyy}${mm}${dd}-${deviceCode}${String(seq).padStart(3, '0')}`;
 }
 
+/** Nomor WhatsApp untuk tautan wa.me: hanya angka, awalan 0 diganti 62. */
+export function normalizeWaPhone(raw?: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  return digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+}
+
 /** Kode HP yang sah: satu atau dua huruf besar. Kosong berarti satu HP saja. */
 export function cleanDeviceCode(code: string | null | undefined): string {
   const c = (code || '').trim().toUpperCase();

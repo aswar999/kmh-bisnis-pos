@@ -2,7 +2,7 @@ import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import * as Print from 'expo-print';
 import { PrinterSettings, SaleTransaction } from '../types/models';
 import { buildEscPosBase64, buildPlainReceiptText, buildReadableReceiptText } from '../utils/escpos';
-import { makeInvoiceNo } from '../utils/formatters';
+import { makeInvoiceNo, normalizeWaPhone } from '../utils/formatters';
 import { EscPosBluetooth } from '../../modules/escpos-bluetooth';
 import { ReceiptShare } from '../../modules/receipt-share';
 
@@ -239,10 +239,6 @@ export async function printTestReceipt(
   return printSaleReceiptBluetooth(dummySale, printer);
 }
 
-function normalizeWaPhone(raw?: string): string {
-  const digits = (raw || '').replace(/D/g, '');
-  return digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
-}
 
 /** Kirim struk sebagai teks yang mudah dibaca, lewat tautan wa.me. */
 export async function shareReceiptViaWhatsApp(

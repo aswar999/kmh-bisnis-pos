@@ -29,6 +29,14 @@ Pembaruan besar sejak versi 1.1.0. Catat dengan peka, usaha jadi terbaca.
 - Batas stok menipis bisa diatur per bahan.
 - Kolom uang tidak lagi terisi angka contoh, jadi tidak ada angka karangan yang ikut tersimpan.
 
+### Pesanan
+
+- Pesanan bisa dicatat dengan cara bayar apa pun: lunas di depan, uang muka, atau bayar saat diambil.
+- Tanggal dan jam ambil atau kirim, serta alamat atau catatan. Tanggal ambil ikut tercetak di struk.
+- Layar Pesanan dari Kasir: pesanan dikelompokkan Terlambat, Hari Ini, Besok, dan Nanti, dengan pilihan Serahkan, Terima Pelunasan, Kirim Pengingat lewat WhatsApp, Ubah Jadwal, dan Batalkan.
+- Yang Perlu Disiapkan: jumlah yang harus dibuat dan bahan yang kurang untuk pesanan hari ini, besok, atau lusa.
+- Nomor WhatsApp dengan spasi atau tanda strip sekarang bisa dipakai untuk kirim struk dan pengingat.
+
 ### Tempat dan acara
 
 - Lokasi tetap dan acara dibedakan, termasuk acara beberapa hari.
