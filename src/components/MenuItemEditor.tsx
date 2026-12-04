@@ -148,7 +148,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setShowMore(false);
   }
 
-  const usesComposition = kind !== 'barang_jadi';
+  // Barang jadi juga boleh punya resep: artinya dibuat sendiri, stoknya bertambah lewat Catat Produksi.
+  const usesComposition = true;
   const filledRows = rows.filter((r) => r.rawMaterialId);
 
   const compositionCost = useMemo(
@@ -465,12 +466,14 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           {usesComposition ? (
             <A11yCard style={{ backgroundColor: palette.bgElevated }}>
               <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
-                Komposisi bahan per {unitLabel || 'porsi'}
+                {kind === 'barang_jadi' ? `Bahan per ${unitLabel || 'pcs'}, bila dibuat sendiri` : `Komposisi bahan per ${unitLabel || 'porsi'}`}
               </A11yText>
               <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
                 {kind === 'jasa_layanan'
                   ? 'Opsional. Isi bila jasa memakai bahan habis pakai, mis. minyak pijat.'
-                  : 'Tambahkan semua bahan, mis. 40 ml Espresso dan 120 ml Susu.'}
+                  : kind === 'barang_jadi'
+                    ? 'Opsional. Isi bila barang ini dibuat sendiri, mis. kopi botol. Stoknya bertambah lewat Catat Produksi. Kosongkan bila barang dibeli jadi.'
+                    : 'Tambahkan semua bahan, mis. 40 ml Espresso dan 120 ml Susu.'}
               </A11yText>
 
               {rows.map((row, idx) => {

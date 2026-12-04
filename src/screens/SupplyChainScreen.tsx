@@ -15,6 +15,8 @@ import { notify } from '../services/a11yFeedback';
 import { actorName, walletIdOfType } from '../utils/defaults';
 import { MUTATION_LABELS } from '../utils/stockLedger';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
+import { ProductionSheet } from '../components/ProductionSheet';
+import { describeShelf, shelfStatus } from '../utils/production';
 import { actionProps, ItemAction, OptionsButton, useActionSheet } from '../components/actions';
 
 export const SupplyChainScreen: React.FC = () => {
@@ -63,6 +65,8 @@ export const SupplyChainScreen: React.FC = () => {
   const [matPackPrice, setMatPackPrice] = useState('100000');
 
   const [newSupOpen, setNewSupOpen] = useState(false);
+  const [production, setProduction] = useState<{ open: boolean; target: { kind: 'material' | 'item'; id: string } | null }>({ open: false, target: null });
+  const openProduction = (target: { kind: 'material' | 'item'; id: string } | null) => setProduction({ open: true, target });
   const [supName, setSupName] = useState('');
   const [supPhone, setSupPhone] = useState('');
   const [supNote, setSupNote] = useState('');
@@ -136,6 +140,13 @@ export const SupplyChainScreen: React.FC = () => {
     notify('Hasil hitung ulang stok disimpan', 'success');
   };
 
+  // Racikan (bahan olahan) tidak dibeli, tapi dibuat: tindakan utamanya Catat Produksi.
+  const mixActions = (mat: RawMaterial): ItemAction[] => [
+    { key: 'produksi', label: 'Catat produksi', onPress: () => openProduction({ kind: 'material', id: mat.id }) },
+    { key: 'pindah', label: 'Pindah stok gudang dan toko', onPress: () => openTransfer(mat) },
+    { key: 'hitung', label: 'Hitung ulang stok atau catat yang dibuang', onPress: () => openOpname(mat) },
+  ];
+
   const matActions = (mat: RawMaterial): ItemAction[] => [
     { key: 'belanja', label: 'Catat belanja masuk', onPress: () => openRestockModal(mat) },
     { key: 'pindah', label: 'Pindah stok gudang dan toko', onPress: () => openTransfer(mat) },
@@ -205,22 +216,57 @@ export const SupplyChainScreen: React.FC = () => {
             variant="primary"
             label="+ Tambah Jenis Bahan Baku / Kemasan"
             onPress={() => setNewMatOpen(true)}
+            style={{ marginBottom: 8 }}
+          />
+          <A11yButton
+            compact
+            variant="secondary"
+            label="Catat Produksi"
+            accessibilityHint="Racikan atau botolan yang dibuat lebih dulu, misalnya susu cream atau kopi botol"
+            onPress={() => openProduction(null)}
             style={{ marginBottom: 12 }}
           />
 
           {state.materials.map((mat) => {
             if (isIntermediateMaterial(mat)) {
-              // Bahan olahan tidak distok; stok yang berkurang adalah bahan dasarnya.
+              const mixQty = Math.round((mat.stockBasecamp + mat.stockBooth) * 100) / 100;
+              const shelf = shelfStatus(state.stockMutations, { kind: 'material', id: mat.id, shelfLifeDays: mat.shelfLifeDays });
+              const shelfText = shelf ? describeShelf(shelf, mat.recipeUnit) : '';
+              const stockText =
+                mixQty !== 0
+                  ? `Stok ${formatAngka(mixQty)} ${mat.recipeUnit}. Gudang ${formatAngka(mat.stockBasecamp)}, toko ${formatAngka(mat.stockBooth)}`
+                  : 'Belum ada stok produksi. Saat terjual, bahan dasarnya yang dipotong.';
               return (
-                <A11yCard key={mat.id} style={{ backgroundColor: palette.bgElevated }}>
-                  <A11yText variant="subheading" isHeader>
-                    {mat.name} (bahan olahan)
-                  </A11yText>
-                  <A11yText variant="body">{describeIntermediate(mat, state.materials)}</A11yText>
-                  <A11yText variant="caption" color={palette.textSecondary}>
-                    Modal: {formatRp(unitCostOfMaterial(mat.id, state.materials))}/{mat.recipeUnit} •
-                    Tidak distok; saat terjual, stok bahan dasarnya yang dipotong.
-                  </A11yText>
+                <A11yCard key={mat.id} style={{ borderColor: shelf?.status === 'lewat' ? palette.warnBorder : palette.border, borderWidth: shelf?.status === 'lewat' ? 2.5 : 1.5 }}>
+                  <Pressable
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={`${mat.name}, racikan. ${stockText}. ${shelfText}`}
+                    accessibilityHint="Ketuk dua kali untuk mencatat produksi"
+                    onPress={() => openProduction({ kind: 'material', id: mat.id })}
+                    {...actionProps(actionSheet, mat.name, mixActions(mat))}
+                  >
+                    <A11yGroup>
+                      <A11yText variant="subheading">{mat.name} (racikan)</A11yText>
+                      <A11yText variant="caption" color={palette.textSecondary}>
+                        Resep: {describeIntermediate(mat, state.materials)} • Modal sekarang {formatRp(unitCostOfMaterial(mat.id, state.materials))}/{mat.recipeUnit}
+                      </A11yText>
+                      <View style={[styles.stockBox, { backgroundColor: palette.bgElevated }]}>
+                        <A11yText variant="body" bold>
+                          {mixQty !== 0 ? `Stok: ${formatAngka(mixQty)} ${mat.recipeUnit}` : 'Belum ada stok produksi'}
+                        </A11yText>
+                        <A11yText variant="caption" color={palette.textSecondary}>
+                          {mixQty !== 0
+                            ? `Gudang: ${formatAngka(mat.stockBasecamp)} ${mat.recipeUnit} | Toko/Stan: ${formatAngka(mat.stockBooth)} ${mat.recipeUnit}`
+                            : 'Saat terjual, bahan dasarnya yang dipotong.'}
+                        </A11yText>
+                        {shelfText ? <A11yText variant="caption">{shelfText}</A11yText> : null}
+                      </View>
+                    </A11yGroup>
+                  </Pressable>
+                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                    <OptionsButton title={mat.name} actions={mixActions(mat)} />
+                  </View>
                 </A11yCard>
               );
             }
@@ -735,6 +781,7 @@ export const SupplyChainScreen: React.FC = () => {
           </View>
         </A11ySheetBackdrop>
       </Modal>
+      <ProductionSheet visible={production.open} initial={production.target} onClose={() => setProduction({ open: false, target: null })} />
     </ScrollView>
   );
 };

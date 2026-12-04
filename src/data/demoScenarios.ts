@@ -18,8 +18,9 @@ import {
   Supplier,
   WalletAccount,
 } from '../types/models';
-import { explodeMaterialUsage, isIntermediateMaterial } from '../utils/bom';
-import { splitByUnit } from '../utils/ledgerOps';
+import { isIntermediateMaterial } from '../utils/bom';
+import { allocateRecipeHpp, applyProduction, consumeMaterials, ProductionPayload } from '../utils/production';
+import { applyMarkDelivered, splitByUnit } from '../utils/ledgerOps';
 import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 import { computeEventProfit, DEFAULT_EVENT_SETTINGS } from '../utils/eventShare';
 import { actorName } from '../utils/defaults';
@@ -335,36 +336,26 @@ function sell(
         });
     }
     const rcp = cat.autoDeductBom ? d.recipes.find((r) => r.id === cat.recipeId) : undefined;
-    rcp?.ingredients.forEach((ing) => explodeMaterialUsage(ing.rawMaterialId, ing.amount * sl.quantity, d.materials, usage));
+    rcp?.ingredients.forEach((ing) => usage.set(ing.rawMaterialId, (usage.get(ing.rawMaterialId) || 0) + ing.amount * sl.quantity));
   });
-  usage.forEach((raw, materialId) => {
-    const m = d.materials.find((x) => x.id === materialId) as RawMaterial;
-    // Sama seperti kasir di aplikasi: toko dulu, kekurangannya dari gudang, satu catatan per tempat.
-    const qty = Math.round(raw * 100) / 100;
-    const fromBooth = Math.min(Math.max(0, m.stockBooth), qty);
-    const fromBase = Math.min(Math.max(0, m.stockBasecamp), Math.round((qty - fromBooth) * 100) / 100);
-    // Kekurangan tetap dicatat di toko (stok minus), sama seperti kasir di aplikasi.
-    const shortQty = Math.round((qty - fromBooth - fromBase) * 100) / 100;
-    m.stockBooth -= fromBooth + shortQty;
-    m.stockBasecamp -= fromBase;
-    ([['booth', fromBooth + shortQty], ['basecamp', fromBase]] as const).forEach(([loc, q]) => {
-      if (q <= 0) return;
-      d.stockMutations.unshift({
-        id: `mut-${saleId}-${materialId}-${loc}`,
-        createdAt,
-        rawMaterialId: m.id,
-        rawMaterialName: m.name,
-        mutationType: 'pakai_kasir_resep',
-        quantityRecipeUnit: -q,
-        recipeUnit: m.recipeUnit,
-        totalCostImpact: Math.round(q * m.costPerRecipeUnit),
-        location: loc,
-        note: `Pemakaian resep otomatis Nota ${invoiceNumber}`,
-        recordedBy: cashierName,
-        referenceId: saleId,
-      });
+  if (usage.size > 0) {
+    // Sama seperti kasir di aplikasi: racikan hasil produksi dipakai dulu, toko dulu lalu gudang,
+    // kekurangan tetap dicatat (stok minus), dan modal nota = nilai bahan yang terpotong.
+    let k = 0;
+    const used = consumeMaterials(d.materials, usage, 'booth', {
+      nowIso: createdAt,
+      by: cashierName,
+      makeId: (prefix) => `${prefix}-${saleId}-${++k}`,
+      mutationType: 'pakai_kasir_resep',
+      note: `Pemakaian resep otomatis Nota ${invoiceNumber}`,
+      referenceId: saleId,
     });
-  });
+    d.materials = used.materials;
+    d.stockMutations.unshift(...used.mutations);
+    const sale = d.sales[0];
+    const lines = allocateRecipeHpp(sale.lines, d.catalog, used.cost);
+    if (lines !== sale.lines) d.sales[0] = { ...sale, lines, totalHpp: lines.reduce((acc, l) => acc + l.totalHpp, 0) };
+  }
 
   // Kas masuk dipecah per unit
   if (cashIn > 0) {
@@ -591,6 +582,29 @@ function newSim(d: Draft, now: number, seed: number): Sim {
 }
 
 const uid = (sim: Sim, p: string) => `${p}-demo-${sim.ref.n++}`;
+
+/** Catat Produksi di contoh, dengan aturan yang sama seperti di aplikasi. */
+function produceAt(sim: Sim, daysAgo: number, hour: number, p: Omit<ProductionPayload, 'by'>, by: string): void {
+  const t = when(sim, daysAgo, hour);
+  if (!t) return;
+  const r = applyProduction(sim.d as unknown as KmhAppState, { ...p, by }, t, (prefix) => uid(sim, prefix));
+  if (!r.ok) return;
+  sim.d.materials = r.state.materials;
+  sim.d.catalog = r.state.catalog;
+  sim.d.stockMutations = r.state.stockMutations;
+}
+
+/** Pesanan diserahkan: stok dipotong dan pendapatan diakui, sama seperti tombol Serahkan di aplikasi. */
+function deliverAt(sim: Sim, daysAgo: number, hour: number, customer: string, by: string): void {
+  const t = when(sim, daysAgo, hour);
+  const sale = sim.d.sales.find((x) => x.fulfillment === 'pesanan' && x.customerName === customer);
+  if (!t || !sale) return;
+  const next = applyMarkDelivered(sim.d as unknown as KmhAppState, sale.id, by, t, (prefix) => uid(sim, prefix));
+  sim.d.materials = next.materials;
+  sim.d.catalog = next.catalog;
+  sim.d.stockMutations = next.stockMutations;
+  sim.d.sales = next.sales;
+}
 
 /** Waktu pada hari tertentu, atau null bila belum terjadi (hari ini, jam yang akan datang). */
 function when(sim: Sim, daysAgo: number, hour: number, minute = 0): string | null {
@@ -959,6 +973,7 @@ function buildProduk(now: number): KmhAppState {
     mat('mat-teh', 'BHN-06', 'Teh Seduh', U, 'pak (100 kantong)', 'kantong', 100, 25_000, 200, 40, { supplierId: 'sup-grosir' }),
     mat('mat-gula', 'BHN-07', 'Gula Pasir', U, 'kg (1.000 gram)', 'gram', 1000, 17_000, 4000, 800),
     mat('mat-cup', 'KMS-01', 'Cup, Tutup, dan Sedotan', U, 'slop (50 pcs)', 'pcs', 50, 45_000, 400, 100, { category: 'kemasan', supplierId: 'sup-grosir' }),
+    mat('mat-botol', 'KMS-02', 'Botol Plastik 250 ml', U, 'pak (25 botol)', 'botol', 25, 50_000, 100, 25, { category: 'kemasan', supplierId: 'sup-grosir' }),
     olahan('mat-espresso', 'Espresso', U, 'ml', [{ rawMaterialId: 'mat-kopi', amount: 13 }], 40),
     olahan('mat-susucreamer', 'Susu Creamer', U, 'ml', [
       { rawMaterialId: 'mat-uht', amount: 1000 },
@@ -969,6 +984,8 @@ function buildProduk(now: number): KmhAppState {
     recipe('rcp-kopsuren', U, 'Kopsuren', d.materials, [['mat-espresso', 40], ['mat-susucreamer', 120], ['mat-es', 100], ['mat-aren', 20], ['mat-cup', 1]]),
     recipe('rcp-americano', U, 'Es Americano', d.materials, [['mat-espresso', 40], ['mat-es', 150], ['mat-cup', 1]]),
     recipe('rcp-esteh', U, 'Es Teh Manis', d.materials, [['mat-teh', 1], ['mat-gula', 20], ['mat-es', 150], ['mat-cup', 1]]),
+    // Kopsuren botol: dibuat sendiri per botol, disimpan di kulkas paling lama seminggu
+    recipe('rcp-kopsuren-botol', U, 'Kopsuren Botol', d.materials, [['mat-espresso', 40], ['mat-susucreamer', 180], ['mat-aren', 30], ['mat-botol', 1]]),
   ];
   d.catalog = [
     item('cat-kopsuren', 'KD-01', 'Kopsuren (Kopi Susu Gula Aren)', 'Kopsuren', U, 'racikan_resep', 18_000, 'gelas', { recipeId: 'rcp-kopsuren' }),
@@ -976,6 +993,7 @@ function buildProduk(now: number): KmhAppState {
     item('cat-esteh', 'KD-03', 'Es Teh Manis', 'Es Teh', U, 'racikan_resep', 6_000, 'gelas', { recipeId: 'rcp-esteh' }),
     item('cat-keripik', 'KD-04', 'Keripik Pisang 100 g', 'Keripik Pisang', U, 'barang_jadi', 12_000, 'bungkus', { hppMode: 'manual', manualHpp: 8_000, finishedStock: 40 }),
     item('cat-bubuk', 'KD-05', 'Kopi Bubuk 200 g', 'Kopi Bubuk', U, 'barang_jadi', 55_000, 'bungkus', { hppMode: 'manual', manualHpp: 38_000, finishedStock: 12 }),
+    item('cat-botol', 'KD-06', 'Kopsuren Botol 250 ml', 'Kopsuren Botol', U, 'barang_jadi', 25_000, 'botol', { recipeId: 'rcp-kopsuren-botol', autoDeductBom: false, shelfLifeDays: 7 }),
   ];
   d.fixedAssets = [
     { id: 'ast-mesin', name: 'Mesin Espresso dan Grinder', unitId: U, purchasedAt: past(120, now), cost: 6_000_000, usefulLifeMonths: 48 },
@@ -1008,13 +1026,25 @@ function buildProduk(now: number): KmhAppState {
     if ([11, 10, 9].includes(day)) {
       eventDay(sim, day, BAZAR, 'Dina', 15, 22, () => {
         hoursOfDay(sim, dailyCount(sim, day, 30, 1.2), 15, 22).forEach((hm) => {
-          const id = weighted(sim.r, [['cat-kopsuren', 55], ['cat-americano', 15], ['cat-esteh', 30]]);
-          sellAt(sim, day, hm, [{ itemId: id, qty: sim.r() < 0.3 ? 2 : 1, operatorId: 'op-dina' }], randomPayment(sim, 0.4, 0.6), 'Dina');
+          const id = weighted(sim.r, [['cat-kopsuren', 50], ['cat-americano', 15], ['cat-esteh', 25], ['cat-botol', 10]]);
+          const qty = sim.r() < 0.3 ? 2 : 1;
+          if (inStock(d, id, qty, [])) sellAt(sim, day, hm, [{ itemId: id, qty, operatorId: 'op-dina' }], randomPayment(sim, 0.4, 0.6), 'Dina');
         });
       });
     }
     if (day === 9) wasteAt(sim, day, 'material', 'mat-uht', 2000, 'Susu UHT sisa bazar sudah dibuka dan basi', BAZAR);
     if (day === 8) payEvent(sim, day, BAZAR, [['Dina', 2], ['Raka (teman bantu jaga)', 1]]);
+    // Produksi: kopi botol tiap minggu; sebelum bazar, susu creamer dan botolan disiapkan lebih dulu.
+    if (day % 7 === 3) produceAt(sim, day, 6, { kind: 'item', id: 'cat-botol', quantity: 12, location: 'booth', shelfLifeDays: 7 }, 'Dina');
+    if (day === 12) {
+      produceAt(sim, day, 19, { kind: 'material', id: 'mat-susucreamer', quantity: 3150, location: 'basecamp', shelfLifeDays: 7 }, 'Dina');
+      produceAt(sim, day, 20, { kind: 'item', id: 'cat-botol', quantity: 24, location: 'basecamp', shelfLifeDays: 7 }, 'Dina');
+    }
+    if (day === 9) wasteAt(sim, day, 'material', 'mat-susucreamer', 300, 'Sisa susu creamer bazar tidak habis, dibuang', BAZAR);
+    // Pesanan PO kopi botol bulanan: dipesan dan dibayar dulu, diproduksi, lalu diserahkan.
+    if (day === 6) sellAt(sim, day, [10, 0], [{ itemId: 'cat-botol', qty: 30 }], { method: 'transfer', walletId: 'wal-bank', customer: 'Kantor Kelurahan Melati', preorder: true }, 'Dina');
+    if (day === 5) produceAt(sim, day, 6, { kind: 'item', id: 'cat-botol', quantity: 30, location: 'basecamp', shelfLifeDays: 7 }, 'Dina');
+    if (day === 5) deliverAt(sim, day, 9, 'Kantor Kelurahan Melati', 'Dina');
     staffTake(sim, day, 7, dina, [{ itemId: 'cat-kopsuren', qty: 1, staffFree: true }], 'Dina');
     if (day % 6 === 0) staffTake(sim, day, 16, dina, [{ itemId: 'cat-americano', qty: 1, unitPrice: 8_000 }], 'Dina');
     if (day === 20) bill(sim, day, 11, 'listrik_internet_air', U, 450_000, 'Listrik, air, dan internet');
@@ -1029,7 +1059,7 @@ function buildProduk(now: number): KmhAppState {
       const cart: Line[] = [];
       const lines = sim.r() < 0.35 ? 2 : 1;
       for (let i = 0; i < lines; i++) {
-        const id = weighted(sim.r, [['cat-kopsuren', 42], ['cat-americano', 16], ['cat-esteh', 26], ['cat-keripik', 12], ['cat-bubuk', 4]]);
+        const id = weighted(sim.r, [['cat-kopsuren', 40], ['cat-americano', 15], ['cat-esteh', 25], ['cat-keripik', 11], ['cat-bubuk', 4], ['cat-botol', 5]]);
         const qty = id === 'cat-bubuk' ? 1 : sim.r() < 0.3 ? 2 : 1;
         if (inStock(d, id, qty, cart)) cart.push({ itemId: id, qty, operatorId: 'op-dina' });
       }

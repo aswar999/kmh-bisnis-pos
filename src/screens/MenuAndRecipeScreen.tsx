@@ -15,6 +15,8 @@ import { computeOverhead, explainItemCost } from '../utils/overhead';
 import { useRouter } from 'expo-router';
 import { actionProps, ItemAction, OptionsButton, useActionSheet } from '../components/actions';
 import { RestockGoodSheet } from '../components/RestockGoodSheet';
+import { ProductionSheet } from '../components/ProductionSheet';
+import { describeShelf, isProducedGood, shelfStatus } from '../utils/production';
 import { CostExplainSheet } from '../components/CostExplainSheet';
 
 const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
@@ -32,6 +34,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
   const router = useRouter();
   const actionSheet = useActionSheet();
   const [restockItem, setRestockItem] = useState<CatalogMenuItem | null>(null);
+  const [productionItem, setProductionItem] = useState<{ kind: 'item'; id: string } | null>(null);
   const [explain, setExplain] = useState<{ title: string; lines: string[] } | null>(null);
   // Modal penuh hanya ditampilkan setelah pemilik menghitung biaya lainnya
   const overhead = useMemo(() => (state.overheadSettings?.reviewedAt ? computeOverhead(state) : null), [state]);
@@ -165,14 +168,19 @@ export const MenuAndRecipeScreen: React.FC = () => {
           const recipe = state.recipes.find((r) => r.id === item.recipeId);
           const composition = describeComposition(recipe, state.materials);
           const info = resolveMenuItemHppAndRecommendation(item, state.recipes, state.materials);
+          const produced = isProducedGood(item);
+          const shelf = produced ? shelfStatus(state.stockMutations, { kind: 'item', id: item.id, shelfLifeDays: item.shelfLifeDays }) : null;
           const detailLine =
+            (produced
+              ? `Dibuat sendiri, stok ${item.finishedStock} ${item.unitLabel}. Bahan per ${item.unitLabel}: ${composition}${shelf ? `. ${describeShelf(shelf, item.unitLabel)}` : ''}`
+              : '') ||
             composition ||
             (item.kind === 'barang_jadi'
               ? `Produk jadi, stok ${item.finishedStock} ${item.unitLabel}`
               : item.kind === 'jasa_layanan'
               ? 'Jasa, tanpa bahan'
               : 'Komposisi belum diisi');
-          const canRestock = item.kind === 'barang_jadi' && !isReadOnlyViewer;
+          const canRestock = item.kind === 'barang_jadi' && !produced && !isReadOnlyViewer;
           const profitLine = info.hppKnown
             ? `Modal bahan ${formatRp(info.effectiveHpp)}, untung ${overhead ? 'sebelum biaya lain ' : ''}${formatRp(info.grossProfitPerUnit)}${
                 info.marginPercent !== null ? ` (${info.marginPercent}%)` : ''
@@ -192,11 +200,14 @@ export const MenuAndRecipeScreen: React.FC = () => {
             ...(isReadOnlyViewer ? [] : [{ key: 'ubah', label: 'Ubah menu', onPress: () => openEditor(item) }]),
             ...(cost ? [{ key: 'kenapa', label: rugi ? 'Kenapa rugi?' : 'Rincian modal penuh', onPress: openExplain }] : []),
             ...(canRestock ? [{ key: 'belanja', label: 'Catat belanja stok', onPress: () => setRestockItem(item) }] : []),
+            ...(produced && !isReadOnlyViewer
+              ? [{ key: 'produksi', label: 'Catat produksi', onPress: () => setProductionItem({ kind: 'item' as const, id: item.id }) }]
+              : []),
           ];
           const spoken = [
             `${item.name}, ${formatRpLisan(item.sellingPrice)} per ${item.unitLabel}`,
             rugi ? `Rugi ${formatRpLisan(rugi)} per ${item.unitLabel} setelah biaya lain${estimate}` : '',
-            composition ? `Komposisi: ${composition}` : detailLine,
+            produced ? detailLine : composition ? `Komposisi: ${composition}` : detailLine,
             item.active ? '' : 'Tidak tampil di kasir',
           ]
             .filter(Boolean)
@@ -233,7 +244,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
                 <A11yText variant="subheading">{formatRp(item.sellingPrice)}</A11yText>
               </View>
               <A11yText variant="body" style={{ marginTop: 4 }}>
-                {composition ? `= ${composition}` : detailLine}
+                {produced ? detailLine : composition ? `= ${composition}` : detailLine}
               </A11yText>
               {rugi ? (
                 <A11yText variant="caption" bold color={palette.dangerText} style={{ marginTop: 4 }}>
@@ -284,6 +295,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
       </ScrollView>
 
       <RestockGoodSheet item={restockItem} onClose={() => setRestockItem(null)} />
+      <ProductionSheet visible={Boolean(productionItem)} initial={productionItem} onClose={() => setProductionItem(null)} />
       <CostExplainSheet
         title={explain?.title ?? null}
         lines={explain?.lines ?? []}

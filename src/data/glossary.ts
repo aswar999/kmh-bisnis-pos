@@ -55,8 +55,13 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'Bahan olahan',
     meaning:
-      'Bahan yang dibuat dari bahan lain dan tidak disimpan sebagai stok sendiri. Saat menu terjual, yang dipotong adalah stok bahan dasarnya.',
-    example: 'Espresso dibuat dari biji kopi. Saat Kopi Susu terjual, stok biji kopi yang berkurang.',
+      'Disebut juga racikan: bahan yang dibuat dari bahan lain, misalnya espresso dari biji kopi, atau susu cream dari susu UHT dan creamer. Racikan bisa dibuat di tempat saat ada pembeli, atau diproduksi lebih dulu dan disimpan. Saat menu terjual, stok racikan dipakai dulu; bila habis, bahan dasarnya yang dipotong.',
+    example: 'Susu cream diproduksi pagi hari sebelum acara. Saat Kopi Susu terjual, stok susu cream yang berkurang. Bila susu cream habis, stok susu UHT dan creamer yang berkurang.',
+  },
+  {
+    term: 'Batas simpan',
+    meaning:
+      'Berapa hari hasil produksi masih layak dijual, misalnya racikan di kulkas paling lama 7 hari. PeKa mengingatkan bila ada stok yang sudah melewati batas ini, supaya bisa diperiksa dan dicatat di Sisa Barang bila dibuang.',
   },
   {
     term: 'Dompet',
@@ -159,6 +164,11 @@ export const GLOSSARY: GlossaryEntry[] = [
     aka: 'Ambil uang untuk pribadi',
     meaning:
       'Uang usaha yang diambil pemilik untuk keperluan pribadi atau keluarga. Prive bukan biaya usaha, jadi tidak mengurangi laba, tetapi mengurangi modal usaha.',
+  },
+  {
+    term: 'Produksi',
+    meaning:
+      'Membuat racikan atau barang lebih dulu, sebelum ada pembeli. Misalnya susu cream untuk acara, atau kopi botol untuk pesanan. Bahannya berkurang saat produksi dicatat, dan hasilnya punya stok sendiri. Produksi tidak mengubah laba; laba baru terjadi saat hasilnya terjual atau terbuang. Dicatat lewat tombol Catat Produksi di menu Stok.',
   },
   {
     term: 'Piutang',

@@ -1,6 +1,5 @@
 import { CashCategory, CashFlowActivity, CashLedgerEntry, FixedAsset, KmhAppState } from '../types/models';
 import { bookValue, depreciationInPeriod, expenseInPeriod, isActiveSale, prepaidRemaining } from './accounting';
-import { isIntermediateMaterial } from './bom';
 import { resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 
@@ -262,8 +261,8 @@ export function computeSakReportFor(
     .reduce((acc, s) => acc + s.amountPaid, 0);
   const equipmentAssetValue =
     state.equipmentAssetValue + fixedAssets.reduce((acc, a) => acc + bookValue(a, nowIso), 0);
+  // Racikan hasil produksi ikut dihitung, dengan modal rata-rata produksinya.
   const rawMaterialInventory = state.materials
-    .filter((m) => !isIntermediateMaterial(m))
     .reduce(
       (acc, m) => acc + Math.round((m.stockBasecamp + m.stockBooth) * m.costPerRecipeUnit),
       0

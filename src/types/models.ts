@@ -54,10 +54,13 @@ export interface RawMaterial {
   supplierId?: string;
   /**
    * Diisi bila ini BAHAN OLAHAN (mis. Espresso dari biji kopi, Susu Creamer dari UHT + creamer).
-   * Bahan olahan tidak distok; pemakaiannya dipecah ke bahan dasar saat menu terjual.
+   * Bahan olahan bisa diproduksi lebih dulu (lihat utils/production.ts) sehingga punya stok.
+   * Bila stoknya habis, pemakaiannya dipecah ke bahan dasar saat menu terjual.
    */
   madeFrom?: { rawMaterialId: string; amount: number }[];
   batchYield?: number; // hasil jadi dari takaran madeFrom, dalam recipeUnit (mis. 40 ml)
+  /** Batas simpan hasil produksi dalam hari (mis. racikan di kulkas 7 hari). */
+  shelfLifeDays?: number;
 }
 
 export type StockMutationType =
@@ -72,7 +75,11 @@ export type StockMutationType =
   /** Barang jadi dibeli untuk dijual lagi. */
   | 'beli_barang_jadi'
   /** Stok diisi atau diubah langsung (saldo awal, ubah menu, data lama). Tidak masuk laba rugi. */
-  | 'penyesuaian_stok';
+  | 'penyesuaian_stok'
+  /** Bahan terpakai untuk produksi racikan atau barang jadi buatan sendiri. */
+  | 'produksi_bahan'
+  /** Hasil produksi masuk stok. */
+  | 'produksi_hasil';
 
 export interface StockMutation {
   id: string;
@@ -157,6 +164,8 @@ export interface CatalogMenuItem {
   staffPrice?: number;
   /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */
   staffFreePerShift?: number;
+  /** Batas simpan dalam hari, untuk barang jadi buatan sendiri (mis. botolan di kulkas 7 hari). */
+  shelfLifeDays?: number;
 }
 
 // ==================== PILAR 3: KASIR LIVE & PRINTER BLUETOOTH ====================

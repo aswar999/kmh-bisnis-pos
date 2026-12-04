@@ -4,7 +4,6 @@ import { Modal, ScrollView, View } from 'react-native';
 import { A11yButton, A11yCard, A11yChoice, A11yField, A11ySheetBackdrop, A11yText, useAccessibleTheme } from './A11yPrimitives';
 import { useKmhStore } from '../context/KmhStoreContext';
 import { notify } from '../services/a11yFeedback';
-import { isIntermediateMaterial } from '../utils/bom';
 import { formatRp, parseDecimalInput } from '../utils/formatters';
 import { actorName } from '../utils/defaults';
 
@@ -32,7 +31,8 @@ export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; event
       .filter((c) => c.kind === 'barang_jadi' && c.finishedStock > 0)
       .map((c) => ({ key: `item:${c.id}`, name: c.name, label: `${c.name}, stok ${c.finishedStock} ${c.unitLabel}`, unit: c.unitLabel }));
     const mats = state.materials
-      .filter((m) => !isIntermediateMaterial(m) && m.stockBooth + m.stockBasecamp > 0)
+      // Racikan hasil produksi (mis. sisa susu cream) juga bisa dicatat dibuang.
+      .filter((m) => m.stockBooth + m.stockBasecamp > 0)
       .map((m) => ({
         key: `material:${m.id}`,
         name: m.name,

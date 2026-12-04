@@ -61,6 +61,7 @@ import {
 } from '../services/googleSheetsDirectSync';
 import { actorName, DEFAULT_PLACE } from '../utils/defaults';
 import { reconcileStockChange, reconcileStockFull } from '../utils/stockLedger';
+import { allocateRecipeHpp, applyProduction, ProductionPayload } from '../utils/production';
 
 export type { ReportPeriod, SakReportSummary };
 
@@ -174,6 +175,8 @@ interface KmhContextValue {
   addPlannedEvent: (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }) => boolean;
   /** Sisa barang rusak, basi, atau dibuang: stok berkurang, modalnya jadi kerugian (dan beban acara bila ada). */
   recordLeftoverWaste: (p: { kind: 'item' | 'material'; id: string; qty: number; reason: string; eventName?: string; by: string }) => { ok: boolean; message: string };
+  /** Catat Produksi: racikan atau barang jadi buatan sendiri dibuat lebih dulu. */
+  recordProduction: (p: ProductionPayload) => { ok: boolean; message: string };
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
   /** Membatalkan pencairan bagi hasil acara: uangnya dicatat kembali ke dompet asal. */
   cancelEventPayout: (ledgerId: string, recordedBy: string) => void;
@@ -488,8 +491,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       commitState((prev) => {
         // 1. Potong stok barang jadi dan bahan resep. Pesanan baru dipotong saat diserahkan.
-        const stock = payload.isPreorder
-          ? { catalog: prev.catalog, materials: prev.materials, stockMutations: prev.stockMutations }
+        const { recipeCost, ...stock } = payload.isPreorder
+          ? { catalog: prev.catalog, materials: prev.materials, stockMutations: prev.stockMutations, recipeCost: null }
           : deductStockForSale(
               prev,
               saleLines,
@@ -531,10 +534,17 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
         }
 
+        // Modal resep = nilai bahan yang benar-benar terpotong (racikan stok produksi ikut dihitung).
+        let saved = newSale;
+        if (recipeCost !== null) {
+          const lines = allocateRecipeHpp(newSale.lines, prev.catalog, recipeCost);
+          if (lines !== newSale.lines) saved = { ...newSale, lines, totalHpp: lines.reduce((a, l) => a + l.totalHpp, 0) };
+        }
+
         return {
           ...prev,
           ...stock,
-          sales: [newSale, ...prev.sales],
+          sales: [saved, ...prev.sales],
           cashLedger: updatedLedger,
         };
       }, true);
@@ -1430,6 +1440,17 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const recordProduction = useCallback(
+    (p: ProductionPayload): { ok: boolean; message: string } => {
+      const nowIso = new Date().toISOString();
+      const check = applyProduction(stateRef.current, p, nowIso, makeUid);
+      if (!check.ok) return { ok: false, message: check.message };
+      commitState((prev) => applyProduction(prev, p, nowIso, makeUid).state, true);
+      return { ok: true, message: check.message };
+    },
+    [commitState]
+  );
+
   const recordLeftoverWaste = useCallback(
     (p: { kind: 'item' | 'material'; id: string; qty: number; reason: string; eventName?: string; by: string }) => {
       const s = stateRef.current;
@@ -1643,7 +1664,11 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const validIngredients = draft.ingredients.filter(
           (ing) => ing.amount > 0 && prev.materials.some((m) => m.id === ing.rawMaterialId)
         );
-        const usesComposition = draft.kind !== 'barang_jadi' && validIngredients.length > 0;
+        const usesComposition = validIngredients.length > 0;
+        // Barang jadi dengan resep = dibuat sendiri (mis. kopi botol): resepnya dipakai saat
+        // Catat Produksi, bukan saat terjual. Modalnya dari produksi terakhir (rata-rata).
+        const producedGood = draft.kind === 'barang_jadi' && usesComposition;
+        const keepProducedCost = producedGood && existing?.hppMode === 'manual' && (existing?.manualHpp || 0) > 0;
 
         let recipes = prev.recipes;
         let recipeId: string | undefined;
@@ -1683,7 +1708,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (!stillUsed) recipes = prev.recipes.filter((r) => r.id !== existing.recipeId);
         }
 
-        const manualHpp = Math.max(0, Math.round(draft.manualHpp || 0));
+        const manualHpp = keepProducedCost ? (existing?.manualHpp as number) : Math.max(0, Math.round(draft.manualHpp || 0));
         const item: CatalogMenuItem = {
           id: itemId,
           sku: existing?.sku || `MN-${String(prev.catalog.length + 1).padStart(3, '0')}`,
@@ -1692,10 +1717,10 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           unitId: draft.unitId,
           kind: draft.kind,
           sellingPrice: Math.max(0, Math.round(draft.sellingPrice || 0)),
-          hppMode: usesComposition ? 'recipe_auto' : manualHpp > 0 ? 'manual' : 'unset',
+          hppMode: keepProducedCost ? 'manual' : usesComposition ? 'recipe_auto' : manualHpp > 0 ? 'manual' : 'unset',
           manualHpp,
           recipeId,
-          autoDeductBom: usesComposition,
+          autoDeductBom: usesComposition && !producedGood,
           finishedStock:
             draft.kind === 'barang_jadi' ? Math.max(0, Math.round(draft.finishedStock || 0)) : 0,
           minFinishedStock: existing?.minFinishedStock ?? 3,
@@ -1787,6 +1812,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       settleOpeningReceivable,
       addPlannedEvent,
       recordLeftoverWaste,
+      recordProduction,
       saveEventDraft,
       cancelEventPayout,
       addBusinessUnit,
@@ -1839,6 +1865,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       settleOpeningReceivable,
       addPlannedEvent,
       recordLeftoverWaste,
+      recordProduction,
       saveEventDraft,
       cancelEventPayout,
       addBusinessUnit,

@@ -25,6 +25,8 @@ export const MUTATION_LABELS: Record<StockMutation['mutationType'], string> = {
   jual_barang_jadi: 'terjual',
   beli_barang_jadi: 'belanja barang',
   penyesuaian_stok: 'penyesuaian',
+  produksi_bahan: 'terpakai produksi',
+  produksi_hasil: 'hasil produksi',
 };
 
 /** Selisih di bawah ini dianggap sama (pembulatan desimal resep). */

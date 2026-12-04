@@ -42,7 +42,7 @@ function baseState(): KmhAppState {
       manualHpp: 2500, autoDeductBom: false, finishedStock: 0, minFinishedStock: 0, unitLabel: 'botol', operatorSharePercent: 0, active: true,
     },
     {
-      id: 'c1', sku: 'C1', name: 'Es Teh', shortSpokenName: 'Es Teh', unitId: unit, kind: 'menu_racikan', sellingPrice: 5000, hppMode: 'recipe_auto',
+      id: 'c1', sku: 'C1', name: 'Es Teh', shortSpokenName: 'Es Teh', unitId: unit, kind: 'racikan_resep', sellingPrice: 5000, hppMode: 'recipe_auto',
       manualHpp: 0, recipeId: 'r1', autoDeductBom: true, finishedStock: 0, minFinishedStock: 0, unitLabel: 'gelas', operatorSharePercent: 0, active: true,
     },
   ] as KmhAppState['catalog'];

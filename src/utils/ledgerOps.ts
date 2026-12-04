@@ -1,5 +1,5 @@
 import { CashLedgerEntry, KmhAppState, PayableRecord, SaleLineRecord, SaleTransaction, StockMutation } from '../types/models';
-import { explodeMaterialUsage } from './bom';
+import { allocateRecipeHpp, consumeMaterials } from './production';
 import { resolveMenuItemHppAndRecommendation } from './formatters';
 
 /**
@@ -139,7 +139,7 @@ export function deductStockForSale(
   ref: { saleId: string; invoiceNumber: string; by: string },
   nowIso: string,
   makeId: (prefix: string) => string
-): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> {
+): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> & { recipeCost: number } {
   const newMutations: StockMutation[] = [];
   const catalog = prev.catalog.map((cat) => {
     if (cat.kind !== 'barang_jadi') return cat;
@@ -164,6 +164,8 @@ export function deductStockForSale(
     return { ...cat, finishedStock: cat.finishedStock - qty };
   });
 
+  // Bahan resep per bahan langsung (racikan belum dipecah): racikan yang sudah diproduksi
+  // dipakai dulu dari stoknya, kekurangannya dipecah ke bahan dasar.
   const usage = new Map<string, number>();
   lines.forEach((sl) => {
     const cat = prev.catalog.find((c) => c.id === sl.catalogItemId);
@@ -172,46 +174,22 @@ export function deductStockForSale(
     if (!recipe) return;
     const portions = Math.max(1, recipe.yieldPortions || 1);
     recipe.ingredients.forEach((ing) =>
-      explodeMaterialUsage(ing.rawMaterialId, (ing.amount * sl.quantity) / portions, prev.materials, usage)
+      usage.set(ing.rawMaterialId, (usage.get(ing.rawMaterialId) || 0) + (ing.amount * sl.quantity) / portions)
     );
   });
 
-  const materials = prev.materials.map((mat) => {
-    const raw = usage.get(mat.id);
-    if (!raw) return mat;
-    // Dibulatkan 2 desimal sekali, dipakai sama persis untuk stok dan catatan mutasinya.
-    const usedQty = Math.round(raw * 100) / 100;
-    if (usedQty <= 0) return mat;
-    const other: 'booth' | 'basecamp' = stockSource === 'booth' ? 'basecamp' : 'booth';
-    const level = (loc: 'booth' | 'basecamp') => Math.max(0, loc === 'booth' ? mat.stockBooth : mat.stockBasecamp);
-    const fromFirst = Math.min(level(stockSource), usedQty);
-    // Kekurangan diambil dari tempat lain. Bila masih kurang, sisanya tetap dicatat di tempat
-    // jualan (stok jadi minus), supaya modal di nota sama dengan nilai stok yang terpotong.
-    const fromOther = Math.min(level(other), Math.round((usedQty - fromFirst) * 100) / 100);
-    const short = Math.round((usedQty - fromFirst - fromOther) * 100) / 100;
-    const take = { [stockSource]: fromFirst + short, [other]: fromOther } as Record<'booth' | 'basecamp', number>;
-    (['booth', 'basecamp'] as const).forEach((loc) => {
-      const q = take[loc];
-      if (q <= 0) return;
-      newMutations.push({
-        id: makeId('mut'),
-        createdAt: nowIso,
-        rawMaterialId: mat.id,
-        rawMaterialName: mat.name,
-        mutationType: 'pakai_kasir_resep',
-        quantityRecipeUnit: -q,
-        recipeUnit: mat.recipeUnit,
-        totalCostImpact: Math.round(q * mat.costPerRecipeUnit),
-        location: loc,
-        note: `Pemakaian resep otomatis Nota ${ref.invoiceNumber}`,
-        recordedBy: ref.by,
-        referenceId: ref.saleId,
-      });
-    });
-    return { ...mat, stockBooth: mat.stockBooth - take.booth, stockBasecamp: mat.stockBasecamp - take.basecamp };
+  const used = consumeMaterials(prev.materials, usage, stockSource, {
+    nowIso,
+    by: ref.by,
+    makeId,
+    mutationType: 'pakai_kasir_resep',
+    note: `Pemakaian resep otomatis Nota ${ref.invoiceNumber}`,
+    referenceId: ref.saleId,
   });
+  newMutations.push(...used.mutations);
+  const materials = used.materials;
 
-  return { catalog, materials, stockMutations: [...newMutations, ...prev.stockMutations] };
+  return { catalog, materials, stockMutations: [...newMutations, ...prev.stockMutations], recipeCost: used.cost };
 }
 
 /**
@@ -227,13 +205,15 @@ export function applyMarkDelivered(
 ): KmhAppState {
   const sale = prev.sales.find((s) => s.id === saleId);
   if (!sale || sale.voidedAt || isDelivered(sale)) return prev;
-  const stock = deductStockForSale(prev, sale.lines, sale.stockSource, { saleId: sale.id, invoiceNumber: sale.invoiceNumber, by }, nowIso, makeId);
-  const lines = sale.lines.map((l) => {
+  const { recipeCost, ...stock } = deductStockForSale(prev, sale.lines, sale.stockSource, { saleId: sale.id, invoiceNumber: sale.invoiceNumber, by }, nowIso, makeId);
+  const estimated = sale.lines.map((l) => {
     const cat = prev.catalog.find((c) => c.id === l.catalogItemId);
     if (!cat) return l;
     const hpp = resolveMenuItemHppAndRecommendation(cat, prev.recipes, prev.materials);
     return { ...l, effectiveUnitHpp: hpp.effectiveHpp, hppKnown: hpp.hppKnown, totalHpp: hpp.hppKnown ? hpp.effectiveHpp * l.quantity : 0 };
   });
+  // Modal resep = nilai bahan yang benar-benar terpotong saat diserahkan.
+  const lines = allocateRecipeHpp(estimated, prev.catalog, recipeCost);
   return {
     ...prev,
     ...stock,
