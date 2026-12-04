@@ -4,6 +4,7 @@ import { Image, Linking, ScrollView } from 'react-native';
 
 import { A11yButton, A11yCard, A11yText, useAccessibleTheme } from '../../components/A11yPrimitives';
 import { useKmhStore } from '../../context/KmhStoreContext';
+import { NotificationSettingsScreen } from '../../components/NotificationSettingsScreen';
 import { TabScreen } from '../../components/TabScreen';
 import { PEKA_TAGLINE } from '../../data/brand';
 import { settingsTitle } from '../../data/settingsSections';
@@ -45,7 +46,11 @@ function Tentang() {
           {PEKA_TAGLINE}
         </A11yText>
         <A11yText color={palette.textSecondary}>
-          Versi {Application.nativeApplicationVersion ?? '-'} (build {Application.nativeBuildVersion ?? '-'})
+          Versi {Application.nativeApplicationVersion ?? '-'} beta (build {Application.nativeBuildVersion ?? '-'})
+        </A11yText>
+        <A11yText color={palette.textSecondary} style={{ marginTop: 8 }}>
+          PeKa masih dalam masa beta. Tampilan dan cara pakainya masih bisa berubah. Saran dan keluhan bisa dikirim lewat
+          Pengaturan, Tiket Bantuan.
         </A11yText>
       </A11yCard>
       <A11yCard>
@@ -151,6 +156,10 @@ export default function PengaturanBagian() {
       <Stack.Screen options={{ title }} />
       {bagian === 'tentang' ? (
         <Tentang />
+      ) : bagian === 'notifikasi' ? (
+        <TabScreen>
+          <NotificationSettingsScreen />
+        </TabScreen>
       ) : SECTIONS.includes(bagian as SettingsSection) ? (
         <TabScreen>
           <PrinterAndCloudScreen section={bagian as SettingsSection} />

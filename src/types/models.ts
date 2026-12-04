@@ -197,6 +197,8 @@ export interface SaleLineRecord extends CartLine {
   subtotal: number;
   totalHpp: number;
   operatorShareAmount: number;
+  /** Bagian diskon nota untuk baris ini. Kosong pada nota lama: dibagi menurut subtotal. */
+  discount?: number;
 }
 
 export interface DebtInstallment {
@@ -218,6 +220,10 @@ export interface SaleTransaction {
   lines: SaleLineRecord[];
   subtotal: number;
   discountAmount: number;
+  /** Nama promo atau diskon, mis. "Promo Pelajar". Kosong = diskon tanpa nama. */
+  discountLabel?: string;
+  /** Promo tersimpan yang dipakai, bila ada. */
+  promoId?: string;
   totalAmount: number;
   totalHpp: number;
   hasUnsetHppItems: boolean;
@@ -339,6 +345,8 @@ export interface CashLedgerEntry {
   eventName?: string;
   /** Foto bukti transaksi (nota, kuitansi): uri file di folder aplikasi. */
   attachments?: string[];
+  /** Kapan catatan ini benar-benar dibuat, bila tanggal kejadiannya (createdAt) diisi mundur. */
+  recordedAt?: string;
   syncedToSheets?: boolean;
 }
 
@@ -367,6 +375,20 @@ export interface PayableRecord {
   status: 'belum_lunas' | 'lunas';
   /** Utang yang sudah ada saat mulai memakai PeKa (dari Saldo Awal). */
   opening?: boolean;
+  /**
+   * Biaya yang belum dibayar (mis. kabel sealer dipesan, dibayar saat datang). Biayanya diakui
+   * pada tanggal kejadian; pembayarannya nanti hanya melunasi utang, bukan biaya lagi.
+   */
+  expense?: {
+    activity: CashFlowActivity;
+    category: CashCategory;
+    eventName?: string;
+    oneOff?: boolean;
+    attachments?: string[];
+  };
+  recordedBy?: string;
+  /** Kapan catatan ini benar-benar dibuat, bila tanggal kejadiannya diisi mundur. */
+  recordedAt?: string;
 }
 
 /** Piutang pelanggan yang sudah ada saat mulai memakai PeKa (tanpa nota di aplikasi). */
@@ -450,6 +472,38 @@ export interface KmhAppState {
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
   /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */
   eventDrafts?: Record<string, import('../utils/eventShare').EventDraft>;
+  /** Diskon dan promo yang disimpan, supaya kasir tinggal memilih. */
+  promos?: Promo[];
+  /**
+   * Bagi hasil terapis atau barista saat ada diskon:
+   * harga_normal = dihitung dari harga sebelum diskon (diskon ditanggung usaha),
+   * diterima = dihitung dari uang yang diterima (diskon ditanggung bersama). Kosong = harga_normal.
+   */
+  discountShareBasis?: DiscountShareBasis;
+}
+
+export type DiscountShareBasis = 'harga_normal' | 'diterima';
+
+/**
+ * Cara menghitung diskon:
+ * - persen: persen dari harga barang yang ikut promo
+ * - rupiah: potongan sekali per nota
+ * - rupiah_per_barang: potongan untuk setiap barang yang ikut promo
+ */
+export type DiscountKind = 'persen' | 'rupiah' | 'rupiah_per_barang';
+
+export interface Promo {
+  id: string;
+  name: string;
+  kind: DiscountKind;
+  /** Persen (0 sampai 100) atau rupiah, menurut jenisnya. */
+  value: number;
+  /** Menu yang ikut promo. Kosong = semua menu. */
+  itemIds?: string[];
+  /** Untuk diskon persen: potongan paling banyak per nota. Kosong = tanpa batas. */
+  maxDiscount?: number;
+  active: boolean;
+  createdAt: string;
 }
 
 export interface PlannedEvent {

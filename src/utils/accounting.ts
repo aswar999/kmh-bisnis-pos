@@ -1,4 +1,35 @@
-import { CashLedgerEntry, FixedAsset, SaleTransaction } from '../types/models';
+import { CashLedgerEntry, FixedAsset, KmhAppState, SaleTransaction } from '../types/models';
+
+/**
+ * Biaya yang belum dibayar, dalam bentuk catatan uang keluar semu. Tidak memengaruhi saldo dompet
+ * maupun arus kas; hanya dipakai saat menghitung biaya (laba rugi, laba acara, biaya bulanan).
+ */
+export function accruedExpenseEntries(state: Pick<KmhAppState, 'payables'>): CashLedgerEntry[] {
+  return state.payables
+    .filter((p) => p.expense)
+    .map((p) => ({
+      id: `utang-${p.id}`,
+      createdAt: p.createdAt,
+      direction: 'out' as const,
+      activity: p.expense!.activity,
+      category: p.expense!.category,
+      unitId: p.unitId,
+      walletId: '',
+      amount: p.totalAmount,
+      description: `${p.description} (utang ke ${p.creditorName})`,
+      referenceId: p.id,
+      recordedBy: p.recordedBy || '',
+      oneOff: p.expense!.oneOff,
+      eventName: p.expense!.eventName,
+      attachments: p.expense!.attachments,
+    }));
+}
+
+/** Catatan uang ditambah biaya yang belum dibayar: dipakai untuk menghitung biaya, bukan saldo. */
+export function expenseLedger(state: Pick<KmhAppState, 'payables' | 'cashLedger'>): CashLedgerEntry[] {
+  const accrued = accruedExpenseEntries(state);
+  return accrued.length ? [...state.cashLedger, ...accrued] : state.cashLedger;
+}
 
 /** Nota yang dibatalkan tidak dihitung di omzet, HPP, bagi hasil, maupun piutang. */
 export function isActiveSale(sale: SaleTransaction): boolean {

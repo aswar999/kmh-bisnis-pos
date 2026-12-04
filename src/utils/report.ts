@@ -1,7 +1,8 @@
 import { CashCategory, CashFlowActivity, CashLedgerEntry, FixedAsset, KmhAppState } from '../types/models';
-import { bookValue, depreciationInPeriod, expenseInPeriod, isActiveSale, prepaidRemaining } from './accounting';
+import { bookValue, depreciationInPeriod, expenseInPeriod, expenseLedger, isActiveSale, prepaidRemaining } from './accounting';
 import { resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
+import { saleLineDiscounts } from './promo';
 
 /** Rentang waktu laporan. `from`/`to` ISO; kosong = tanpa batas. */
 export interface ReportPeriod {
@@ -37,6 +38,8 @@ export interface SakReportSummary {
   totalDiscounts: number;
   /** Bagian dari totalDiscounts: selisih harga karyawan dari harga biasa. */
   staffPriceDiscounts: number;
+  /** Bagian dari totalDiscounts: potongan per nama promo atau diskon (tanpa harga karyawan). */
+  discountsByLabel: { label: string; amount: number }[];
   /** Modal jatah gratis karyawan: biaya karyawan, bukan penjualan dan bukan HPP. */
   staffAllowanceCost: number;
   netRevenue: number;
@@ -103,6 +106,7 @@ export function computeSakReportFor(
   let grossRevenue = 0;
   let totalDiscounts = 0;
   let staffPriceDiscounts = 0;
+  const discountByLabel = new Map<string, number>();
   let staffAllowanceCost = 0;
   let soldItemsHpp = 0;
   let operatorShareExpense = 0;
@@ -116,7 +120,6 @@ export function computeSakReportFor(
         : sale.lines.filter((l) => l.unitId === unitFilter);
       if (matchingLines.length === 0) return;
 
-      const sub = matchingLines.reduce((acc, l) => acc + l.subtotal, 0);
       matchingLines.forEach((l) => {
         if (l.staffFree) {
           // Jatah gratis karyawan: bukan penjualan; modalnya biaya karyawan.
@@ -128,8 +131,14 @@ export function computeSakReportFor(
         staffPriceDiscounts += (list - l.unitPrice) * l.quantity;
         soldItemsHpp += l.totalHpp;
       });
-      if (sale.subtotal > 0 && sale.discountAmount > 0) {
-        totalDiscounts += Math.round((sale.discountAmount * sub) / sale.subtotal);
+      if (sale.discountAmount > 0) {
+        const shares = saleLineDiscounts(sale);
+        const part = sale.lines.reduce((acc, l, i) => acc + (matchingLines.includes(l) ? shares[i] : 0), 0);
+        if (part > 0) {
+          totalDiscounts += part;
+          const label = sale.discountLabel?.trim() || 'Diskon tanpa nama';
+          discountByLabel.set(label, (discountByLabel.get(label) || 0) + part);
+        }
       }
       operatorShareExpense += matchingLines.reduce((acc, l) => acc + l.operatorShareAmount, 0);
       if (matchingLines.some((l) => !l.hppKnown)) {
@@ -163,7 +172,7 @@ export function computeSakReportFor(
 
   const nowIso = new Date().toISOString();
   const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
-  const expenseEntries = state.cashLedger.filter(
+  const expenseEntries = expenseLedger(state).filter(
     (c) =>
       c.direction === 'out' &&
       c.activity === 'operasi' &&
@@ -318,6 +327,9 @@ export function computeSakReportFor(
     grossRevenue,
     totalDiscounts,
     staffPriceDiscounts,
+    discountsByLabel: [...discountByLabel.entries()]
+      .map(([label, amount]) => ({ label, amount }))
+      .sort((a, b) => b.amount - a.amount),
     staffAllowanceCost,
     netRevenue,
     soldItemsHpp,
@@ -402,7 +414,6 @@ export function reportLineDetails(
         const lines = isAll ? sale.lines : sale.lines.filter((l) => l.unitId === unitFilter);
         if (lines.length === 0) return;
         let amount = 0;
-        const sub = lines.reduce((acc, l) => acc + l.subtotal, 0);
         lines.forEach((l) => {
           const list = l.listPrice && l.listPrice > l.unitPrice ? l.listPrice : l.unitPrice;
           if (key === 'staffAllowanceCost' && l.staffFree) amount += l.totalHpp;
@@ -412,8 +423,9 @@ export function reportLineDetails(
           if (key === 'soldItemsHpp') amount += l.totalHpp;
         });
         if (key === 'operatorShareExpense') amount = lines.reduce((acc, l) => acc + l.operatorShareAmount, 0);
-        if (key === 'totalDiscounts' && sale.subtotal > 0 && sale.discountAmount > 0) {
-          amount += Math.round((sale.discountAmount * sub) / sale.subtotal);
+        if (key === 'totalDiscounts' && sale.discountAmount > 0) {
+          const shares = saleLineDiscounts(sale);
+          amount += sale.lines.reduce((acc, l, i) => acc + (lines.includes(l) ? shares[i] : 0), 0);
         }
         if (amount === 0) return;
         const who = sale.customerName ? `, ${sale.customerName}` : sale.staffName ? `, karyawan ${sale.staffName}` : '';
@@ -442,7 +454,7 @@ export function reportLineDetails(
   const ledgerRow = (c: CashLedgerEntry, amount: number): ReportDetailRow => ({ id: c.id, date: c.createdAt, label: c.description, amount });
 
   if (key === 'operatingExpenses') {
-    state.cashLedger
+    expenseLedger(state)
       .filter(
         (c) =>
           c.direction === 'out' &&

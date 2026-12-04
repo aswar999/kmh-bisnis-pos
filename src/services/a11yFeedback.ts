@@ -8,6 +8,8 @@ export interface NoticeMessage {
   id: number;
   message: string;
   tone: NoticeTone;
+  /** Tetap tampil sampai ditutup, seperti pesan gagal (mis. ada pembaruan aplikasi). */
+  sticky?: boolean;
 }
 
 let noticeListener: ((n: NoticeMessage) => void) | null = null;
@@ -47,13 +49,13 @@ const TONE_CUE: Record<NoticeTone, Cue | null> = {
  * Hasil tindakan: tampil di layar, diumumkan ke pembaca layar, lalu bersuara dan bergetar
  * (seperti Notice di infiApp). Pesan gagal tetap tampil sampai ditutup.
  */
-export function notify(message: string, tone: NoticeTone = 'info', sound?: Cue | false): void {
+export function notify(message: string, tone: NoticeTone = 'info', sound?: Cue | false, opts?: { sticky?: boolean }): void {
   if (!message) return;
   const play = sound === undefined ? TONE_CUE[tone] : sound;
   // Suara dulu, baru pengumuman, supaya ucapan TalkBack tidak terpotong.
   if (play) cue(play);
   announceShort(message);
-  noticeListener?.({ id: ++noticeSeq, message, tone });
+  noticeListener?.({ id: ++noticeSeq, message, tone, sticky: opts?.sticky });
 }
 
 export async function triggerHaptic(

@@ -13,7 +13,9 @@ import {
   KmhAppState,
   OverheadSettings,
   PaymentMethod,
+  DiscountShareBasis,
   PrinterSettings,
+  Promo,
   RawMaterial,
   RecipeSop,
   SaleLineRecord,
@@ -62,6 +64,7 @@ import {
 import { actorName, DEFAULT_PLACE } from '../utils/defaults';
 import { reconcileStockChange, reconcileStockFull } from '../utils/stockLedger';
 import { allocateRecipeHpp, applyProduction, ProductionPayload } from '../utils/production';
+import { saleLineDiscounts, shareBaseAmount } from '../utils/promo';
 
 export type { ReportPeriod, SakReportSummary };
 
@@ -69,6 +72,10 @@ export type { ReportPeriod, SakReportSummary };
 interface CheckoutPayload {
   lines: CartLine[];
   discountAmount: number;
+  /** Bagian diskon tiap baris (urutannya sama dengan lines). Kosong = dibagi menurut subtotal. */
+  lineDiscounts?: number[];
+  discountLabel?: string;
+  promoId?: string;
   paymentMethod: PaymentMethod;
   walletId: string;
   amountPaid: number;
@@ -152,6 +159,8 @@ interface KmhContextValue {
     oneOff?: boolean; // biaya sekali bayar: tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain
     eventName?: string; // biaya untuk acara tertentu
     attachments?: string[]; // foto bukti transaksi
+    occurredAt?: string; // tanggal kejadian bila dicatat mundur (ISO); kosong = sekarang
+    unpaid?: { creditorName: string }; // biaya belum dibayar: dicatat sebagai utang, bukan uang keluar
   }) => void;
   /** Menambah atau mengganti foto bukti pada catatan uang yang sudah ada. */
   setEntryAttachments: (entryId: string, attachments: string[]) => void;
@@ -185,6 +194,12 @@ interface KmhContextValue {
   setMaterialMinStock: (materialId: string, qty: number) => void;
   /** Catat Produksi: racikan atau barang jadi buatan sendiri dibuat lebih dulu. */
   recordProduction: (p: ProductionPayload) => { ok: boolean; message: string };
+  /** Simpan promo baru (tanpa id) atau ubah promo yang ada. */
+  savePromo: (p: Omit<Promo, 'id' | 'createdAt'> & { id?: string }) => void;
+  /** Hapus promo. Nota lama tetap menyimpan nama promonya. */
+  deletePromo: (id: string) => void;
+  /** Cara menghitung bagi hasil saat ada diskon, untuk nota berikutnya. */
+  setDiscountShareBasis: (basis: DiscountShareBasis) => void;
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
   /** Membatalkan pencairan bagi hasil acara: uangnya dicatat kembali ke dompet asal. */
   cancelEventPayout: (ledgerId: string, recordedBy: string) => void;
@@ -419,24 +434,31 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     (payload: CheckoutPayload): SaleTransaction => {
       const nowIso = new Date().toISOString();
       const grossSubtotal = payload.lines.reduce((acc, ln) => acc + ln.unitPrice * ln.quantity, 0);
-      const discount = Math.min(
-        grossSubtotal,
-        Math.max(0, Math.round(payload.discountAmount || 0))
-      );
-      const saleLines: SaleLineRecord[] = payload.lines.map((ln) => {
+      // Bagian diskon tiap baris: dari promo yang dipilih, atau dibagi menurut subtotal.
+      const givenLines =
+        payload.lineDiscounts && payload.lineDiscounts.length === payload.lines.length
+          ? payload.lines.map((ln, i) => Math.min(ln.unitPrice * ln.quantity, Math.max(0, Math.round(payload.lineDiscounts![i] || 0))))
+          : null;
+      const discount = givenLines
+        ? givenLines.reduce((a, x) => a + x, 0)
+        : Math.min(grossSubtotal, Math.max(0, Math.round(payload.discountAmount || 0)));
+      const lineDiscounts =
+        givenLines ??
+        saleLineDiscounts({ discountAmount: discount, lines: payload.lines.map((ln) => ({ subtotal: ln.unitPrice * ln.quantity })) as SaleLineRecord[] });
+      const saleLines: SaleLineRecord[] = payload.lines.map((ln, i) => {
         const subtotal = ln.unitPrice * ln.quantity;
         const totalHpp = ln.hppKnown ? ln.effectiveUnitHpp * ln.quantity : 0;
-        // Bagi hasil dihitung dari uang yang benar-benar diterima: diskon nota dibagi
-        // proporsional ke tiap baris sebelum persentase bagi hasil diterapkan.
-        const lineDiscount = grossSubtotal > 0 ? (discount * subtotal) / grossSubtotal : 0;
+        // Bagi hasil dari harga normal atau dari uang yang diterima, mengikuti pengaturan usaha.
+        const lineDiscount = lineDiscounts[i] || 0;
         const operatorShareAmount = Math.round(
-          ((subtotal - lineDiscount) * (ln.operatorSharePercent || 0)) / 100
+          (shareBaseAmount(subtotal, lineDiscount, stateRef.current.discountShareBasis) * (ln.operatorSharePercent || 0)) / 100
         );
         return {
           ...ln,
           subtotal,
           totalHpp,
           operatorShareAmount,
+          ...(discount > 0 ? { discount: lineDiscount } : {}),
         };
       });
 
@@ -465,6 +487,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lines: saleLines,
         subtotal,
         discountAmount: discount,
+        discountLabel: discount > 0 ? payload.discountLabel?.trim() || undefined : undefined,
+        promoId: discount > 0 ? payload.promoId : undefined,
         totalAmount,
         totalHpp,
         hasUnsetHppItems,
@@ -1085,13 +1109,46 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       oneOff?: boolean;
       eventName?: string;
       attachments?: string[];
+      occurredAt?: string;
+      unpaid?: { creditorName: string };
     }) => {
       const cleanAmount = Math.max(0, Math.round(params.amount || 0));
       if (cleanAmount <= 0) return;
-      const nowIso = new Date().toISOString();
-      const { usefulLifeMonths, ...entryParams } = params;
+      const recordedNow = new Date().toISOString();
+      // Tanggal kejadian tidak boleh di masa depan. Bila diisi mundur, waktu pencatatan disimpan juga.
+      const backdated = params.occurredAt && params.occurredAt < recordedNow ? params.occurredAt : undefined;
+      const nowIso = backdated || recordedNow;
+      const { usefulLifeMonths, occurredAt: _occurredAt, unpaid, ...entryParams } = params;
       const ledgerId = makeUid('led');
       const isAssetPurchase = params.direction === 'out' && params.category === 'pembelian_alat_aset';
+      if (unpaid && params.direction === 'out' && !isAssetPurchase) {
+        commitState((prev) => ({
+          ...prev,
+          payables: [
+            {
+              id: makeUid('pay'),
+              createdAt: nowIso,
+              creditorName: unpaid.creditorName.trim() || 'Penjual',
+              unitId: params.unitId,
+              description: params.description,
+              totalAmount: cleanAmount,
+              paidAmount: 0,
+              status: 'belum_lunas',
+              expense: {
+                activity: params.activity,
+                category: params.category,
+                eventName: params.eventName,
+                oneOff: params.oneOff,
+                attachments: params.attachments,
+              },
+              recordedBy: params.recordedBy,
+              recordedAt: backdated ? recordedNow : undefined,
+            },
+            ...prev.payables,
+          ],
+        }), true);
+        return;
+      }
       commitState((prev) => ({
         ...prev,
         // Pembelian alat dicatat sebagai aset tetap yang disusutkan, bukan beban sekaligus.
@@ -1115,6 +1172,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             createdAt: nowIso,
             ...entryParams,
             amount: cleanAmount,
+            recordedAt: backdated ? recordedNow : undefined,
             syncedToSheets: false,
           },
           ...prev.cashLedger,
@@ -1471,6 +1529,41 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...prev,
         materials: prev.materials.map((m) => (m.id === materialId ? { ...m, minStockAlert: Math.max(0, qty) } : m)),
       }), true);
+    },
+    [commitState]
+  );
+
+  const savePromo = useCallback(
+    (p: Omit<Promo, 'id' | 'createdAt'> & { id?: string }) => {
+      const clean: Omit<Promo, 'id' | 'createdAt'> = {
+        name: p.name.trim(),
+        kind: p.kind,
+        value: Math.max(0, p.value),
+        itemIds: p.itemIds && p.itemIds.length ? p.itemIds : undefined,
+        maxDiscount: p.kind === 'persen' && p.maxDiscount && p.maxDiscount > 0 ? Math.round(p.maxDiscount) : undefined,
+        active: p.active,
+      };
+      commitState((prev) => {
+        const list = prev.promos || [];
+        const promos = p.id
+          ? list.map((x) => (x.id === p.id ? { ...x, ...clean } : x))
+          : [...list, { ...clean, id: makeUid('promo'), createdAt: new Date().toISOString() }];
+        return { ...prev, promos };
+      }, true);
+    },
+    [commitState]
+  );
+
+  const setDiscountShareBasis = useCallback(
+    (basis: DiscountShareBasis) => {
+      commitState((prev) => ({ ...prev, discountShareBasis: basis }), true);
+    },
+    [commitState]
+  );
+
+  const deletePromo = useCallback(
+    (id: string) => {
+      commitState((prev) => ({ ...prev, promos: (prev.promos || []).filter((x) => x.id !== id) }), true);
     },
     [commitState]
   );
@@ -1848,6 +1941,9 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,
+      savePromo,
+      deletePromo,
+      setDiscountShareBasis,
       setMaterialMinStock,
       updateOrderSchedule,
       saveEventDraft,
@@ -1903,6 +1999,9 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,
+      savePromo,
+      deletePromo,
+      setDiscountShareBasis,
       setMaterialMinStock,
       updateOrderSchedule,
       saveEventDraft,

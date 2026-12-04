@@ -9,12 +9,14 @@ import {
   A11yCard,
   A11yChoice,
   A11yField,
+  A11ySwitchRow,
   A11yText,
   useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
 import { CashCategory, CashFlowActivity, CashLedgerEntry, SaleTransaction } from '../types/models';
-import { actionProps, ItemAction, OptionsButton, runAction, useActionSheet, useDuplicateHidden } from '../components/actions';
+import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden } from '../components/actions';
 import { isDelivered } from '../utils/ledgerOps';
-import { listPlaces, profitByPlace } from '../utils/eventShare';
+import { listPlaces, parseDayInput, profitByPlace } from '../utils/eventShare';
+import { dueDateFromToday } from '../utils/orders';
 import { checkEquity } from '../utils/openingBalances';
 import type { ReportLineKey } from '../utils/report';
 import { ReportDetailSheet } from '../components/ReportDetailSheet';
@@ -130,7 +132,9 @@ export const FinanceAndSakScreen: React.FC = () => {
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
-  const ledgerPage = usePaged(state.cashLedger);
+  // Urut menurut tanggal kejadian, supaya catatan yang diisi mundur tampil di tempatnya.
+  const ledgerSorted = useMemo(() => [...state.cashLedger].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [state.cashLedger]);
+  const ledgerPage = usePaged(ledgerSorted);
   const actionSheet = useActionSheet();
   const [detail, setDetail] = useState<{ key: ReportLineKey; title: string } | null>(null);
   const openDetail = (key: ReportLineKey, title: string) => setDetail({ key, title });
@@ -164,6 +168,12 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [oneOff, setOneOff] = useState(false);
   /** Biaya untuk acara tertentu (bazar, pernikahan): dipakai di Bagi Hasil Acara. */
   const [cashEventName, setCashEventName] = useState('');
+  /** Tanggal kejadian: hari ini, kemarin, atau diketik. */
+  const [cashDateChoice, setCashDateChoice] = useState<'0' | '1' | 'lain'>('0');
+  const [cashDateText, setCashDateText] = useState('');
+  /** Biaya belum dibayar: dicatat sebagai utang ke penjualnya. */
+  const [cashUnpaid, setCashUnpaid] = useState(false);
+  const [cashCreditor, setCashCreditor] = useState('');
   const eventNames = useMemo(() => listPlaces(state).slice(0, 8).map((p) => p.name), [state]);
   const byPlace = useMemo(() => profitByPlace(state, period), [state, period]);
   const isOneOff = cashModalDir === 'out' && oneOff && MAYBE_ONE_OFF.includes(cashCategory);
@@ -246,11 +256,36 @@ export const FinanceAndSakScreen: React.FC = () => {
     setCoversMonths(1);
     setCashDescInput('');
     setCashPhotos([]);
+    setCashDateChoice('0');
+    setCashDateText('');
+    setCashUnpaid(false);
+    setCashCreditor('');
   };
+
+  const canBeUnpaid = cashModalDir === 'out' && cashActivity === 'operasi' && cashCategory !== 'pembelian_alat_aset';
+  const unpaidOn = canBeUnpaid && cashUnpaid;
 
   const handleSaveCashEntry = () => {
     if (!cashModalDir) return;
     const amt = parseInt(cashAmountInput.replace(/\D/g, '') || '0', 10);
+    // Tanggal kejadian: kosong = sekarang. Tidak boleh setelah hari ini.
+    let occurredAt: string | undefined;
+    if (cashDateChoice === '1') occurredAt = dueDateFromToday(-1);
+    if (cashDateChoice === 'lain') {
+      occurredAt = parseDayInput(cashDateText);
+      if (!occurredAt) {
+        notify('Tanggal kejadian belum sesuai. Tulis seperti 03-12-2026.', 'error');
+        return;
+      }
+      if (occurredAt.slice(0, 10) > dueDateFromToday(0).slice(0, 10)) {
+        notify('Tanggal kejadian tidak boleh setelah hari ini', 'error');
+        return;
+      }
+    }
+    if (unpaidOn && !cashCreditor.trim()) {
+      notify('Isi nama penjual atau bengkel yang belum dibayar', 'error');
+      return;
+    }
     if (cashCategory === 'cicilan_pinjaman') {
       const interest = parseInt(interestInput.replace(/\D/g, '') || '0', 10);
       if (amt <= 0 && interest <= 0) {
@@ -265,7 +300,7 @@ export const FinanceAndSakScreen: React.FC = () => {
         return;
       }
       const desc = cashDescInput.trim() || 'Cicilan pinjaman';
-      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId, recordedBy: actorName(state) };
+      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId, recordedBy: actorName(state), occurredAt };
       if (amt > 0) addManualCashEntry({ ...base, activity: 'pendanaan', category: 'cicilan_pinjaman', amount: amt, description: `${desc} (pokok)` });
       if (interest > 0) addManualCashEntry({ ...base, activity: 'operasi', category: 'bunga_pinjaman', amount: interest, description: `${desc} (bunga)` });
       setCashModalDir(null);
@@ -291,13 +326,19 @@ export const FinanceAndSakScreen: React.FC = () => {
       oneOff: isOneOff || undefined,
       eventName: cashModalDir === 'out' && cashActivity === 'operasi' && cashEventName ? cashEventName : undefined,
       attachments: cashPhotos.length ? cashPhotos : undefined,
+      occurredAt,
+      unpaid: unpaidOn ? { creditorName: cashCreditor } : undefined,
     });
     setCashPhotos([]);
     setCoversMonths(1);
     setOneOff(false);
     setCashModalDir(null);
     notify(
-      cashModalDir === 'in' ? 'Uang masuk berhasil dicatat' : 'Uang keluar berhasil dicatat',
+      unpaidOn
+        ? `Biaya dicatat sebagai utang ke ${cashCreditor.trim()}. Lunasi nanti di daftar Utang Belum Dibayar.`
+        : cashModalDir === 'in'
+        ? 'Uang masuk berhasil dicatat'
+        : 'Uang keluar berhasil dicatat',
       'success',
       'saved'
     );
@@ -325,15 +366,17 @@ export const FinanceAndSakScreen: React.FC = () => {
     },
   ];
 
-  const payableAction = (id: string, name: string, amount: number): ItemAction => ({
-    key: 'lunasi',
-    label: 'Lunasi dari bank usaha',
-    confirm: `Catat pembayaran ${formatRp(amount)} ke ${name} dari rekening bank usaha?`,
-    onPress: () => {
-      settleSupplierPayable(id, amount, walletIdOfType(state.wallets, 'bank'));
-      notify('Utang berhasil dilunasi', 'success', 'saved');
-    },
-  });
+  /** Lunasi utang dari dompet mana pun: satu tindakan per dompet. */
+  const payableActions = (id: string, name: string, amount: number): ItemAction[] =>
+    state.wallets.map((w) => ({
+      key: `lunasi-${w.id}`,
+      label: `Lunasi dari ${w.name}`,
+      confirm: `Catat pembayaran ${formatRp(amount)} ke ${name} dari ${w.name}?`,
+      onPress: () => {
+        settleSupplierPayable(id, amount, w.id);
+        notify(`Utang ke ${name} dilunasi dari ${w.name}`, 'success', 'saved');
+      },
+    }));
 
   const handlePrintFinancialReport = async () => {
     const unitTitle =
@@ -515,6 +558,9 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
             <LedgerRow label="Pendapatan Kotor" value={formatRp(report.grossRevenue)} onOpen={() => openDetail('grossRevenue', 'Pendapatan Kotor')} />
             <LedgerRow label="Potongan Diskon" value={`- ${formatRp(report.totalDiscounts)}`} onOpen={() => openDetail('totalDiscounts', 'Potongan Diskon')} />
+            {report.discountsByLabel.map((d) => (
+              <LedgerRow key={d.label} label={`Termasuk ${d.label}`} value={formatRp(d.amount)} />
+            ))}
             {report.staffPriceDiscounts > 0 ? (
               <LedgerRow
                 label="Termasuk potongan harga karyawan"
@@ -818,6 +864,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 {formatWaktuSingkat(entry.createdAt)} • {labelKategoriKas(entry.category)} • Dompet:{' '}
                 {state.wallets.find((w) => w.id === entry.walletId)?.name || entry.walletId}
                 {entry.attachments?.length ? ` • ${entry.attachments.length} foto bukti` : ''}
+                {entry.recordedAt ? ` • dicatat ${formatWaktuSingkat(entry.recordedAt)}` : ''}
               </A11yText>
               {entry.isInternalTransfer ? null : (
                 <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
@@ -974,11 +1021,11 @@ export const FinanceAndSakScreen: React.FC = () => {
           })}
 
           <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
-            Utang ke Pemasok dan Penitip ({unpaidPayables.length})
+            Utang Belum Dibayar ({unpaidPayables.length})
           </A11yText>
           {unpaidPayables.length === 0 ? (
             <A11yCard>
-              <A11yText>Tidak ada utang ke pemasok atau penitip.</A11yText>
+              <A11yText>Tidak ada utang yang belum dibayar.</A11yText>
             </A11yCard>
           ) : (
             unpaidPayables.map((p) => {
@@ -995,16 +1042,12 @@ export const FinanceAndSakScreen: React.FC = () => {
                   </A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
                     {p.description}
+                    {p.expense ? `, ${labelKategoriKas(p.expense.category)}${p.expense.eventName ? ` untuk ${p.expense.eventName}` : ''}` : ''}
+                    {`, sejak ${formatWaktuSingkat(p.createdAt)}`}
                   </A11yText>
                   </A11yGroup></View>
-                  <View>
-                    <A11yButton
-                      compact
-                      variant="primary"
-                      label="Lunasi dari Bank Usaha"
-                      onPress={() => runAction(payableAction(p.id, p.creditorName, rem))}
-                      style={{ marginTop: 8 }}
-                    />
+                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                    <OptionsButton title={`Utang ke ${p.creditorName}`} actions={payableActions(p.id, p.creditorName, rem)} />
                   </View>
                 </A11yCard>
               );
@@ -1067,6 +1110,23 @@ export const FinanceAndSakScreen: React.FC = () => {
               />
             ))}
 
+            {canBeUnpaid ? (
+              <A11ySwitchRow
+                label="Belum dibayar (utang)"
+                description="Untuk barang atau jasa yang dibayar nanti. Biayanya dicatat sekarang, uangnya keluar saat dilunasi."
+                value={cashUnpaid}
+                onValueChange={setCashUnpaid}
+              />
+            ) : null}
+            {unpaidOn ? (
+              <A11yField
+                label="Utang ke siapa (wajib)"
+                placeholder="Misal: Toko Listrik Jaya"
+                value={cashCreditor}
+                onChangeText={setCashCreditor}
+              />
+            ) : (
+            <>
             <A11yText variant="body" bold style={{ marginTop: 8, marginBottom: 6 }}>
               Dompet Kas:
             </A11yText>
@@ -1084,6 +1144,8 @@ export const FinanceAndSakScreen: React.FC = () => {
                 />
               ))}
             </View>
+            </>
+            )}
 
             <A11yText variant="body" bold style={{ marginTop: 6, marginBottom: 6 }}>
               Unit Usaha Terkait:
@@ -1219,6 +1281,27 @@ export const FinanceAndSakScreen: React.FC = () => {
                   setInterestInput(v);
                   setAmountErr('');
                 }}
+              />
+            ) : null}
+            <A11yChoice<'0' | '1' | 'lain'>
+              label="Tanggal kejadian"
+              horizontal
+              value={cashDateChoice}
+              onChange={setCashDateChoice}
+              options={[
+                { value: '0', label: 'Hari ini' },
+                { value: '1', label: 'Kemarin' },
+                { value: 'lain', label: 'Tanggal lain' },
+              ]}
+            />
+            {cashDateChoice === 'lain' ? (
+              <A11yField
+                label="Tanggal kejadian"
+                placeholder="Misal: 03-12-2026"
+                keyboardType="numbers-and-punctuation"
+                value={cashDateText}
+                onChangeText={setCashDateText}
+                helperText="Catatan masuk ke laporan tanggal itu. Waktu pencatatan yang sebenarnya tetap disimpan."
               />
             ) : null}
             <A11yField

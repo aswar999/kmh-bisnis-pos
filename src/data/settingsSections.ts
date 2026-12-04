@@ -1,7 +1,7 @@
 import type { SettingsSection } from '../screens/PrinterAndCloudScreen';
 
 export interface SettingsEntry {
-  id: SettingsSection | 'tentang' | 'glosarium' | 'biaya-lain' | 'bantu-hitung' | 'saldo-awal';
+  id: SettingsSection | 'tentang' | 'glosarium' | 'biaya-lain' | 'bantu-hitung' | 'saldo-awal' | 'notifikasi' | 'promo';
   title: string;
   description: string;
 }
@@ -13,6 +13,7 @@ export const SETTINGS_GROUPS: { heading: string; items: SettingsEntry[] }[] = [
     items: [
       { id: 'usaha', title: 'Profil Usaha', description: 'Nama usaha dan unit usaha' },
       { id: 'saldo-awal', title: 'Saldo Awal', description: 'Uang, stok, alat, piutang, dan utang saat mulai memakai PeKa' },
+      { id: 'promo', title: 'Diskon dan Promo', description: 'Simpan diskon yang sering dipakai di Kasir' },
       { id: 'bantu-hitung', title: 'Bantu Hitung', description: 'Harga jual, gaji karyawan, dan bagi hasil acara' },
       { id: 'biaya-lain', title: 'Biaya Lain dan Harga', description: 'Hitung modal penuh tiap menu dan titik impas usaha' },
       { id: 'struk', title: 'Struk dan Printer', description: 'Printer Bluetooth, logo, dan isi struk' },
@@ -23,6 +24,7 @@ export const SETTINGS_GROUPS: { heading: string; items: SettingsEntry[] }[] = [
     items: [
       { id: 'tampilan', title: 'Tampilan', description: 'Tema warna, ukuran teks, dan jenis huruf' },
       { id: 'suara', title: 'Suara dan Getar', description: 'Bunyi dan getar saat berhasil atau gagal' },
+      { id: 'notifikasi', title: 'Notifikasi dan Pengingat', description: 'Pengingat pesanan, stok, shift, dan pembaruan aplikasi' },
       { id: 'sinkron', title: 'Cadangan Data', description: 'Simpan dan ambil data dari Google Sheets' },
       { id: 'pembaruan', title: 'Pembaruan Aplikasi', description: 'Periksa dan pasang versi terbaru' },
     ],

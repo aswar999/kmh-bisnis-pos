@@ -1,5 +1,39 @@
 # Catatan Rilis PeKa
 
+## Versi 1.5.0
+
+Diskon dan promo, pengingat di HP, dan pencatatan yang lebih luwes untuk kejadian yang tidak berurutan.
+
+PeKa masih dalam masa beta: tampilan dan cara pakainya masih bisa berubah. Pembaruan kecil akan terbit sebagai 1.5.1, 1.5.2, dan seterusnya.
+
+### Notifikasi dan pengingat
+
+- Pengingat di HP, tetap muncul walau PeKa ditutup: pesanan hari ini, besok, yang terlambat, dan yang perlu dikonfirmasi; acara besok; stok menipis; batas simpan hasil produksi; piutang dan utang setiap Senin; cadangan data setiap tanggal 1.
+- Jam pengingat harian dipilih sendiri. Pengingat shift belum ditutup, belum ada penjualan, dan ringkasan hari ini memakai jam pilihan sendiri, dan boleh dimatikan.
+- Angka rupiah bisa disembunyikan dari notifikasi di layar kunci.
+- Pemberitahuan versi baru PeKa, juga saat aplikasi tidak dibuka. Kotak Pembaruan kini menampilkan Apa yang Baru sebelum memperbarui.
+- Atur semuanya di Pengaturan, Notifikasi dan Pengingat.
+
+### Pencatatan yang tidak berurutan
+
+- Pesanan yang diterima saat shift acara bisa dicatat untuk tempat tetap. Bawaannya tempat tetap, jadi pesanan dari luar acara tidak menambah laba acara, dan stoknya diambil dari gudang.
+- Catat Uang Masuk dan Keluar punya Tanggal Kejadian: hari ini, kemarin, atau tanggal lain. Catatan masuk ke laporan tanggal itu, dan Buku Kas tetap menampilkan kapan catatan itu dibuat.
+- Biaya yang belum dibayar, misalnya kabel yang dipesan dan dibayar saat datang, bisa dicatat sebagai utang. Biayanya langsung masuk laba rugi dan laba acara, sedangkan uangnya keluar saat dilunasi.
+- Utang bisa dilunasi dari dompet mana pun lewat tombol Pilihan.
+
+### Diskon dan promo
+
+- Diskon di Kasir bisa dalam persen atau rupiah, dan boleh diberi nama.
+- Promo yang sering dipakai bisa disimpan di Pengaturan, Diskon dan Promo, lalu tinggal dipilih di Kasir. Promo bisa berlaku untuk semua menu atau menu tertentu, dengan potongan paling banyak per nota.
+- Laporan Keuangan merinci potongan per promo. Nama promo ikut tercetak di struk.
+- Diskon untuk menu tertentu hanya mengurangi penjualan dan bagi hasil menu itu, termasuk di laporan per unit.
+- Pemilik memilih cara bagi hasil terapis atau barista saat ada diskon: dari harga normal (bawaan, diskon ditanggung usaha) atau dari uang yang diterima. Pilihannya di Diskon dan Promo.
+- Data contoh berisi beberapa promo, termasuk Gratis Member.
+
+### Perbaikan
+
+- Menambah dan mengurangi barang di Kasir tidak lagi menimbulkan galat tersembunyi, dan bunyi serta pengumumannya tidak terulang.
+
 ## Versi 1.4.0
 
 Pembaruan besar sejak versi 1.1.0. Catat dengan peka, usaha jadi terbaca.

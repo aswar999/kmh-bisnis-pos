@@ -3,7 +3,7 @@
     "name": "PeKa",
     "slug": "kmh-bisnis-pos",
     "scheme": "kmhbisnis",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "org.komunitasmatahati.bisnispos",
-      "versionCode": 6,
+      "versionCode": 7,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#991B1B",
@@ -56,7 +56,15 @@
           "microphonePermission": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-background-task",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#991B1B"
+        }
+      ]
     ]
   }
 }

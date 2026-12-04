@@ -19,6 +19,7 @@ import {
   RowDb,
   RowStateSaver,
 } from './stateRowStore';
+import { DEFAULT_NOTIFICATION_SETTINGS, NotificationSettings } from '../utils/reminders';
 import { recordError } from './errorLog';
 
 /**
@@ -260,6 +261,18 @@ export async function loadA11ySettings(): Promise<AccessibilitySettings> {
 
 export async function saveA11ySettings(settings: AccessibilitySettings): Promise<void> {
   return writeJsonKey(KEY_A11Y, settings);
+}
+
+/** Pengaturan notifikasi: milik HP ini saja, tidak ikut data usaha. */
+const KEY_NOTIFICATIONS = 'peka_notifications_v1';
+
+export async function loadNotificationSettings(): Promise<NotificationSettings> {
+  const saved = await readJsonKey<Partial<NotificationSettings>>(KEY_NOTIFICATIONS, () => DEFAULT_NOTIFICATION_SETTINGS);
+  return { ...DEFAULT_NOTIFICATION_SETTINGS, ...saved };
+}
+
+export async function saveNotificationSettings(settings: NotificationSettings): Promise<void> {
+  return writeJsonKey(KEY_NOTIFICATIONS, settings);
 }
 
 /**

@@ -68,7 +68,7 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
       {sale.discountAmount > 0 ? (
         <>
           <Row left="Subtotal" right={formatRp(sale.subtotal)} />
-          <Row left="Diskon" right={`- ${formatRp(sale.discountAmount)}`} />
+          <Row left={sale.discountLabel ? `Diskon ${sale.discountLabel}` : 'Diskon'} right={`- ${formatRp(sale.discountAmount)}`} />
         </>
       ) : null}
       <Row left="TOTAL" right={formatRp(sale.totalAmount)} bold />

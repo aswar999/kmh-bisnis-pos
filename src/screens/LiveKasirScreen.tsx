@@ -17,14 +17,16 @@ import {
   useAccessibleTheme,
   A11ySwitchRow, A11yGroup, A11yChoice } from '../components/A11yPrimitives';
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
-import { eventRunningToday, listPlaces, parseDayInput } from '../utils/eventShare';
+import { eventRunningToday, listPlaces, parseDayInput, placeKind } from '../utils/eventShare';
 import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
   formatRp,
   formatRpLisan,
+  parseDecimalInput,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
+import { computeDiscount, describePromo, DiscountSpec, specFromPromo } from '../utils/promo';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
 import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
@@ -68,10 +70,16 @@ export const LiveKasirScreen: React.FC = () => {
   // Modal pembayaran
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
-  const [discountInput, setDiscountInput] = useState<string>('0');
+  // Diskon: tanpa diskon, promo tersimpan (id promo), atau diketik sendiri.
+  const [discountChoice, setDiscountChoice] = useState<string>('none');
+  const [manualKind, setManualKind] = useState<'rupiah' | 'persen'>('rupiah');
+  const [discountInput, setDiscountInput] = useState<string>('');
+  const [discountLabelInput, setDiscountLabelInput] = useState<string>('');
   const [paidInput, setPaidInput] = useState<string>('');
   const [paidErr, setPaidErr] = useState('');
   const [isPreorder, setIsPreorder] = useState(false);
+  // Pesanan yang diterima saat shift acara: dicatat untuk tempat tetap atau untuk acara itu.
+  const [orderPlace, setOrderPlace] = useState('');
   // Pesanan: kapan diambil atau dikirim. Hari diketuk dari pilihan; tanggal lain diketik.
   const [dueChoice, setDueChoice] = useState<'0' | '1' | '2' | 'lain'>('1');
   const [dueDateText, setDueDateText] = useState('');
@@ -153,22 +161,40 @@ export const LiveKasirScreen: React.FC = () => {
   );
   const billLines = staffPricing?.lines ?? cart;
   const billSubtotal = billLines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0);
-  const discountNum = Math.min(
-    billSubtotal,
-    Math.max(0, parseInt(discountInput.replace(/\D/g, '') || '0', 10))
-  );
+  const activePromos = useMemo(() => (state.promos || []).filter((p) => p.active), [state.promos]);
+  const discountSpec = useMemo((): DiscountSpec | null => {
+    if (discountChoice === 'none') return null;
+    if (discountChoice === 'manual') {
+      const value = parseDecimalInput(discountInput);
+      if (!(value > 0)) return null;
+      return { kind: manualKind, value, label: discountLabelInput.trim() || undefined };
+    }
+    const promo = activePromos.find((p) => p.id === discountChoice);
+    return promo ? specFromPromo(promo) : null;
+  }, [discountChoice, discountInput, manualKind, discountLabelInput, activePromos]);
+  const discountCalc = useMemo(() => computeDiscount(billLines, discountSpec), [billLines, discountSpec]);
+  const discountNum = discountCalc.total;
   const finalBillTotal = Math.max(0, billSubtotal - discountNum);
+  const discountNote =
+    discountChoice === 'none'
+      ? ''
+      : discountChoice !== 'manual' && !discountCalc.applies
+      ? 'Promo ini tidak berlaku untuk isi keranjang.'
+      : discountNum > 0
+      ? `Diskon ${formatRp(discountNum)}. Total jadi ${formatRp(finalBillTotal)}.`
+      : '';
+
+  // Total berubah karena diskon atau pembeli: uang diterima ikut disesuaikan (kecuali bayar nanti).
+  // Disesuaikan saat render (bukan efek), mengikuti pola React untuk state turunan.
+  const [lastBillTotal, setLastBillTotal] = useState(finalBillTotal);
+  if (lastBillTotal !== finalBillTotal) {
+    setLastBillTotal(finalBillTotal);
+    if (checkoutOpen && paymentMethod !== 'piutang_po') setPaidInput(String(finalBillTotal));
+  }
 
   /** Ganti pembeli mengubah total: uang diterima ikut disesuaikan. */
   const chooseBuyer = (buyerId: string) => {
     setStaffBuyerId(buyerId);
-    if (paymentMethod === 'piutang_po') return;
-    const lines = buyerId
-      ? applyStaffPricing(cart, state.catalog, usedFreeAllowance(state.sales, buyerId, activeShift?.id)).lines
-      : cart;
-    const sub = lines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0);
-    const disc = Math.min(sub, Math.max(0, parseInt(discountInput.replace(/\D/g, '') || '0', 10)));
-    setPaidInput(String(Math.max(0, sub - disc)));
   };
 
   /**
@@ -194,12 +220,15 @@ export const LiveKasirScreen: React.FC = () => {
       }
     }
 
+    // Suara dan pengumuman di luar fungsi pembaru state: React boleh menjalankan fungsi itu
+    // lebih dari sekali, dan pengumuman tidak boleh mengubah komponen lain saat render.
+    const shownQty = (cart.find((p) => p.catalogItemId === item.id)?.quantity || 0) + 1;
+    cue('add');
+    announceShort(`${item.shortSpokenName}, ${shownQty}`);
+
     setCart((prev) => {
       const existing = prev.find((p) => p.catalogItemId === item.id);
       const nextQty = existing ? existing.quantity + 1 : 1;
-
-      cue('add');
-      announceShort(`${item.shortSpokenName}, ${nextQty}`);
 
       if (existing) {
         return prev.map((p) =>
@@ -229,17 +258,16 @@ export const LiveKasirScreen: React.FC = () => {
   };
 
   const handleDecreaseOne = (item: CatalogMenuItem) => {
+    const current = cart.find((p) => p.catalogItemId === item.id);
+    if (!current) return;
+    cue('remove');
+    announceShort(current.quantity - 1 <= 0 ? `${item.shortSpokenName} dihapus dari pesanan` : `${item.shortSpokenName}, ${current.quantity - 1}`);
+
     setCart((prev) => {
       const existing = prev.find((p) => p.catalogItemId === item.id);
       if (!existing) return prev;
       const nextQty = existing.quantity - 1;
-      cue('remove');
-
-      if (nextQty <= 0) {
-        announceShort(`${item.shortSpokenName} dihapus dari pesanan`);
-        return prev.filter((p) => p.catalogItemId !== item.id);
-      }
-      announceShort(`${item.shortSpokenName}, ${nextQty}`);
+      if (nextQty <= 0) return prev.filter((p) => p.catalogItemId !== item.id);
       return prev.map((p) =>
         p.catalogItemId === item.id ? { ...p, quantity: nextQty } : p
       );
@@ -278,7 +306,10 @@ export const LiveKasirScreen: React.FC = () => {
     }
     setPaymentMethod('tunai');
     setStaffBuyerId('');
-    setDiscountInput('0');
+    setDiscountChoice('none');
+    setManualKind('rupiah');
+    setDiscountInput('');
+    setDiscountLabelInput('');
     setPaidInput(String(cartSubtotal));
     setCheckoutOpen(true);
   };
@@ -301,6 +332,18 @@ export const LiveKasirScreen: React.FC = () => {
   const calculatedChange =
     paymentMethod === 'tunai' ? Math.max(0, paidAmountNum - finalBillTotal) : 0;
   const isCashUnderpaid = paymentMethod === 'tunai' && paidAmountNum < finalBillTotal;
+
+  const shiftIsEvent = Boolean(activeShift && placeKind(state, activeShift.eventName) === 'acara');
+  const fixedPlaces = useMemo(() => {
+    const names = listPlaces(state)
+      .filter((p) => p.kind === 'lokasi')
+      .map((p) => p.name);
+    return names.length ? names : [DEFAULT_PLACE];
+  }, [state]);
+  const orderPlaceChosen = orderPlace || fixedPlaces[0];
+  /** Tempat yang dicatat untuk nota ini. Pesanan saat acara bawaannya tempat tetap, bukan acara. */
+  const saleEventName =
+    isPreorder && shiftIsEvent && activeShift ? orderPlaceChosen : activeShift?.eventName || DEFAULT_PLACE;
 
   const handleCompleteSale = async () => {
     let dueAt: string | undefined;
@@ -337,6 +380,9 @@ export const LiveKasirScreen: React.FC = () => {
     const sale = recordCheckoutSale({
       lines: billLines,
       discountAmount: discountNum,
+      lineDiscounts: discountNum > 0 ? discountCalc.perLine : undefined,
+      discountLabel: discountSpec?.label,
+      promoId: discountSpec?.promoId,
       paymentMethod,
       walletId,
       amountPaid: paymentMethod === 'tunai' ? paidAmountNum : paymentMethod === 'piutang_po' ? paidAmountNum : finalBillTotal,
@@ -346,8 +392,9 @@ export const LiveKasirScreen: React.FC = () => {
       staffName: staffPricing ? staffBuyer?.name : undefined,
       notes: saleNotes,
       cashierName: activeShift?.cashierName || 'Kasir',
-      eventName: activeShift?.eventName || DEFAULT_PLACE,
-      stockSource: activeShift?.stockSource || 'booth',
+      eventName: saleEventName,
+      // Pesanan untuk tempat lain diambil dari stok gudang, bukan stok yang dibawa ke acara.
+      stockSource: activeShift && saleEventName !== activeShift.eventName ? 'basecamp' : activeShift?.stockSource || 'booth',
       isPreorder,
       dueAt,
       dueTime: isPreorder ? cleanDueTime(dueTimeText) || undefined : undefined,
@@ -356,6 +403,7 @@ export const LiveKasirScreen: React.FC = () => {
 
     setCart([]);
     setIsPreorder(false);
+    setOrderPlace('');
     setDueChoice('1');
     setDueDateText('');
     setDueTimeText('');
@@ -920,12 +968,60 @@ export const LiveKasirScreen: React.FC = () => {
             ))}
           </View>
 
-          <A11yField
-            label="Potongan Diskon Rupiah (Opsional)"
-            keyboardType="numeric"
-            value={discountInput}
-            onChangeText={setDiscountInput}
+          <A11yChoice<string>
+            label="Diskon"
+            value={discountChoice}
+            onChange={(v) => {
+              setDiscountChoice(v);
+              const promo = activePromos.find((p) => p.id === v);
+              if (promo) {
+                const calc = computeDiscount(billLines, specFromPromo(promo));
+                announceShort(calc.applies ? `${promo.name}, diskon ${formatRpLisan(calc.total)}` : `${promo.name} tidak berlaku untuk isi keranjang`);
+              }
+            }}
+            options={[
+              { value: 'none', label: 'Tanpa diskon' },
+              ...activePromos.map((p) => ({ value: p.id, label: p.name, description: describePromo(p, state.catalog) })),
+              {
+                value: 'manual',
+                label: 'Diskon lain',
+                description: activePromos.length
+                  ? 'Ketik sendiri besar diskonnya'
+                  : 'Ketik sendiri besar diskonnya. Promo yang sering dipakai bisa disimpan di Pengaturan, Diskon dan Promo.',
+              },
+            ]}
           />
+          {discountChoice === 'manual' ? (
+            <View>
+              <A11yChoice<'rupiah' | 'persen'>
+                label="Jenis diskon"
+                horizontal
+                value={manualKind}
+                onChange={setManualKind}
+                options={[
+                  { value: 'rupiah', label: 'Rupiah' },
+                  { value: 'persen', label: 'Persen' },
+                ]}
+              />
+              <A11yField
+                label={manualKind === 'persen' ? 'Besar diskon (persen)' : 'Besar diskon (Rp)'}
+                keyboardType="numeric"
+                value={discountInput}
+                onChangeText={setDiscountInput}
+              />
+              <A11yField
+                label="Nama diskon (boleh kosong)"
+                placeholder="Misal: Pelanggan setia"
+                value={discountLabelInput}
+                onChangeText={setDiscountLabelInput}
+              />
+            </View>
+          ) : null}
+          {discountNote ? (
+            <A11yText variant="caption" style={{ marginBottom: 12 }}>
+              {discountNote}
+            </A11yText>
+          ) : null}
 
           <A11yField
             label={
@@ -948,6 +1044,25 @@ export const LiveKasirScreen: React.FC = () => {
           />
           {isPreorder ? (
             <View style={{ marginBottom: 8 }}>
+              {shiftIsEvent && activeShift ? (
+                <A11yChoice<string>
+                  label="Dicatat untuk"
+                  value={orderPlaceChosen}
+                  onChange={setOrderPlace}
+                  options={[
+                    ...fixedPlaces.map((name) => ({
+                      value: name,
+                      label: name,
+                      description: 'Pesanan dari luar acara. Tidak dihitung di laba acara, dan stoknya dari gudang.',
+                    })),
+                    {
+                      value: activeShift.eventName,
+                      label: activeShift.eventName,
+                      description: 'Pesanan dari pengunjung acara ini. Dihitung di laba acara.',
+                    },
+                  ]}
+                />
+              ) : null}
               <A11yChoice<'0' | '1' | '2' | 'lain'>
                 label="Diambil atau dikirim"
                 horizontal

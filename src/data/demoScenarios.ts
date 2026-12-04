@@ -9,6 +9,7 @@ import {
   OverheadSettings,
   PaymentMethod,
   PlannedEvent,
+  Promo,
   PayableRecord,
   RawMaterial,
   RecipeSop,
@@ -26,6 +27,7 @@ import { resolveMenuItemHppAndRecommendation } from '../utils/formatters';
 import { computeEventProfit, DEFAULT_EVENT_SETTINGS } from '../utils/eventShare';
 import { actorName } from '../utils/defaults';
 import { reconcileStockFull } from '../utils/stockLedger';
+import { computeDiscount, saleLineDiscounts, shareBaseAmount, specFromPromo } from '../utils/promo';
 
 /**
  * Data simulasi untuk mencoba aplikasi: tiga jenis usaha, masing-masing skala kecil dan besar.
@@ -115,6 +117,21 @@ interface Draft {
   events: PlannedEvent[];
   shifts: CashierShift[];
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
+  /** Promo contoh dan seberapa sering dipakai: tiap nota ke-"every" yang cocok. */
+  promoPlan?: { promo: Promo; every: number }[];
+}
+
+/** Promo contoh. Nama dan besarnya hanya untuk simulasi, bukan bawaan aplikasi. */
+function demoPromo(id: string, name: string, kind: Promo['kind'], value: number, opts: { itemIds?: string[]; maxDiscount?: number } = {}): Promo {
+  return { id, name, kind, value, itemIds: opts.itemIds, maxDiscount: opts.maxDiscount, active: true, createdAt: '2026-01-01T00:00:00.000Z' };
+}
+
+/** Promo untuk nota ini menurut urutan nota, tanpa memakai angka acak simulasi. */
+function pickPromo(d: Draft, n: number, lines: { catalogItemId: string; unitPrice: number; quantity: number; staffFree?: boolean }[]): Promo | undefined {
+  for (const p of d.promoPlan || []) {
+    if (n % p.every === 0 && computeDiscount(lines, specFromPromo(p.promo)).applies) return p.promo;
+  }
+  return undefined;
 }
 
 /** Waktu kejadian simulasi beberapa hari lalu, tidak pernah melewati jam sekarang. */
@@ -260,14 +277,18 @@ function sell(
 
   const priceOf = (l: Line) => (l.staffFree ? 0 : l.unitPrice ?? (d.catalog.find((c) => c.id === l.itemId)?.sellingPrice || 0));
   const gross = lines.reduce((acc, l) => acc + priceOf(l) * l.qty, 0);
-  const discount = Math.min(gross, payment.discount || 0);
-  const saleLines: SaleLineRecord[] = lines.map((l) => {
+  const discLines = lines.map((l) => ({ catalogItemId: l.itemId, unitPrice: priceOf(l), quantity: l.qty, staffFree: l.staffFree }));
+  const promo = payment.discount || payment.preorder || payment.staff ? undefined : pickPromo(d, seq.n, discLines);
+  const promoCalc = promo ? computeDiscount(discLines, specFromPromo(promo)) : null;
+  const discount = promoCalc ? promoCalc.total : Math.min(gross, payment.discount || 0);
+  const lineDiscounts = promoCalc ? promoCalc.perLine : saleLineDiscounts({ discountAmount: discount, lines: discLines.map((l) => ({ subtotal: l.unitPrice * l.quantity })) as SaleLineRecord[] });
+  const saleLines: SaleLineRecord[] = lines.map((l, i) => {
     const cat = d.catalog.find((c) => c.id === l.itemId) as CatalogMenuItem;
     const hpp = resolveMenuItemHppAndRecommendation(cat, d.recipes, d.materials);
     const op = d.operators.find((o) => o.id === l.operatorId);
     const unitPrice = priceOf(l);
     const subtotal = unitPrice * l.qty;
-    const lineDiscount = gross > 0 ? (discount * subtotal) / gross : 0;
+    const lineDiscount = lineDiscounts[i] || 0;
     return {
       catalogItemId: cat.id,
       sku: cat.sku,
@@ -287,7 +308,8 @@ function sell(
       operatorSharePercent: cat.operatorSharePercent,
       subtotal,
       totalHpp: hpp.hppKnown ? hpp.effectiveHpp * l.qty : 0,
-      operatorShareAmount: Math.round(((subtotal - lineDiscount) * cat.operatorSharePercent) / 100),
+      operatorShareAmount: Math.round((shareBaseAmount(subtotal, lineDiscount, undefined) * cat.operatorSharePercent) / 100),
+      ...(discount > 0 ? { discount: lineDiscount } : {}),
     };
   });
 
@@ -305,6 +327,8 @@ function sell(
     lines: saleLines,
     subtotal: gross,
     discountAmount: discount,
+    discountLabel: promo?.name,
+    promoId: promo?.id,
     totalAmount: total,
     totalHpp: saleLines.reduce((a, l) => a + l.totalHpp, 0),
     hasUnsetHppItems: saleLines.some((l) => !l.hppKnown),
@@ -500,6 +524,7 @@ function finish(d: Draft, now: number, cashierName: string, openingCash: number,
     payables: d.payables,
     equipmentAssetValue: 0,
     fixedAssets: d.fixedAssets,
+    promos: d.promoPlan?.map((p) => p.promo),
     // Simulasi sudah menjawab halaman Hitung Biaya Lain, jadi modal penuh langsung tampil
     overheadSettings: overhead ? { method: 'otomatis', reviewedAt: past(1, now), ...overhead } : undefined,
   };
@@ -977,6 +1002,7 @@ function staffTake(sim: Sim, daysAgo: number, hour: number, staff: { id: string;
 
 function buildProduk(now: number): KmhAppState {
   const d = emptyDraft('Kedai Kopi Sejahtera (Contoh)');
+  d.promoPlan = [{ promo: demoPromo('promo-pelajar', 'Promo Pelajar', 'persen', 10, { maxDiscount: 10_000 }), every: 9 }];
   const U = 'unit-utama';
   d.units = [{ id: U, code: 'KEDAI', name: 'Kedai Kopi', type: 'produk', description: 'Minuman kopi, teh, dan camilan', defaultSharePercent: 0 }];
   d.operators = [{ id: 'op-dina', name: 'Dina', role: 'barista', unitId: U }];
@@ -1105,6 +1131,7 @@ function buildProduk(now: number): KmhAppState {
 
 function buildJasa(now: number): KmhAppState {
   const d = emptyDraft('Laundry Bersih Kilat (Contoh)');
+  d.promoPlan = [{ promo: demoPromo('promo-langganan', 'Diskon Langganan', 'persen', 10, { maxDiscount: 15_000 }), every: 8 }];
   const U = 'unit-utama';
   d.units = [{ id: U, code: 'LAUNDRY', name: 'Laundry Kiloan', type: 'jasa', description: 'Cuci, setrika, dan cuci satuan', defaultSharePercent: 0 }];
   d.operators = [{ id: 'op-rudi', name: 'Rudi', role: 'kasir', unitId: U }];
@@ -1189,6 +1216,10 @@ function buildJasa(now: number): KmhAppState {
 
 function buildCampuran(now: number): KmhAppState {
   const d = emptyDraft('Rumah Sehat Pijat dan Herbal (Contoh)');
+  d.promoPlan = [
+    { promo: demoPromo('promo-member', 'Gratis Member', 'persen', 100, { itemIds: ['cat-pijat60'] }), every: 13 },
+    { promo: demoPromo('promo-lansia', 'Diskon Lansia', 'persen', 20), every: 10 },
+  ];
   const J = 'unit-pijat';
   const P = 'unit-herbal';
   d.units = [
@@ -1300,6 +1331,7 @@ function buildCampuran(now: number): KmhAppState {
 
 function buildProdukBesar(now: number): KmhAppState {
   const d = emptyDraft('Toko Sembako Makmur Jaya (Contoh)');
+  d.promoPlan = [{ promo: demoPromo('promo-belanja', 'Potongan Belanja Banyak', 'rupiah', 5_000), every: 12 }];
   const R = 'unit-eceran';
   const G = 'unit-grosir';
   d.units = [
@@ -1432,6 +1464,10 @@ function buildProdukBesar(now: number): KmhAppState {
 
 function buildJasaBesar(now: number): KmhAppState {
   const d = emptyDraft('Salon dan Spa Cantik Ayu (Contoh)');
+  d.promoPlan = [
+    { promo: demoPromo('promo-member', 'Gratis Member', 'persen', 100, { itemIds: ['cat-creambath'] }), every: 11 },
+    { promo: demoPromo('promo-wisuda', 'Diskon Wisuda', 'persen', 15, { itemIds: ['cat-wisuda'] }), every: 3 },
+  ];
   const S = 'unit-salon';
   const K = 'unit-spa';
   const W = 'unit-rias';
@@ -1570,6 +1606,7 @@ function buildJasaBesar(now: number): KmhAppState {
 
 function buildCampuranBesar(now: number): KmhAppState {
   const d = emptyDraft('Bengkel dan Suku Cadang Maju Motor (Contoh)');
+  d.promoPlan = [{ promo: demoPromo('promo-servis', 'Diskon Servis Rutin', 'rupiah_per_barang', 10_000, { itemIds: ['cat-ringan'] }), every: 4 }];
   const V = 'unit-servis';
   const P = 'unit-sparepart';
   d.units = [

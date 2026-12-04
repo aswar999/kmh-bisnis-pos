@@ -21,7 +21,7 @@ export const NoticeHost: React.FC<{ bottomOffset?: number }> = ({ bottomOffset =
     registerNoticeListener((n) => {
       setNotice(n);
       if (timer.current) clearTimeout(timer.current);
-      if (n.tone !== 'error') {
+      if (n.tone !== 'error' && !n.sticky) {
         timer.current = setTimeout(() => setNotice((cur) => (cur?.id === n.id ? null : cur)), AUTO_HIDE_MS);
       }
     });
