@@ -583,6 +583,23 @@ function newSim(d: Draft, now: number, seed: number): Sim {
 
 const uid = (sim: Sim, p: string) => `${p}-demo-${sim.ref.n++}`;
 
+const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+/**
+ * Hari gajian contoh: hari terakhir bulan lalu (dihitung mundur dari hari ini), untuk gaji bulan
+ * yang sudah dijalani. Gaji yang dibayar di awal bulan membuat laporan "Bulan Ini" tampak rugi.
+ */
+function payday(sim: Sim): number {
+  return Math.min(new Date(sim.now).getDate(), SIM_DAYS - 1);
+}
+
+/** Nama bulan gaji (bulan lalu). */
+function payMonth(sim: Sim): string {
+  const d = new Date(sim.now);
+  d.setDate(0);
+  return MONTHS[d.getMonth()];
+}
+
 /** Catat Produksi di contoh, dengan aturan yang sama seperti di aplikasi. */
 function produceAt(sim: Sim, daysAgo: number, hour: number, p: Omit<ProductionPayload, 'by'>, by: string): void {
   const t = when(sim, daysAgo, hour);
@@ -1053,7 +1070,7 @@ function buildProduk(now: number): KmhAppState {
       if (t) income(d, 'led-hibah', t, 'hibah_bantuan', U, 'wal-bank', 2_000_000, 'Bantuan usaha mikro dari Dinas Koperasi');
     }
     if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 2_500_000, 'Ambil uang untuk kebutuhan rumah', 'pendanaan');
-    if (day === 1) bill(sim, day, 21, 'gaji_karyawan', U, 2_000_000, 'Gaji Dina bulan ini');
+    if (day === payday(sim)) bill(sim, day, 21, 'gaji_karyawan', U, 2_000_000, `Gaji Dina bulan ${payMonth(sim)}`);
     restock(sim, day, 'Dina');
     hoursOfDay(sim, dailyCount(sim, day, 26, 1.35), 7, 21).forEach((hm) => {
       const cart: Line[] = [];
@@ -1124,7 +1141,7 @@ function buildJasa(now: number): KmhAppState {
       const t = when(sim, day, 9);
       if (t) income(d, 'led-modal', t, 'modal_dan_hibah', U, 'wal-bank', 2_000_000, 'Tambahan modal pemilik untuk menutup sewa dan gaji');
     }
-    if (day === 1) bill(sim, day, 20, 'gaji_karyawan', U, 1_800_000, 'Gaji Rudi bulan ini');
+    if (day === payday(sim)) bill(sim, day, 20, 'gaji_karyawan', U, 1_800_000, `Gaji Rudi bulan ${payMonth(sim)}`);
     if (day === 16) billFor(sim, day, 10, 'sewa_dan_bazar', 200_000, `Sewa lapak ${CFD}`, { eventName: CFD });
     if (day === 14) billFor(sim, day, 15, 'kemasan_umum', 175_000, 'Cetak brosur dan banner promo', { eventName: CFD });
     if (day === 21) billFor(sim, day, 13, 'perbaikan_alat', 175_000, 'Ganti selang pembuangan mesin cuci yang bocor', { oneOff: true });
@@ -1231,7 +1248,7 @@ function buildCampuran(now: number): KmhAppState {
     if (day === 26) bill(sim, day, 10, 'sewa_dan_bazar', 'all', 1_200_000, 'Sewa tempat bulan ini');
     if (day === 19) bill(sim, day, 11, 'listrik_internet_air', 'all', 350_000, 'Listrik dan air');
     if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 1_500_000, 'Ambil uang untuk kebutuhan rumah', 'pendanaan');
-    if (day === 1) bill(sim, day, 20, 'gaji_karyawan', P, 1_500_000, 'Gaji Bu Wati bulan ini');
+    if (day === payday(sim)) bill(sim, day, 20, 'gaji_karyawan', P, 1_500_000, `Gaji Bu Wati bulan ${payMonth(sim)}`);
     if (day === 9) billFor(sim, day, 10, 'sewa_dan_bazar', 300_000, `Sewa stand ${PAMERAN} dua hari`, { eventName: PAMERAN });
     if (day === 6) billFor(sim, day, 8, 'transport_logistik', 80_000, 'Angkut kursi refleksi ke balai kota', { eventName: PAMERAN });
     if (day === 22) billFor(sim, day, 11, 'perbaikan_alat', 350_000, 'Servis AC ruang pijat', { oneOff: true });
@@ -1348,7 +1365,7 @@ function buildProdukBesar(now: number): KmhAppState {
       bill(sim, day, 10, 'bunga_pinjaman', 'all', 250_000, 'Cicilan KUR (bunga)');
       bill(sim, day, 20, 'prive_pemilik', 'all', 5_000_000, 'Ambil uang untuk kebutuhan keluarga', 'pendanaan');
     }
-    if (day === 1) bill(sim, day, 17, 'gaji_karyawan', 'all', 7_500_000, 'Gaji tiga karyawan bulan ini');
+    if (day === payday(sim)) bill(sim, day, 17, 'gaji_karyawan', 'all', 7_500_000, `Gaji tiga karyawan bulan ${payMonth(sim)}`);
     if (day === 14) billFor(sim, day, 10, 'sewa_dan_bazar', 150_000, `Sewa tenda ${PASAR}`, { eventName: PASAR });
     if (day === 12) billFor(sim, day, 7, 'transport_logistik', 120_000, 'Bensin pikap dan uang makan angkut barang', { eventName: PASAR });
     if (day === 19) billFor(sim, day, 9, 'perbaikan_alat', 650_000, 'Ganti ban dan servis rem mobil pikap', { oneOff: true });
@@ -1495,7 +1512,7 @@ function buildJasaBesar(now: number): KmhAppState {
     if (day === 26) bill(sim, day, 10, 'sewa_dan_bazar', 'all', 8_000_000, 'Sewa ruko tiga lantai bulan ini');
     if (day === 19) bill(sim, day, 11, 'listrik_internet_air', 'all', 1_300_000, 'Listrik, AC, air, dan internet');
     if (day === 2) bill(sim, day, 20, 'prive_pemilik', 'all', 4_000_000, 'Ambil uang untuk kebutuhan keluarga', 'pendanaan');
-    if (day === 1) bill(sim, day, 19, 'gaji_karyawan', 'all', 6_600_000, 'Gaji dua resepsionis dan satu petugas kebersihan');
+    if (day === payday(sim)) bill(sim, day, 19, 'gaji_karyawan', 'all', 6_600_000, `Gaji dua resepsionis dan satu petugas kebersihan bulan ${payMonth(sim)}`);
     if (day === 25) billFor(sim, day, 10, 'sewa_dan_bazar', 3_500_000, `Sewa ${MAL} bulan ini`, { eventName: MAL });
     if (day === 10) billFor(sim, day, 9, 'transport_logistik', 250_000, 'Taksi online bawa perlengkapan rias ke kampus', { eventName: WISUDA });
     if (day === 23) billFor(sim, day, 12, 'perbaikan_alat', 450_000, 'Servis hair dryer dan steamer wajah', { oneOff: true });
@@ -1640,9 +1657,9 @@ function buildCampuranBesar(now: number): KmhAppState {
       });
     }
     if (day % 8 === 2) staffTake(sim, day, 16, { id: 'op-budi', name: 'Budi' }, [{ itemId: 'cat-olibotol', qty: 1, unitPrice: 50_000 }], 'Sari');
-    if (day === 1) {
-      bill(sim, day, 17, 'gaji_karyawan', P, 2_800_000, 'Gaji Sari, kasir toko suku cadang');
-      bill(sim, day, 17, 'gaji_karyawan', 'all', 2_500_000, 'Gaji admin dan tukang parkir');
+    if (day === payday(sim)) {
+      bill(sim, day, 17, 'gaji_karyawan', P, 2_800_000, `Gaji Sari, kasir toko suku cadang, bulan ${payMonth(sim)}`);
+      bill(sim, day, 17, 'gaji_karyawan', 'all', 2_500_000, `Gaji admin dan tukang parkir bulan ${payMonth(sim)}`);
     }
     restock(sim, day, 'Sari');
     hoursOfDay(sim, dailyCount(sim, day, 11, 1.3), 8, 17).forEach((hm) => {

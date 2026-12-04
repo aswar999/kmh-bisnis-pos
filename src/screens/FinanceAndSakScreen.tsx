@@ -70,16 +70,27 @@ const CATEGORY_HELP: Partial<Record<CashCategory, string>> = {
     'Pisahkan pokok dan bunga. Pokok mengurangi utang pinjaman. Bunga adalah beban dan mengurangi laba. Lihat rinciannya di jadwal cicilan dari pemberi pinjaman.',
 };
 
-type PeriodKey = 'hari_ini' | 'tujuh_hari' | 'bulan_ini' | 'bulan_lalu' | 'tahun_ini' | 'semua';
+type PeriodKey = 'hari_ini' | 'tujuh_hari' | 'tiga_puluh_hari' | 'bulan_ini' | 'bulan_lalu' | 'tahun_ini' | 'semua';
 
 const PERIOD_OPTIONS: { id: PeriodKey; label: string }[] = [
   { id: 'hari_ini', label: 'Hari Ini' },
   { id: 'tujuh_hari', label: '7 Hari' },
+  { id: 'tiga_puluh_hari', label: '30 Hari' },
   { id: 'bulan_ini', label: 'Bulan Ini' },
   { id: 'bulan_lalu', label: 'Bulan Lalu' },
   { id: 'tahun_ini', label: 'Tahun Ini' },
   { id: 'semua', label: 'Semua' },
 ];
+
+/**
+ * Bulan berjalan yang belum selesai: biaya bulanan (gaji, sewa) bisa sudah tercatat penuh
+ * sementara penjualannya baru beberapa hari. Hasil: jumlah hari berjalan, atau null bila bukan itu.
+ */
+export function partialMonthDays(key: PeriodKey, now = new Date()): number | null {
+  if (key !== 'bulan_ini') return null;
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return now.getDate() < lastDay ? now.getDate() : null;
+}
 
 /** Laba Rugi & Arus Kas harus per periode; Neraca tetap posisi hari ini. */
 function resolvePeriod(key: PeriodKey): ReportPeriod | undefined {
@@ -90,6 +101,8 @@ function resolvePeriod(key: PeriodKey): ReportPeriod | undefined {
       return { from: startOfDay.toISOString() };
     case 'tujuh_hari':
       return { from: new Date(startOfDay.getTime() - 6 * 86400000).toISOString() };
+    case 'tiga_puluh_hari':
+      return { from: new Date(startOfDay.getTime() - 29 * 86400000).toISOString() };
     case 'bulan_ini':
       return { from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString() };
     case 'bulan_lalu':
@@ -132,6 +145,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [periodKey, setPeriodKey] = useState<PeriodKey>('bulan_ini');
   const period = useMemo(() => resolvePeriod(periodKey), [periodKey]);
   const periodLabel = PERIOD_OPTIONS.find((p) => p.id === periodKey)?.label || '';
+  const partialDays = partialMonthDays(periodKey);
 
   // Modal Catat Uang Masuk / Keluar
   const [cashModalDir, setCashModalDir] = useState<'in' | 'out' | null>(null);
@@ -576,6 +590,13 @@ export const FinanceAndSakScreen: React.FC = () => {
               value={formatRp(report.netProfit)}
               bold
             />
+            {partialDays !== null ? (
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 6 }}>
+                Bulan ini baru berjalan {partialDays} hari. Biaya bulanan yang sudah dibayar, seperti gaji dan sewa, tercatat
+                penuh, sedangkan penjualannya baru {partialDays} hari. Laba bisa terlihat kecil atau minus sampai akhir bulan.
+                Pilih 30 Hari untuk gambaran sebulan penuh.
+              </A11yText>
+            ) : null}
             {report.grantIncome > 0 ? (
               <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: 6 }}>
                 Untuk menilai sehat tidaknya usaha, lihat Laba dari Kegiatan Usaha. Hibah tidak datang setiap bulan.
