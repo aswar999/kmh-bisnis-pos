@@ -158,10 +158,10 @@ export interface EquityCheck {
  * Rumus modal: modal akhir = modal awal + laba sejak mulai + setoran pemilik - pengambilan pemilik.
  * Hanya bisa diperiksa bila saldo awal sudah diisi.
  */
-export function checkEquity(state: KmhAppState, walletBalances: Record<string, number>): EquityCheck | null {
+export function checkEquity(state: KmhAppState, walletBalances: Record<string, number>, nowIso?: string): EquityCheck | null {
   const ob = state.openingBalances;
   if (!ob) return null;
-  const r = computeSakReportFor(state, walletBalances, 'all', { from: ob.date });
+  const r = computeSakReportFor(state, walletBalances, 'all', { from: ob.date }, nowIso);
   const inRange = (iso: string) => iso >= ob.date;
   const ownerIn = state.cashLedger
     .filter((c) => c.direction === 'in' && c.category === 'modal_dan_hibah' && inRange(c.createdAt))

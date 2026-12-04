@@ -26,6 +26,11 @@ const NON_EXPENSE_CATEGORIES = new Set<CashCategory>([
   'bunga_pinjaman',
 ]);
 
+/** Uang keluar kategori ini dihitung sebagai biaya usaha (bukan belanja persediaan, bagi hasil per nota, dan sejenisnya). */
+export function isExpenseCategory(category: CashCategory): boolean {
+  return !NON_EXPENSE_CATEGORIES.has(category);
+}
+
 export function inPeriod(iso: string, period?: ReportPeriod): boolean {
   if (!period) return true;
   if (period.from && iso < period.from) return false;
@@ -96,7 +101,9 @@ export function computeSakReportFor(
   state: KmhAppState,
   walletBalances: Record<string, number>,
   unitFilter: string,
-  period?: ReportPeriod
+  period?: ReportPeriod,
+  /** Waktu "sekarang" untuk biaya bertahap dan penyusutan. Bawaan: jam HP. */
+  nowIso: string = new Date().toISOString()
 ): SakReportSummary {
   const isAll = !unitFilter || unitFilter === 'all';
   // Saat difilter per unit, hanya entri milik unit itu yang dihitung. Entri "semua unit"
@@ -170,7 +177,6 @@ export function computeSakReportFor(
   // (sudah diakui per nota), pelunasan utang, beli aset, dan pindah dompet.
   const nonDoubleCountCategories = NON_EXPENSE_CATEGORIES;
 
-  const nowIso = new Date().toISOString();
   const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
   const expenseEntries = expenseLedger(state).filter(
     (c) =>
@@ -398,11 +404,11 @@ export function reportLineDetails(
   state: KmhAppState,
   key: ReportLineKey,
   unitFilter: string,
-  period?: ReportPeriod
+  period?: ReportPeriod,
+  nowIso: string = new Date().toISOString()
 ): ReportDetailRow[] {
   const isAll = !unitFilter || unitFilter === 'all';
   const ledgerMatchesUnit = (unitId: string) => isAll || unitId === unitFilter;
-  const nowIso = new Date().toISOString();
   const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
   const rows: ReportDetailRow[] = [];
   const saleKeys: ReportLineKey[] = ['grossRevenue', 'totalDiscounts', 'soldItemsHpp', 'operatorShareExpense', 'staffAllowanceCost'];

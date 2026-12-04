@@ -19,6 +19,7 @@ import { listPlaces, parseDayInput, profitByPlace } from '../utils/eventShare';
 import { dueDateFromToday } from '../utils/orders';
 import { checkEquity } from '../utils/openingBalances';
 import type { ReportLineKey } from '../utils/report';
+import { isExpenseCategory } from '../utils/report';
 import { ReportDetailSheet } from '../components/ReportDetailSheet';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
 import { addPhoto, PhotoViewer, ReceiptPhotosField } from '../components/ReceiptPhotos';
@@ -262,7 +263,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     setCashCreditor('');
   };
 
-  const canBeUnpaid = cashModalDir === 'out' && cashActivity === 'operasi' && cashCategory !== 'pembelian_alat_aset';
+  const canBeUnpaid = cashModalDir === 'out' && cashActivity === 'operasi' && cashCategory !== 'pembelian_alat_aset' && isExpenseCategory(cashCategory);
   const unpaidOn = canBeUnpaid && cashUnpaid;
 
   const handleSaveCashEntry = () => {

@@ -1,6 +1,7 @@
 import { CashCategory, CashFlowActivity, CashLedgerEntry, KmhAppState } from '../../types/models';
 import { actorName } from '../../utils/defaults';
 import { splitByUnit } from '../../utils/ledgerOps';
+import { isExpenseCategory } from '../../utils/report';
 import { OpCtx } from './types';
 
 export interface ManualCashPayload {
@@ -41,7 +42,9 @@ export function applyManualCashEntry(prev: KmhAppState, params: ManualCashPayloa
   const nowIso = backdated || recordedNow;
   const { usefulLifeMonths, occurredAt: _occurredAt, unpaid, ...entryParams } = params;
   const isAssetPurchase = params.direction === 'out' && params.category === 'pembelian_alat_aset';
-  if (unpaid && params.direction === 'out' && !isAssetPurchase) {
+  // Hanya biaya usaha yang bisa dicatat sebagai utang biaya; selain itu tidak ada biaya
+  // yang menjadi pasangan utangnya, sehingga neraca tidak seimbang.
+  if (unpaid && params.direction === 'out' && params.activity === 'operasi' && !isAssetPurchase && isExpenseCategory(params.category)) {
     return {
       ...prev,
       payables: [
