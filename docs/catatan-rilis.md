@@ -2,6 +2,14 @@
 
 ## Versi berikutnya (belum dirilis)
 
+### Notifikasi dan pengingat
+
+- Pengingat di HP, tetap muncul walau PeKa ditutup: pesanan hari ini, besok, yang terlambat, dan yang perlu dikonfirmasi; acara besok; stok menipis; batas simpan hasil produksi; piutang dan utang setiap Senin; cadangan data setiap tanggal 1.
+- Jam pengingat harian dipilih sendiri. Pengingat shift belum ditutup, belum ada penjualan, dan ringkasan hari ini memakai jam pilihan sendiri, dan boleh dimatikan.
+- Angka rupiah bisa disembunyikan dari notifikasi di layar kunci.
+- Pemberitahuan versi baru PeKa, juga saat aplikasi tidak dibuka. Kotak Pembaruan kini menampilkan Apa yang Baru sebelum memperbarui.
+- Atur semuanya di Pengaturan, Notifikasi dan Pengingat.
+
 ### Diskon dan promo
 
 - Diskon di Kasir bisa dalam persen atau rupiah, dan boleh diberi nama.

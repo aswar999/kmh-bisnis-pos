@@ -140,16 +140,21 @@ jobs:
             peka-*.apk
           if-no-files-found: error
 
+      - name: Siapkan Catatan Rilis dari docs/catatan-rilis.md
+        if: ${{ github.event.inputs.build_target != 'dev_client_only' && steps.relcheck.outputs.exists != 'true' }}
+        env:
+          VER: ${{ steps.appver.outputs.version }}
+        run: |
+          node scripts/release-notes.js "$VER" > release-notes.md
+          cat release-notes.md
+
       - name: Terbitkan ke GitHub Releases (Untuk In-App Auto-Update)
         if: ${{ github.event.inputs.build_target != 'dev_client_only' && steps.relcheck.outputs.exists != 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.appver.outputs.tag }}
           name: PeKa — Pembukuan dan Kasir Usaha ${{ steps.appver.outputs.tag }}
-          body: |
-            Rilis otomatis **PeKa — Pembukuan dan Kasir Usaha (${{ steps.appver.outputs.tag }})**.
-            - **Untuk pemilik usaha dan kasir:** Unduh `peka-release-v${{ steps.appver.outputs.version }}.apk` (atau tekan tombol **Cek Pembaruan** langsung dari dalam aplikasi).
-            - **Untuk Live Debugging Pengembang:** Gunakan `peka-dev-client.apk` bersama `npx expo start --dev-client`. APK ini terpasang sebagai aplikasi terpisah (package `.dev`), jadi tidak menimpa APK rilis.
+          body_path: release-notes.md
           files: |
             peka-*.apk
           prerelease: false

@@ -4,6 +4,7 @@ import { Image, Linking, ScrollView } from 'react-native';
 
 import { A11yButton, A11yCard, A11yText, useAccessibleTheme } from '../../components/A11yPrimitives';
 import { useKmhStore } from '../../context/KmhStoreContext';
+import { NotificationSettingsScreen } from '../../components/NotificationSettingsScreen';
 import { TabScreen } from '../../components/TabScreen';
 import { PEKA_TAGLINE } from '../../data/brand';
 import { settingsTitle } from '../../data/settingsSections';
@@ -151,6 +152,10 @@ export default function PengaturanBagian() {
       <Stack.Screen options={{ title }} />
       {bagian === 'tentang' ? (
         <Tentang />
+      ) : bagian === 'notifikasi' ? (
+        <TabScreen>
+          <NotificationSettingsScreen />
+        </TabScreen>
       ) : SECTIONS.includes(bagian as SettingsSection) ? (
         <TabScreen>
           <PrinterAndCloudScreen section={bagian as SettingsSection} />
