@@ -24,6 +24,7 @@ import {
 } from '../utils/orders';
 
 type DayChoice = '0' | '1' | '2';
+const DAY_WORDS: Record<DayChoice, string> = { '0': 'hari ini', '1': 'besok', '2': 'lusa' };
 
 /**
  * Pesanan: daftar barang atau jasa yang diserahkan nanti, dikelompokkan menurut tanggal ambil,
@@ -92,11 +93,12 @@ export default function PesananScreen() {
             ]}
           />
           {plan.orders.length === 0 ? (
-            <A11yText>Tidak ada pesanan untuk hari itu.</A11yText>
+            <A11yText>Tidak ada pesanan untuk {DAY_WORDS[planDay]}.</A11yText>
           ) : (
             <>
               <A11yText style={{ marginBottom: 8 }}>
-                {plan.orders.length} pesanan{planDay === '0' ? ', termasuk yang terlambat' : ''}.
+                {plan.orders.length} pesanan untuk {DAY_WORDS[planDay]}
+                {planDay === '0' ? ', termasuk yang terlambat' : ''}.
               </A11yText>
               {plan.items.map((it) => (
                 <View key={it.catalogItemId} style={{ marginBottom: 8 }}>

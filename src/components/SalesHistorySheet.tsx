@@ -128,7 +128,7 @@ export const SalesHistorySheet: React.FC<{
 
           {sales.length === 0 ? (
             <A11yText variant="body" color={palette.textSecondary}>
-              Belum ada nota pada rentang ini.
+              {range === 'hari_ini' ? 'Belum ada nota hari ini.' : 'Belum ada nota.'}
             </A11yText>
           ) : null}
 

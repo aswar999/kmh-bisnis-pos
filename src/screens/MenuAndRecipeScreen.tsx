@@ -164,6 +164,11 @@ export const MenuAndRecipeScreen: React.FC = () => {
           </A11yCard>
         ) : null}
 
+        {state.catalog.length > 0 && filteredMenu.length === 0 ? (
+          <A11yText style={{ marginBottom: 12 }}>
+            {searchText.trim() ? `Tidak ada menu yang cocok dengan "${searchText.trim()}".` : 'Tidak ada menu di filter ini.'}
+          </A11yText>
+        ) : null}
         {filteredMenu.map((item) => {
           const recipe = state.recipes.find((r) => r.id === item.recipeId);
           const composition = describeComposition(recipe, state.materials);

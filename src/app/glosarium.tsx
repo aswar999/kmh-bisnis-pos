@@ -17,7 +17,7 @@ export default function GlosariumScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
       <A11yField label="Cari istilah" value={q} onChangeText={setQ} returnKeyType="search" />
-      {items.length === 0 ? <A11yText>Tidak ada istilah yang cocok.</A11yText> : null}
+      {items.length === 0 ? <A11yText>{`Tidak ada istilah yang cocok dengan "${q.trim()}".`}</A11yText> : null}
       {items.map((g) => (
         <View key={g.term} style={{ borderBottomWidth: 1, borderColor: palette.border, paddingVertical: 12 }}>
           <A11yText variant="subheading" isHeader>

@@ -34,7 +34,7 @@ export const ReportDetailSheet: React.FC<{
           <A11yText style={{ marginBottom: 12 }}>
             Periode {periodLabel}. {rows.length} catatan, jumlah {formatRp(total)}.
           </A11yText>
-          {rows.length === 0 ? <A11yText>Tidak ada catatan pada periode ini.</A11yText> : null}
+          {rows.length === 0 ? <A11yText>Tidak ada catatan pada periode {periodLabel}.</A11yText> : null}
           {rows.slice(0, MAX_ROWS).map((r) => (
             <View
               key={`${r.id}-${r.date}`}

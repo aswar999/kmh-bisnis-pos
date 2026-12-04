@@ -80,7 +80,9 @@ export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; event
 
           <A11yField label="Cari barang atau bahan" value={search} onChangeText={setSearch} />
           {candidates.length === 0 ? (
-            <A11yText style={{ marginBottom: 12 }}>Tidak ada barang atau bahan yang punya stok.</A11yText>
+            <A11yText style={{ marginBottom: 12 }}>
+              {search.trim() ? `Tidak ada barang atau bahan bernama "${search.trim()}" yang punya stok.` : 'Tidak ada barang atau bahan yang punya stok.'}
+            </A11yText>
           ) : (
             <A11yChoice<string>
               label="Barang atau bahan"

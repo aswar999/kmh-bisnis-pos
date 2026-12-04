@@ -575,6 +575,11 @@ export const LiveKasirScreen: React.FC = () => {
           </A11yCard>
         ) : null}
 
+        {state.catalog.length > 0 && filteredMenu.length === 0 ? (
+          <A11yText style={{ marginBottom: 12 }}>
+            {searchQuery.trim() ? `Tidak ada menu yang cocok dengan "${searchQuery.trim()}".` : 'Tidak ada menu di filter ini.'}
+          </A11yText>
+        ) : null}
         {filteredMenu.map((item) => {
           const inCart = cartMap.get(item.id);
           const qty = inCart?.quantity || 0;
@@ -931,7 +936,7 @@ export const LiveKasirScreen: React.FC = () => {
 
           <A11ySwitchRow
             label="Diserahkan nanti (pesanan)"
-            description="Nyalakan bila barang atau jasa belum diserahkan hari ini, mis. pesanan dimsum, kue, katering, atau rias pengantin. Uang yang sudah masuk dicatat sebagai titipan pelanggan, dan penjualan baru dihitung saat diserahkan."
+            description="Untuk barang atau jasa yang diambil atau dikirim nanti. Penjualan dihitung saat diserahkan."
             value={isPreorder}
             onValueChange={setIsPreorder}
           />
