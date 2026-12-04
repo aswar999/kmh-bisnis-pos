@@ -99,7 +99,7 @@ function Tentang() {
           Dibuat dengan KePeKaAn Hati oleh Aswar
         </A11yText>
         <A11yText color={palette.textSecondary}>
-          Koordinator Divisi Website Komunitas Mata Hati dan pendiri InfiArtt.
+          Koordinator Divisi Website Komunitas Mata Hati dan salah satu pendiri InfiArtt.
         </A11yText>
       </A11yCard>
       <A11yCard>
