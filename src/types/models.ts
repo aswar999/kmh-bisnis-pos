@@ -458,7 +458,15 @@ export interface KmhAppState {
   eventDrafts?: Record<string, import('../utils/eventShare').EventDraft>;
   /** Diskon dan promo yang disimpan, supaya kasir tinggal memilih. */
   promos?: Promo[];
+  /**
+   * Bagi hasil terapis atau barista saat ada diskon:
+   * harga_normal = dihitung dari harga sebelum diskon (diskon ditanggung usaha),
+   * diterima = dihitung dari uang yang diterima (diskon ditanggung bersama). Kosong = harga_normal.
+   */
+  discountShareBasis?: DiscountShareBasis;
 }
+
+export type DiscountShareBasis = 'harga_normal' | 'diterima';
 
 /**
  * Cara menghitung diskon:

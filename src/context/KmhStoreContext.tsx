@@ -13,6 +13,7 @@ import {
   KmhAppState,
   OverheadSettings,
   PaymentMethod,
+  DiscountShareBasis,
   PrinterSettings,
   Promo,
   RawMaterial,
@@ -63,7 +64,7 @@ import {
 import { actorName, DEFAULT_PLACE } from '../utils/defaults';
 import { reconcileStockChange, reconcileStockFull } from '../utils/stockLedger';
 import { allocateRecipeHpp, applyProduction, ProductionPayload } from '../utils/production';
-import { saleLineDiscounts } from '../utils/promo';
+import { saleLineDiscounts, shareBaseAmount } from '../utils/promo';
 
 export type { ReportPeriod, SakReportSummary };
 
@@ -195,6 +196,8 @@ interface KmhContextValue {
   savePromo: (p: Omit<Promo, 'id' | 'createdAt'> & { id?: string }) => void;
   /** Hapus promo. Nota lama tetap menyimpan nama promonya. */
   deletePromo: (id: string) => void;
+  /** Cara menghitung bagi hasil saat ada diskon, untuk nota berikutnya. */
+  setDiscountShareBasis: (basis: DiscountShareBasis) => void;
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
   /** Membatalkan pencairan bagi hasil acara: uangnya dicatat kembali ke dompet asal. */
   cancelEventPayout: (ledgerId: string, recordedBy: string) => void;
@@ -443,10 +446,10 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const saleLines: SaleLineRecord[] = payload.lines.map((ln, i) => {
         const subtotal = ln.unitPrice * ln.quantity;
         const totalHpp = ln.hppKnown ? ln.effectiveUnitHpp * ln.quantity : 0;
-        // Bagi hasil dihitung dari uang yang benar-benar diterima: setelah bagian diskon baris ini.
+        // Bagi hasil dari harga normal atau dari uang yang diterima, mengikuti pengaturan usaha.
         const lineDiscount = lineDiscounts[i] || 0;
         const operatorShareAmount = Math.round(
-          ((subtotal - lineDiscount) * (ln.operatorSharePercent || 0)) / 100
+          (shareBaseAmount(subtotal, lineDiscount, stateRef.current.discountShareBasis) * (ln.operatorSharePercent || 0)) / 100
         );
         return {
           ...ln,
@@ -1515,6 +1518,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const setDiscountShareBasis = useCallback(
+    (basis: DiscountShareBasis) => {
+      commitState((prev) => ({ ...prev, discountShareBasis: basis }), true);
+    },
+    [commitState]
+  );
+
   const deletePromo = useCallback(
     (id: string) => {
       commitState((prev) => ({ ...prev, promos: (prev.promos || []).filter((x) => x.id !== id) }), true);
@@ -1897,6 +1907,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       recordProduction,
       savePromo,
       deletePromo,
+      setDiscountShareBasis,
       setMaterialMinStock,
       updateOrderSchedule,
       saveEventDraft,
@@ -1954,6 +1965,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       recordProduction,
       savePromo,
       deletePromo,
+      setDiscountShareBasis,
       setMaterialMinStock,
       updateOrderSchedule,
       saveEventDraft,

@@ -15,16 +15,17 @@ import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHid
 import { TabScreen } from '../components/TabScreen';
 import { useKmhStore } from '../context/KmhStoreContext';
 import { notify } from '../services/a11yFeedback';
-import { DiscountKind, Promo } from '../types/models';
+import { DiscountKind, DiscountShareBasis, Promo } from '../types/models';
 import { formatRp, parseDecimalInput } from '../utils/formatters';
-import { DISCOUNT_KIND_LABEL, describePromo, promoUsage, validatePromo } from '../utils/promo';
+import { DEFAULT_SHARE_BASIS, DISCOUNT_KIND_LABEL, describePromo, promoUsage, SHARE_BASIS_LABEL, validatePromo } from '../utils/promo';
 
 /**
  * Diskon dan Promo: diskon yang sering dipakai disimpan di sini, supaya kasir tinggal memilih
  * dan laporan bisa merinci potongan per promo.
  */
 export default function PromoScreen() {
-  const { state, savePromo, deletePromo } = useKmhStore();
+  const { state, savePromo, deletePromo, setDiscountShareBasis } = useKmhStore();
+  const hasShare = state.catalog.some((c) => (c.operatorSharePercent || 0) > 0);
   const { palette } = useAccessibleTheme();
   const actionSheet = useActionSheet();
   const dupHidden = useDuplicateHidden();
@@ -61,6 +62,32 @@ export default function PromoScreen() {
           biaya. Laporan Keuangan merinci potongan per promo.
         </A11yText>
         <A11yButton label="Tambah Promo" onPress={() => setEditing('baru')} style={{ marginBottom: 16 }} />
+
+        {hasShare ? (
+          <A11yCard>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
+              Bagi Hasil Saat Ada Diskon
+            </A11yText>
+            <A11yChoice<DiscountShareBasis>
+              label="Bagian terapis atau barista dihitung"
+              value={state.discountShareBasis || DEFAULT_SHARE_BASIS}
+              onChange={(v) => {
+                setDiscountShareBasis(v);
+                notify(`Bagi hasil ${SHARE_BASIS_LABEL[v].label.toLowerCase()}. Berlaku untuk nota berikutnya.`, 'success');
+              }}
+              options={(Object.keys(SHARE_BASIS_LABEL) as DiscountShareBasis[]).map((k) => ({
+                value: k,
+                label: SHARE_BASIS_LABEL[k].label,
+                description: SHARE_BASIS_LABEL[k].description,
+              }))}
+              style={{ marginBottom: 0 }}
+            />
+          </A11yCard>
+        ) : null}
+
+        <A11yText variant="subheading" isHeader style={{ marginTop: 8, marginBottom: 8 }}>
+          Promo Tersimpan
+        </A11yText>
 
         {promos.length === 0 ? <A11yText>Belum ada promo yang disimpan.</A11yText> : null}
         {promos.map((p) => {

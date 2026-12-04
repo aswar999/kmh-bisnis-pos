@@ -8,6 +8,8 @@
 - Promo yang sering dipakai bisa disimpan di Pengaturan, Diskon dan Promo, lalu tinggal dipilih di Kasir. Promo bisa berlaku untuk semua menu atau menu tertentu, dengan potongan paling banyak per nota.
 - Laporan Keuangan merinci potongan per promo. Nama promo ikut tercetak di struk.
 - Diskon untuk menu tertentu hanya mengurangi penjualan dan bagi hasil menu itu, termasuk di laporan per unit.
+- Pemilik memilih cara bagi hasil terapis atau barista saat ada diskon: dari harga normal (bawaan, diskon ditanggung usaha) atau dari uang yang diterima. Pilihannya di Diskon dan Promo.
+- Data contoh berisi beberapa promo, termasuk Gratis Member.
 
 ## Versi 1.4.0
 

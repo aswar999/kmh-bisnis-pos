@@ -1,4 +1,4 @@
-import { CatalogMenuItem, DiscountKind, Promo, SaleTransaction } from '../types/models';
+import { CatalogMenuItem, DiscountKind, DiscountShareBasis, Promo, SaleTransaction } from '../types/models';
 import { formatAngka, formatRp } from './formatters';
 
 /**
@@ -78,6 +78,24 @@ export function computeDiscount(lines: DiscountLine[], spec: DiscountSpec | null
   if (spec.kind === 'persen' && spec.maxDiscount && spec.maxDiscount > 0) total = Math.min(total, Math.round(spec.maxDiscount));
   total = Math.min(total, eligibleSub);
   return { total, perLine: allocate(total, subs), applies: true };
+}
+
+export const DEFAULT_SHARE_BASIS: DiscountShareBasis = 'harga_normal';
+
+export const SHARE_BASIS_LABEL: Record<DiscountShareBasis, { label: string; description: string }> = {
+  harga_normal: {
+    label: 'Dari harga normal',
+    description: 'Diskon ditanggung usaha. Terapis atau barista tetap dapat bagian penuh, juga untuk layanan yang digratiskan.',
+  },
+  diterima: {
+    label: 'Dari uang yang diterima',
+    description: 'Diskon ditanggung bersama. Bagian terapis atau barista ikut berkurang, dan layanan gratis tidak menghasilkan bagi hasil.',
+  },
+};
+
+/** Jumlah yang dipakai untuk menghitung bagi hasil satu baris. */
+export function shareBaseAmount(subtotal: number, lineDiscount: number, basis: DiscountShareBasis | undefined): number {
+  return (basis || DEFAULT_SHARE_BASIS) === 'diterima' ? Math.max(0, subtotal - lineDiscount) : subtotal;
 }
 
 /** Potongan per baris pada nota yang sudah tercatat (nota lama dibagi menurut subtotal). */
