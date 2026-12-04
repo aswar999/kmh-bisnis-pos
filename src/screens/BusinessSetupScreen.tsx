@@ -12,6 +12,7 @@ import {
   A11yText,
   useAccessibleTheme,
 } from '../components/A11yPrimitives';
+import { PEKA_TAGLINE } from '../data/brand';
 import { notify } from '../services/a11yFeedback';
 
 /**
@@ -50,6 +51,9 @@ export const BusinessSetupScreen: React.FC = () => {
         >
           <A11yText variant="title" isHeader style={{ marginBottom: 8 }}>
             Selamat datang di PeKa
+          </A11yText>
+          <A11yText variant="subheading" style={{ marginBottom: 8 }}>
+            {PEKA_TAGLINE}
           </A11yText>
           <A11yText variant="body" color={palette.textSecondary} style={{ marginBottom: 20 }}>
             PeKa adalah kasir dan pembukuan khusus usaha, baik usaha produk maupun jasa: catat

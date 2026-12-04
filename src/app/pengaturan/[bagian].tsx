@@ -5,6 +5,7 @@ import { Image, Linking, ScrollView } from 'react-native';
 import { A11yButton, A11yCard, A11yText, useAccessibleTheme } from '../../components/A11yPrimitives';
 import { useKmhStore } from '../../context/KmhStoreContext';
 import { TabScreen } from '../../components/TabScreen';
+import { PEKA_TAGLINE } from '../../data/brand';
 import { settingsTitle } from '../../data/settingsSections';
 import { PrinterAndCloudScreen, SettingsSection } from '../../screens/PrinterAndCloudScreen';
 import { notify } from '../../services/a11yFeedback';
@@ -40,6 +41,9 @@ function Tentang() {
           PeKa
         </A11yText>
         <A11yText style={{ marginBottom: 8 }}>Kasir dan Pembukuan Usaha</A11yText>
+        <A11yText bold style={{ marginBottom: 8 }}>
+          {PEKA_TAGLINE}
+        </A11yText>
         <A11yText color={palette.textSecondary}>
           Versi {Application.nativeApplicationVersion ?? '-'} (build {Application.nativeBuildVersion ?? '-'})
         </A11yText>
