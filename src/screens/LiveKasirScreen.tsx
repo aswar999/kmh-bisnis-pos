@@ -23,8 +23,10 @@ import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../ty
 import {
   formatRp,
   formatRpLisan,
+  parseDecimalInput,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
+import { computeDiscount, describePromo, DiscountSpec, specFromPromo } from '../utils/promo';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
 import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
@@ -68,7 +70,11 @@ export const LiveKasirScreen: React.FC = () => {
   // Modal pembayaran
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
-  const [discountInput, setDiscountInput] = useState<string>('0');
+  // Diskon: tanpa diskon, promo tersimpan (id promo), atau diketik sendiri.
+  const [discountChoice, setDiscountChoice] = useState<string>('none');
+  const [manualKind, setManualKind] = useState<'rupiah' | 'persen'>('rupiah');
+  const [discountInput, setDiscountInput] = useState<string>('');
+  const [discountLabelInput, setDiscountLabelInput] = useState<string>('');
   const [paidInput, setPaidInput] = useState<string>('');
   const [paidErr, setPaidErr] = useState('');
   const [isPreorder, setIsPreorder] = useState(false);
@@ -153,22 +159,40 @@ export const LiveKasirScreen: React.FC = () => {
   );
   const billLines = staffPricing?.lines ?? cart;
   const billSubtotal = billLines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0);
-  const discountNum = Math.min(
-    billSubtotal,
-    Math.max(0, parseInt(discountInput.replace(/\D/g, '') || '0', 10))
-  );
+  const activePromos = useMemo(() => (state.promos || []).filter((p) => p.active), [state.promos]);
+  const discountSpec = useMemo((): DiscountSpec | null => {
+    if (discountChoice === 'none') return null;
+    if (discountChoice === 'manual') {
+      const value = parseDecimalInput(discountInput);
+      if (!(value > 0)) return null;
+      return { kind: manualKind, value, label: discountLabelInput.trim() || undefined };
+    }
+    const promo = activePromos.find((p) => p.id === discountChoice);
+    return promo ? specFromPromo(promo) : null;
+  }, [discountChoice, discountInput, manualKind, discountLabelInput, activePromos]);
+  const discountCalc = useMemo(() => computeDiscount(billLines, discountSpec), [billLines, discountSpec]);
+  const discountNum = discountCalc.total;
   const finalBillTotal = Math.max(0, billSubtotal - discountNum);
+  const discountNote =
+    discountChoice === 'none'
+      ? ''
+      : discountChoice !== 'manual' && !discountCalc.applies
+      ? 'Promo ini tidak berlaku untuk isi keranjang.'
+      : discountNum > 0
+      ? `Diskon ${formatRp(discountNum)}. Total jadi ${formatRp(finalBillTotal)}.`
+      : '';
+
+  // Total berubah karena diskon atau pembeli: uang diterima ikut disesuaikan (kecuali bayar nanti).
+  // Disesuaikan saat render (bukan efek), mengikuti pola React untuk state turunan.
+  const [lastBillTotal, setLastBillTotal] = useState(finalBillTotal);
+  if (lastBillTotal !== finalBillTotal) {
+    setLastBillTotal(finalBillTotal);
+    if (checkoutOpen && paymentMethod !== 'piutang_po') setPaidInput(String(finalBillTotal));
+  }
 
   /** Ganti pembeli mengubah total: uang diterima ikut disesuaikan. */
   const chooseBuyer = (buyerId: string) => {
     setStaffBuyerId(buyerId);
-    if (paymentMethod === 'piutang_po') return;
-    const lines = buyerId
-      ? applyStaffPricing(cart, state.catalog, usedFreeAllowance(state.sales, buyerId, activeShift?.id)).lines
-      : cart;
-    const sub = lines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0);
-    const disc = Math.min(sub, Math.max(0, parseInt(discountInput.replace(/\D/g, '') || '0', 10)));
-    setPaidInput(String(Math.max(0, sub - disc)));
   };
 
   /**
@@ -278,7 +302,10 @@ export const LiveKasirScreen: React.FC = () => {
     }
     setPaymentMethod('tunai');
     setStaffBuyerId('');
-    setDiscountInput('0');
+    setDiscountChoice('none');
+    setManualKind('rupiah');
+    setDiscountInput('');
+    setDiscountLabelInput('');
     setPaidInput(String(cartSubtotal));
     setCheckoutOpen(true);
   };
@@ -337,6 +364,9 @@ export const LiveKasirScreen: React.FC = () => {
     const sale = recordCheckoutSale({
       lines: billLines,
       discountAmount: discountNum,
+      lineDiscounts: discountNum > 0 ? discountCalc.perLine : undefined,
+      discountLabel: discountSpec?.label,
+      promoId: discountSpec?.promoId,
       paymentMethod,
       walletId,
       amountPaid: paymentMethod === 'tunai' ? paidAmountNum : paymentMethod === 'piutang_po' ? paidAmountNum : finalBillTotal,
@@ -920,12 +950,60 @@ export const LiveKasirScreen: React.FC = () => {
             ))}
           </View>
 
-          <A11yField
-            label="Potongan Diskon Rupiah (Opsional)"
-            keyboardType="numeric"
-            value={discountInput}
-            onChangeText={setDiscountInput}
+          <A11yChoice<string>
+            label="Diskon"
+            value={discountChoice}
+            onChange={(v) => {
+              setDiscountChoice(v);
+              const promo = activePromos.find((p) => p.id === v);
+              if (promo) {
+                const calc = computeDiscount(billLines, specFromPromo(promo));
+                announceShort(calc.applies ? `${promo.name}, diskon ${formatRpLisan(calc.total)}` : `${promo.name} tidak berlaku untuk isi keranjang`);
+              }
+            }}
+            options={[
+              { value: 'none', label: 'Tanpa diskon' },
+              ...activePromos.map((p) => ({ value: p.id, label: p.name, description: describePromo(p, state.catalog) })),
+              {
+                value: 'manual',
+                label: 'Diskon lain',
+                description: activePromos.length
+                  ? 'Ketik sendiri besar diskonnya'
+                  : 'Ketik sendiri besar diskonnya. Promo yang sering dipakai bisa disimpan di Pengaturan, Diskon dan Promo.',
+              },
+            ]}
           />
+          {discountChoice === 'manual' ? (
+            <View>
+              <A11yChoice<'rupiah' | 'persen'>
+                label="Jenis diskon"
+                horizontal
+                value={manualKind}
+                onChange={setManualKind}
+                options={[
+                  { value: 'rupiah', label: 'Rupiah' },
+                  { value: 'persen', label: 'Persen' },
+                ]}
+              />
+              <A11yField
+                label={manualKind === 'persen' ? 'Besar diskon (persen)' : 'Besar diskon (Rp)'}
+                keyboardType="numeric"
+                value={discountInput}
+                onChangeText={setDiscountInput}
+              />
+              <A11yField
+                label="Nama diskon (boleh kosong)"
+                placeholder="Misal: Pelanggan setia"
+                value={discountLabelInput}
+                onChangeText={setDiscountLabelInput}
+              />
+            </View>
+          ) : null}
+          {discountNote ? (
+            <A11yText variant="caption" style={{ marginBottom: 12 }}>
+              {discountNote}
+            </A11yText>
+          ) : null}
 
           <A11yField
             label={

@@ -162,7 +162,8 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: 'Potongan harga',
     aka: 'Diskon',
     meaning:
-      'Pengurang penjualan, bukan biaya. Laporan menampilkan penjualan kotor, total potongan (termasuk promo dan harga karyawan), lalu penjualan bersih.',
+      'Pengurang penjualan, bukan biaya. Laporan menampilkan penjualan kotor, total potongan (dirinci per promo dan harga karyawan), lalu penjualan bersih. Modal barang tetap dihitung penuh, termasuk untuk barang atau perawatan yang digratiskan. Promo yang sering dipakai bisa disimpan di Pengaturan, Diskon dan Promo.',
+    example: 'Kopi Rp20.000 dengan Promo Pelajar 10 persen: penjualan kotor Rp20.000, potongan Rp2.000, penjualan bersih Rp18.000.',
   },
   {
     term: 'Prive',

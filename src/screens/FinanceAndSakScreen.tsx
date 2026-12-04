@@ -515,6 +515,9 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
             <LedgerRow label="Pendapatan Kotor" value={formatRp(report.grossRevenue)} onOpen={() => openDetail('grossRevenue', 'Pendapatan Kotor')} />
             <LedgerRow label="Potongan Diskon" value={`- ${formatRp(report.totalDiscounts)}`} onOpen={() => openDetail('totalDiscounts', 'Potongan Diskon')} />
+            {report.discountsByLabel.map((d) => (
+              <LedgerRow key={d.label} label={`Termasuk ${d.label}`} value={formatRp(d.amount)} />
+            ))}
             {report.staffPriceDiscounts > 0 ? (
               <LedgerRow
                 label="Termasuk potongan harga karyawan"

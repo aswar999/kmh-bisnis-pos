@@ -197,6 +197,8 @@ export interface SaleLineRecord extends CartLine {
   subtotal: number;
   totalHpp: number;
   operatorShareAmount: number;
+  /** Bagian diskon nota untuk baris ini. Kosong pada nota lama: dibagi menurut subtotal. */
+  discount?: number;
 }
 
 export interface DebtInstallment {
@@ -218,6 +220,10 @@ export interface SaleTransaction {
   lines: SaleLineRecord[];
   subtotal: number;
   discountAmount: number;
+  /** Nama promo atau diskon, mis. "Promo Pelajar". Kosong = diskon tanpa nama. */
+  discountLabel?: string;
+  /** Promo tersimpan yang dipakai, bila ada. */
+  promoId?: string;
   totalAmount: number;
   totalHpp: number;
   hasUnsetHppItems: boolean;
@@ -450,6 +456,30 @@ export interface KmhAppState {
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
   /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */
   eventDrafts?: Record<string, import('../utils/eventShare').EventDraft>;
+  /** Diskon dan promo yang disimpan, supaya kasir tinggal memilih. */
+  promos?: Promo[];
+}
+
+/**
+ * Cara menghitung diskon:
+ * - persen: persen dari harga barang yang ikut promo
+ * - rupiah: potongan sekali per nota
+ * - rupiah_per_barang: potongan untuk setiap barang yang ikut promo
+ */
+export type DiscountKind = 'persen' | 'rupiah' | 'rupiah_per_barang';
+
+export interface Promo {
+  id: string;
+  name: string;
+  kind: DiscountKind;
+  /** Persen (0 sampai 100) atau rupiah, menurut jenisnya. */
+  value: number;
+  /** Menu yang ikut promo. Kosong = semua menu. */
+  itemIds?: string[];
+  /** Untuk diskon persen: potongan paling banyak per nota. Kosong = tanpa batas. */
+  maxDiscount?: number;
+  active: boolean;
+  createdAt: string;
 }
 
 export interface PlannedEvent {

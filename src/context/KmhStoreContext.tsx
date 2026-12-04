@@ -14,6 +14,7 @@ import {
   OverheadSettings,
   PaymentMethod,
   PrinterSettings,
+  Promo,
   RawMaterial,
   RecipeSop,
   SaleLineRecord,
@@ -62,6 +63,7 @@ import {
 import { actorName, DEFAULT_PLACE } from '../utils/defaults';
 import { reconcileStockChange, reconcileStockFull } from '../utils/stockLedger';
 import { allocateRecipeHpp, applyProduction, ProductionPayload } from '../utils/production';
+import { saleLineDiscounts } from '../utils/promo';
 
 export type { ReportPeriod, SakReportSummary };
 
@@ -69,6 +71,10 @@ export type { ReportPeriod, SakReportSummary };
 interface CheckoutPayload {
   lines: CartLine[];
   discountAmount: number;
+  /** Bagian diskon tiap baris (urutannya sama dengan lines). Kosong = dibagi menurut subtotal. */
+  lineDiscounts?: number[];
+  discountLabel?: string;
+  promoId?: string;
   paymentMethod: PaymentMethod;
   walletId: string;
   amountPaid: number;
@@ -185,6 +191,10 @@ interface KmhContextValue {
   setMaterialMinStock: (materialId: string, qty: number) => void;
   /** Catat Produksi: racikan atau barang jadi buatan sendiri dibuat lebih dulu. */
   recordProduction: (p: ProductionPayload) => { ok: boolean; message: string };
+  /** Simpan promo baru (tanpa id) atau ubah promo yang ada. */
+  savePromo: (p: Omit<Promo, 'id' | 'createdAt'> & { id?: string }) => void;
+  /** Hapus promo. Nota lama tetap menyimpan nama promonya. */
+  deletePromo: (id: string) => void;
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
   /** Membatalkan pencairan bagi hasil acara: uangnya dicatat kembali ke dompet asal. */
   cancelEventPayout: (ledgerId: string, recordedBy: string) => void;
@@ -419,16 +429,22 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     (payload: CheckoutPayload): SaleTransaction => {
       const nowIso = new Date().toISOString();
       const grossSubtotal = payload.lines.reduce((acc, ln) => acc + ln.unitPrice * ln.quantity, 0);
-      const discount = Math.min(
-        grossSubtotal,
-        Math.max(0, Math.round(payload.discountAmount || 0))
-      );
-      const saleLines: SaleLineRecord[] = payload.lines.map((ln) => {
+      // Bagian diskon tiap baris: dari promo yang dipilih, atau dibagi menurut subtotal.
+      const givenLines =
+        payload.lineDiscounts && payload.lineDiscounts.length === payload.lines.length
+          ? payload.lines.map((ln, i) => Math.min(ln.unitPrice * ln.quantity, Math.max(0, Math.round(payload.lineDiscounts![i] || 0))))
+          : null;
+      const discount = givenLines
+        ? givenLines.reduce((a, x) => a + x, 0)
+        : Math.min(grossSubtotal, Math.max(0, Math.round(payload.discountAmount || 0)));
+      const lineDiscounts =
+        givenLines ??
+        saleLineDiscounts({ discountAmount: discount, lines: payload.lines.map((ln) => ({ subtotal: ln.unitPrice * ln.quantity })) as SaleLineRecord[] });
+      const saleLines: SaleLineRecord[] = payload.lines.map((ln, i) => {
         const subtotal = ln.unitPrice * ln.quantity;
         const totalHpp = ln.hppKnown ? ln.effectiveUnitHpp * ln.quantity : 0;
-        // Bagi hasil dihitung dari uang yang benar-benar diterima: diskon nota dibagi
-        // proporsional ke tiap baris sebelum persentase bagi hasil diterapkan.
-        const lineDiscount = grossSubtotal > 0 ? (discount * subtotal) / grossSubtotal : 0;
+        // Bagi hasil dihitung dari uang yang benar-benar diterima: setelah bagian diskon baris ini.
+        const lineDiscount = lineDiscounts[i] || 0;
         const operatorShareAmount = Math.round(
           ((subtotal - lineDiscount) * (ln.operatorSharePercent || 0)) / 100
         );
@@ -437,6 +453,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           subtotal,
           totalHpp,
           operatorShareAmount,
+          ...(discount > 0 ? { discount: lineDiscount } : {}),
         };
       });
 
@@ -465,6 +482,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lines: saleLines,
         subtotal,
         discountAmount: discount,
+        discountLabel: discount > 0 ? payload.discountLabel?.trim() || undefined : undefined,
+        promoId: discount > 0 ? payload.promoId : undefined,
         totalAmount,
         totalHpp,
         hasUnsetHppItems,
@@ -1475,6 +1494,34 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const savePromo = useCallback(
+    (p: Omit<Promo, 'id' | 'createdAt'> & { id?: string }) => {
+      const clean: Omit<Promo, 'id' | 'createdAt'> = {
+        name: p.name.trim(),
+        kind: p.kind,
+        value: Math.max(0, p.value),
+        itemIds: p.itemIds && p.itemIds.length ? p.itemIds : undefined,
+        maxDiscount: p.kind === 'persen' && p.maxDiscount && p.maxDiscount > 0 ? Math.round(p.maxDiscount) : undefined,
+        active: p.active,
+      };
+      commitState((prev) => {
+        const list = prev.promos || [];
+        const promos = p.id
+          ? list.map((x) => (x.id === p.id ? { ...x, ...clean } : x))
+          : [...list, { ...clean, id: makeUid('promo'), createdAt: new Date().toISOString() }];
+        return { ...prev, promos };
+      }, true);
+    },
+    [commitState]
+  );
+
+  const deletePromo = useCallback(
+    (id: string) => {
+      commitState((prev) => ({ ...prev, promos: (prev.promos || []).filter((x) => x.id !== id) }), true);
+    },
+    [commitState]
+  );
+
   const recordProduction = useCallback(
     (p: ProductionPayload): { ok: boolean; message: string } => {
       const nowIso = new Date().toISOString();
@@ -1848,6 +1895,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,
+      savePromo,
+      deletePromo,
       setMaterialMinStock,
       updateOrderSchedule,
       saveEventDraft,
@@ -1903,6 +1952,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,
+      savePromo,
+      deletePromo,
       setMaterialMinStock,
       updateOrderSchedule,
       saveEventDraft,

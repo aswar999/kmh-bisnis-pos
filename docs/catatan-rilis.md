@@ -1,5 +1,14 @@
 # Catatan Rilis PeKa
 
+## Versi berikutnya (belum dirilis)
+
+### Diskon dan promo
+
+- Diskon di Kasir bisa dalam persen atau rupiah, dan boleh diberi nama.
+- Promo yang sering dipakai bisa disimpan di Pengaturan, Diskon dan Promo, lalu tinggal dipilih di Kasir. Promo bisa berlaku untuk semua menu atau menu tertentu, dengan potongan paling banyak per nota.
+- Laporan Keuangan merinci potongan per promo. Nama promo ikut tercetak di struk.
+- Diskon untuk menu tertentu hanya mengurangi penjualan dan bagi hasil menu itu, termasuk di laporan per unit.
+
 ## Versi 1.4.0
 
 Pembaruan besar sejak versi 1.1.0. Catat dengan peka, usaha jadi terbaca.

@@ -86,6 +86,7 @@ function RootStack() {
           <Stack.Screen name="bagi-hasil-acara" options={{ title: 'Bagi Hasil Acara' }} />
           <Stack.Screen name="saldo-awal" options={{ title: 'Saldo Awal' }} />
           <Stack.Screen name="pesanan" options={{ title: 'Pesanan' }} />
+          <Stack.Screen name="promo" options={{ title: 'Diskon dan Promo' }} />
         </Stack.Protected>
       </Stack>
       <ReminderSync />
