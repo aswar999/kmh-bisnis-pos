@@ -1556,6 +1556,7 @@ function buildJasaBesar(now: number): KmhAppState {
     // Rias pengantin: dipesan dengan uang muka, sisanya dibayar saat acara
     if (day === 7) sellAt(sim, day, [13, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_000_000, customer: 'Keluarga Bapak Hartono' }, 'Kasir Salon');
     if (day === 2) sellAt(sim, day, [14, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_500_000, customer: 'Mbak Kirana', preorder: true, due: { at: dueDateFromToday(5, sim.now), time: '06.00', note: 'Rias di rumah mempelai' } }, 'Kasir Salon');
+    if (day === 12) sellAt(sim, day, [14, 0], [{ itemId: 'cat-pengantin', qty: 1, operatorId: 'op-ratna' }], { method: 'piutang_po', walletId: 'wal-bank', paid: 1_000_000, customer: 'Mbak Laras', preorder: true, due: { at: dueDateFromToday(95, sim.now), time: '05.00', note: 'Rias akad di gedung, termasuk ibu mempelai' } }, 'Kasir Salon');
     if (day % 7 === 1) payShares(sim, day);
     depositCash(sim, day, 500_000);
   }

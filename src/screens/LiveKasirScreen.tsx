@@ -18,7 +18,7 @@ import {
   A11ySwitchRow, A11yGroup, A11yChoice } from '../components/A11yPrimitives';
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
 import { eventRunningToday, listPlaces, parseDayInput } from '../utils/eventShare';
-import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, ORDER_GROUP_LABELS } from '../utils/orders';
+import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
   formatRp,
@@ -428,7 +428,13 @@ export const LiveKasirScreen: React.FC = () => {
   const orderSummary = (() => {
     const groups = groupOpenOrders(state);
     const count = groups.reduce((a, g) => a + g.orders.length, 0);
-    const hint = groups.map((g) => `${g.orders.length} ${ORDER_GROUP_LABELS[g.group].toLowerCase()}`).join(', ');
+    const confirm = groups.flatMap((g) => g.orders).filter((s) => needsConfirmation(s)).length;
+    const hint = [
+      ...groups.slice(0, 3).map((g) => `${g.orders.length} ${orderGroupLabel(g.group).toLowerCase()}`),
+      confirm > 0 ? `${confirm} perlu dikonfirmasi` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
     return { count, hint };
   })();
 

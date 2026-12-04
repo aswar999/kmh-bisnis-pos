@@ -18,13 +18,15 @@ import {
   describeOrder,
   dueDateFromToday,
   groupOpenOrders,
-  ORDER_GROUP_LABELS,
+  CONFIRM_WITHIN_DAYS,
+  needsConfirmation,
+  orderGroupLabel,
   orderPlan,
   orderReminderText,
 } from '../utils/orders';
 
-type DayChoice = '0' | '1' | '2';
-const DAY_WORDS: Record<DayChoice, string> = { '0': 'hari ini', '1': 'besok', '2': 'lusa' };
+type DayChoice = '0' | '1' | '2' | '7';
+const DAY_WORDS: Record<DayChoice, string> = { '0': 'hari ini', '1': 'besok', '2': 'lusa', '7': '7 hari ke depan' };
 
 /**
  * Pesanan: daftar barang atau jasa yang diserahkan nanti, dikelompokkan menurut tanggal ambil,
@@ -37,7 +39,15 @@ export default function PesananScreen() {
   const dupHidden = useDuplicateHidden();
   const groups = useMemo(() => groupOpenOrders(state), [state]);
   const [planDay, setPlanDay] = useState<DayChoice>('1');
-  const plan = useMemo(() => orderPlan(state, dayKey(dueDateFromToday(Number(planDay)))), [state, planDay]);
+  const plan = useMemo(() => {
+    // 7 Hari: hari ini sampai 6 hari lagi. Pilihan lain: satu hari saja.
+    const range =
+      planDay === '7'
+        ? { from: dayKey(dueDateFromToday(0)), to: dayKey(dueDateFromToday(6)) }
+        : { from: dayKey(dueDateFromToday(Number(planDay))), to: dayKey(dueDateFromToday(Number(planDay))) };
+    return orderPlan(state, range);
+  }, [state, planDay]);
+  const toConfirm = useMemo(() => groups.flatMap((g) => g.orders).filter((s) => needsConfirmation(s)).length, [groups]);
   const [production, setProduction] = useState<{ kind: 'item'; id: string } | null>(null);
   const [paying, setPaying] = useState<SaleTransaction | null>(null);
   const [scheduling, setScheduling] = useState<SaleTransaction | null>(null);
@@ -90,6 +100,7 @@ export default function PesananScreen() {
               { value: '0', label: 'Hari ini' },
               { value: '1', label: 'Besok' },
               { value: '2', label: 'Lusa' },
+              { value: '7', label: '7 hari' },
             ]}
           />
           {plan.orders.length === 0 ? (
@@ -98,7 +109,7 @@ export default function PesananScreen() {
             <>
               <A11yText style={{ marginBottom: 8 }}>
                 {plan.orders.length} pesanan untuk {DAY_WORDS[planDay]}
-                {planDay === '0' ? ', termasuk yang terlambat' : ''}.
+                {planDay === '0' || planDay === '7' ? ', termasuk yang terlambat' : ''}.
               </A11yText>
               {plan.items.map((it) => (
                 <View key={it.catalogItemId} style={{ marginBottom: 8 }}>
@@ -140,13 +151,19 @@ export default function PesananScreen() {
           )}
         </A11yCard>
 
+        {toConfirm > 0 ? (
+          <A11yText bold style={{ marginTop: 8 }}>
+            {toConfirm} pesanan perlu dikonfirmasi: tinggal {CONFIRM_WITHIN_DAYS} hari lagi atau kurang dan belum lunas. Kirim pengingat lewat
+            Pilihan pada pesanannya.
+          </A11yText>
+        ) : null}
         {groups.length === 0 ? (
           <A11yText style={{ marginTop: 8 }}>Belum ada pesanan yang menunggu diserahkan.</A11yText>
         ) : null}
         {groups.map((g) => (
           <View key={g.group} style={{ marginTop: 8 }}>
             <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
-              {ORDER_GROUP_LABELS[g.group]} ({g.orders.length})
+              {orderGroupLabel(g.group)} ({g.orders.length})
             </A11yText>
             {g.orders.map((sale) => {
               const text = describeOrder(sale);
@@ -161,7 +178,7 @@ export default function PesananScreen() {
                     {...actionProps(actionSheet, sale.customerName || sale.invoiceNumber, orderActions(sale))}
                   >
                     <A11yText bold a11yHidden>
-                      {sale.customerName || 'Pelanggan'} {g.group === 'terlambat' ? '(terlambat)' : ''}
+                      {sale.customerName || 'Pelanggan'} {g.group === 'terlambat' ? '(terlambat)' : needsConfirmation(sale) ? '(perlu dikonfirmasi)' : ''}
                     </A11yText>
                     <A11yText a11yHidden>{text}</A11yText>
                     {sale.deliveryNote ? (

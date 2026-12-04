@@ -33,8 +33,9 @@ Pembaruan besar sejak versi 1.1.0. Catat dengan peka, usaha jadi terbaca.
 
 - Pesanan bisa dicatat dengan cara bayar apa pun: lunas di depan, uang muka, atau bayar saat diambil.
 - Tanggal dan jam ambil atau kirim, serta alamat atau catatan. Tanggal ambil ikut tercetak di struk.
-- Layar Pesanan dari Kasir: pesanan dikelompokkan Terlambat, Hari Ini, Besok, dan Nanti, dengan pilihan Serahkan, Terima Pelunasan, Kirim Pengingat lewat WhatsApp, Ubah Jadwal, dan Batalkan.
-- Yang Perlu Disiapkan: jumlah yang harus dibuat dan bahan yang kurang untuk pesanan hari ini, besok, atau lusa.
+- Layar Pesanan dari Kasir: pesanan dikelompokkan Terlambat, Hari Ini, Besok, 7 Hari ke Depan, lalu per bulan, cocok juga untuk pesanan jasa berbulan-bulan ke depan. Pilihannya: Serahkan, Terima Pelunasan, Kirim Pengingat lewat WhatsApp, Ubah Jadwal, dan Batalkan.
+- Pesanan yang tinggal 7 hari lagi dan belum lunas ditandai Perlu Dikonfirmasi.
+- Yang Perlu Disiapkan: jumlah yang harus dibuat dan bahan yang kurang untuk pesanan hari ini, besok, lusa, atau 7 hari ke depan.
 - Nomor WhatsApp dengan spasi atau tanda strip sekarang bisa dipakai untuk kirim struk dan pengingat.
 
 ### Tempat dan acara

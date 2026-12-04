@@ -10,6 +10,8 @@ import {
   dueDateFromToday,
   groupOpenOrders,
   orderGroup,
+  orderGroupLabel,
+  needsConfirmation,
   orderPlan,
   orderReminderText,
 } from '../src/utils/orders';
@@ -37,7 +39,12 @@ test('pesanan dikelompokkan menurut tanggal ambil', () => {
   assert.equal(orderGroup({ dueAt: dueDateFromToday(-1, NOW) }, NOW), 'terlambat');
   assert.equal(orderGroup({ dueAt: dueDateFromToday(0, NOW) }, NOW), 'hari_ini');
   assert.equal(orderGroup({ dueAt: dueDateFromToday(1, NOW) }, NOW), 'besok');
-  assert.equal(orderGroup({ dueAt: dueDateFromToday(5, NOW) }, NOW), 'nanti');
+  assert.equal(orderGroup({ dueAt: dueDateFromToday(5, NOW) }, NOW), 'minggu_ini');
+  assert.equal(orderGroup({ dueAt: dueDateFromToday(7, NOW) }, NOW), 'minggu_ini');
+  assert.equal(orderGroup({ dueAt: dueDateFromToday(8, NOW) }, NOW), 'bulan:2026-12');
+  assert.equal(orderGroup({ dueAt: dueDateFromToday(95, NOW) }, NOW), 'bulan:2027-03');
+  assert.equal(orderGroupLabel('bulan:2027-03'), 'Maret 2027');
+  assert.equal(orderGroupLabel('minggu_ini'), '7 Hari ke Depan');
   assert.equal(orderGroup({}, NOW), 'tanpa_tanggal');
 });
 
@@ -71,7 +78,7 @@ test('pesanan lunas di depan: titipan pelanggan dulu, penjualan saat diserahkan'
 
 test('rekap besok: barang yang perlu dibuat dan bahan yang dibutuhkan', () => {
   const s = createDemoState('produk', NOW);
-  const besok = orderPlan(s, dayKey(NOW + DAY), NOW);
+  const besok = orderPlan(s, { from: dayKey(NOW + DAY), to: dayKey(NOW + DAY) }, NOW);
   assert.equal(besok.orders.length, 1);
   const botol = besok.items.find((i) => i.catalogItemId === 'cat-botol')!;
   assert.equal(botol.ordered, 20);
@@ -79,10 +86,32 @@ test('rekap besok: barang yang perlu dibuat dan bahan yang dibutuhkan', () => {
   assert.equal(botol.toMake, Math.max(0, 20 - (botol.inStock || 0)));
   if ((botol.toMake || 0) > 0) assert.ok(besok.materials.some((m) => m.name === 'Botol Plastik 250 ml'));
 
-  const hariIni = orderPlan(s, dayKey(NOW), NOW);
+  const hariIni = orderPlan(s, { from: dayKey(NOW), to: dayKey(NOW) }, NOW);
   const gelas = hariIni.items.find((i) => i.catalogItemId === 'cat-kopsuren')!;
   assert.equal(gelas.ordered, 15);
   assert.equal(gelas.toMake, undefined);
   const kopi = hariIni.materials.find((m) => m.name === 'Biji Kopi')!;
   assert.equal(kopi.need, 15 * 13);
+});
+
+test('pesanan jangka panjang: per bulan, dan perlu dikonfirmasi saat tinggal 7 hari dan belum lunas', () => {
+  const s = createDemoState('jasa_besar', NOW);
+  const groups = groupOpenOrders(s, NOW);
+  const laras = groups.find((g) => g.orders.some((o) => o.customerName === 'Mbak Laras'));
+  assert.equal(laras?.group, 'bulan:2027-03');
+  const kirana = s.sales.find((x) => x.customerName === 'Mbak Kirana')!;
+  assert.equal(needsConfirmation(kirana, NOW), true);
+  assert.match(describeOrder(kirana, NOW), /Perlu dikonfirmasi ke pemesan\./);
+  const larasSale = s.sales.find((x) => x.customerName === 'Mbak Laras')!;
+  assert.equal(needsConfirmation(larasSale, NOW), false);
+  assert.equal(needsConfirmation({ dueAt: dueDateFromToday(3, NOW), remainingDebt: 0 }, NOW), false);
+  // Kelompok urut dari yang paling dekat.
+  const order = groups.map((g) => g.group);
+  assert.ok(order.indexOf('minggu_ini') < order.indexOf('bulan:2027-03'));
+});
+
+test('rekap 7 hari menjumlah semua pesanan minggu ini', () => {
+  const s = createDemoState('produk', NOW);
+  const week = orderPlan(s, { from: dayKey(NOW), to: dayKey(NOW + 6 * DAY) }, NOW);
+  assert.equal(week.orders.length, 2);
 });

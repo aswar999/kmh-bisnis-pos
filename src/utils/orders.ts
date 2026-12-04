@@ -10,19 +10,36 @@ import { formatRp } from './formatters';
  * Uang yang sudah masuk dicatat sebagai titipan pelanggan; penjualan baru dihitung saat diserahkan.
  */
 
-export type OrderGroup = 'terlambat' | 'hari_ini' | 'besok' | 'nanti' | 'tanpa_tanggal';
+/**
+ * Kelompok pesanan: Terlambat, Hari Ini, Besok, 7 Hari ke Depan, lalu per bulan
+ * (mis. "bulan:2027-03" untuk Maret 2027), dan Tanpa Tanggal.
+ */
+export type OrderGroup = 'terlambat' | 'hari_ini' | 'besok' | 'minggu_ini' | `bulan:${string}` | 'tanpa_tanggal';
 
-export const ORDER_GROUP_LABELS: Record<OrderGroup, string> = {
+const FIXED_LABELS: Record<string, string> = {
   terlambat: 'Terlambat',
   hari_ini: 'Hari Ini',
   besok: 'Besok',
-  nanti: 'Nanti',
+  minggu_ini: '7 Hari ke Depan',
   tanpa_tanggal: 'Tanpa Tanggal',
 };
 
 const DAY = 86_400_000;
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const BULAN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+/** Pesanan yang belum lunas dan tinggal sekian hari lagi perlu dikonfirmasi ke pemesan. */
+export const CONFIRM_WITHIN_DAYS = 7;
+
+/** Judul kelompok untuk dibaca: "7 Hari ke Depan", "Maret 2027". */
+export function orderGroupLabel(group: OrderGroup): string {
+  if (group.startsWith('bulan:')) {
+    const [y, m] = group.slice(6).split('-').map(Number);
+    return `${BULAN_PANJANG[m - 1]} ${y}`;
+  }
+  return FIXED_LABELS[group] || group;
+}
 
 /** Kunci hari lokal, mis. 2026-12-05. */
 export function dayKey(isoOrMs: string | number): string {
@@ -54,7 +71,25 @@ export function orderGroup(sale: Pick<SaleTransaction, 'dueAt'>, now = Date.now(
   if (due < today) return 'terlambat';
   if (due === today) return 'hari_ini';
   if (due === dayKey(now + DAY)) return 'besok';
-  return 'nanti';
+  if (due <= dayKey(now + CONFIRM_WITHIN_DAYS * DAY)) return 'minggu_ini';
+  return `bulan:${due.slice(0, 7)}`;
+}
+
+/** Hari tersisa sampai tanggal ambil (0 = hari ini, negatif = terlambat). */
+export function daysUntilDue(dueAt: string, now = Date.now()): number {
+  const a = new Date(dayKey(now) + 'T12:00:00');
+  const b = new Date(dayKey(dueAt) + 'T12:00:00');
+  return Math.round((b.getTime() - a.getTime()) / DAY);
+}
+
+/**
+ * Perlu dikonfirmasi: belum lunas dan tanggal ambilnya tinggal 7 hari lagi atau kurang.
+ * Biasanya saat ini pemesan diingatkan dan sisa pembayaran ditagih.
+ */
+export function needsConfirmation(sale: Pick<SaleTransaction, 'dueAt' | 'remainingDebt'>, now = Date.now()): boolean {
+  if (!sale.dueAt || sale.remainingDebt <= 0) return false;
+  const d = daysUntilDue(sale.dueAt, now);
+  return d >= 0 && d <= CONFIRM_WITHIN_DAYS;
 }
 
 /** Kata hari untuk dibacakan: "hari ini", "besok", atau "Sabtu 6 Des". */
@@ -63,7 +98,8 @@ export function describeDueDay(dueAt: string, now = Date.now()): string {
   if (g === 'hari_ini') return 'hari ini';
   if (g === 'besok') return 'besok';
   const d = new Date(dueAt);
-  return `${HARI[d.getDay()]} ${d.getDate()} ${BULAN[d.getMonth()]}`;
+  const year = d.getFullYear() !== new Date(now).getFullYear() ? ` ${d.getFullYear()}` : '';
+  return `${HARI[d.getDay()]} ${d.getDate()} ${BULAN[d.getMonth()]}${year}`;
 }
 
 /** Pesanan yang belum diserahkan dan tidak dibatalkan. */
@@ -73,10 +109,17 @@ export function openOrders(state: Pick<KmhAppState, 'sales'>): SaleTransaction[]
 
 /** Pesanan terbuka per kelompok, urut dari yang paling dekat waktunya. */
 export function groupOpenOrders(state: Pick<KmhAppState, 'sales'>, now = Date.now()): { group: OrderGroup; orders: SaleTransaction[] }[] {
-  const order: OrderGroup[] = ['terlambat', 'hari_ini', 'besok', 'nanti', 'tanpa_tanggal'];
   const sortKey = (s: SaleTransaction) => `${s.dueAt ? dayKey(s.dueAt) : '9999'} ${s.dueTime || '99.99'} ${s.createdAt}`;
   const all = openOrders(state).slice().sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-  return order.map((group) => ({ group, orders: all.filter((s) => orderGroup(s, now) === group) })).filter((g) => g.orders.length > 0);
+  // Urutan kelompok mengikuti urutan pesanan (sudah urut tanggal); Tanpa Tanggal paling akhir.
+  const out: { group: OrderGroup; orders: SaleTransaction[] }[] = [];
+  all.forEach((s) => {
+    const g = orderGroup(s, now);
+    const found = out.find((x) => x.group === g);
+    if (found) found.orders.push(s);
+    else out.push({ group: g, orders: [s] });
+  });
+  return out;
 }
 
 /** Ringkasan isi pesanan: "50 Dimsum Ayam, 30 Dimsum Udang". */
@@ -89,7 +132,8 @@ export function describeOrder(sale: SaleTransaction, now = Date.now()): string {
   const who = sale.customerName || 'Pelanggan';
   const when = sale.dueAt ? `diambil ${describeDueDay(sale.dueAt, now)}${sale.dueTime ? ` pukul ${sale.dueTime}` : ''}` : 'belum ada tanggal ambil';
   const pay = sale.remainingDebt > 0 ? `sisa tagihan ${formatRp(sale.remainingDebt)}` : 'sudah lunas';
-  return `${who}, ${when}. ${orderItemsText(sale)}. ${pay}.`;
+  const confirm = needsConfirmation(sale, now) ? ' Perlu dikonfirmasi ke pemesan.' : '';
+  return `${who}, ${when}. ${orderItemsText(sale)}. ${pay}.${confirm}`;
 }
 
 /** Pesan pengingat untuk pemesan lewat WhatsApp. */
@@ -127,15 +171,19 @@ export interface PlanMaterial {
 }
 
 /**
- * Rekap untuk satu hari: barang yang dipesan, yang masih perlu dibuat, dan bahan yang dibutuhkan
+ * Rekap untuk satu hari atau beberapa hari (`from` sampai `to`, kunci hari): barang yang dipesan, yang masih perlu dibuat, dan bahan yang dibutuhkan
  * dibanding stok. Pesanan terlambat ikut dihitung bila harinya hari ini.
  */
-export function orderPlan(state: KmhAppState, day: string, now = Date.now()): { orders: SaleTransaction[]; items: PlanItem[]; materials: PlanMaterial[] } {
+export function orderPlan(
+  state: KmhAppState,
+  range: { from: string; to: string },
+  now = Date.now()
+): { orders: SaleTransaction[]; items: PlanItem[]; materials: PlanMaterial[] } {
   const today = dayKey(now);
   const orders = openOrders(state).filter((s) => {
     if (!s.dueAt) return false;
     const d = dayKey(s.dueAt);
-    return d === day || (day === today && d < today);
+    return (d >= range.from && d <= range.to) || (range.from === today && d < today);
   });
 
   const qty = new Map<string, number>();
