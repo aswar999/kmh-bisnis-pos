@@ -4,7 +4,7 @@ Status: draf untuk ditinjau tim IT InfiArtt.
 
 Dokumen ini berisi apa yang dibutuhkan aplikasi PeKa dari server InfiArtt. Cara membuatnya di sistem InfiArtt (MySQL, kerangka kerja, struktur kode) diserahkan ke tim IT. Nama alamat dan kolom di bawah hanya usulan, boleh diganti asal fungsinya sama.
 
-Gambaran besarnya ada di dokumen rancangan-sistem-akun.md.
+Latar belakang, tujuan, dan logika PeKa ada di pengantar-untuk-tim-it.md. Gambaran besarnya ada di rancangan-sistem-akun.md.
 
 ## Gambaran singkat PeKa
 
