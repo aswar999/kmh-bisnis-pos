@@ -6,7 +6,7 @@ import { useKmhStore } from '../context/KmhStoreContext';
 import { notify } from '../services/a11yFeedback';
 import { actorName } from '../utils/defaults';
 import { formatAngka, formatRp, parseDecimalInput } from '../utils/formatters';
-import { consumeMaterials, DEFAULT_SHELF_LIFE_DAYS, productionTargets, productionUsage } from '../utils/production';
+import { consumeMaterials, defaultShelfLife, productionTargets, productionUsage } from '../utils/production';
 
 type Target = { kind: 'material' | 'item'; id: string };
 
@@ -28,7 +28,7 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
     chosen?.kind === 'material' ? state.materials.find((m) => m.id === chosen.id) : chosen ? state.catalog.find((c) => c.id === chosen.id) : undefined;
   const [qty, setQty] = useState('');
   const [location, setLocation] = useState<'basecamp' | 'booth'>('basecamp');
-  const [shelf, setShelf] = useState(String(current?.shelfLifeDays || DEFAULT_SHELF_LIFE_DAYS));
+  const [shelf, setShelf] = useState(chosen ? defaultShelfLife(chosen.kind, current?.shelfLifeDays) : '');
   const [error, setError] = useState<string | undefined>();
 
   const q = parseDecimalInput(qty);
@@ -95,7 +95,7 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
                   setPicked(v);
                   const t = targets.find((x) => `${x.kind}:${x.id}` === v);
                   const item = t?.kind === 'material' ? state.materials.find((m) => m.id === t.id) : state.catalog.find((c) => c.id === t?.id);
-                  setShelf(String(item?.shelfLifeDays || DEFAULT_SHELF_LIFE_DAYS));
+                  setShelf(t ? defaultShelfLife(t.kind, item?.shelfLifeDays) : '');
                 }}
                 options={targets.map((t) => ({ value: `${t.kind}:${t.id}`, label: `${t.name} (${t.kind === 'material' ? 'racikan' : 'barang jadi'})` }))}
               />
@@ -124,8 +124,12 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
                   ]}
                 />
                 <A11yField
-                  label="Batas simpan (hari)"
-                  helperText="PeKa mengingatkan bila hasil produksi sudah melewati batas ini"
+                  label={chosen.kind === 'item' ? 'Batas simpan (hari)' : 'Batas simpan (hari, boleh kosong)'}
+                  helperText={
+                    chosen.kind === 'item'
+                      ? 'PeKa mengingatkan bila hasil produksi sudah melewati batas ini'
+                      : 'Racikan biasanya habis hari itu. Isi hanya bila disimpan untuk hari berikutnya.'
+                  }
                   keyboardType="number-pad"
                   value={shelf}
                   onChangeText={setShelf}

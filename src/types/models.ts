@@ -59,7 +59,7 @@ export interface RawMaterial {
    */
   madeFrom?: { rawMaterialId: string; amount: number }[];
   batchYield?: number; // hasil jadi dari takaran madeFrom, dalam recipeUnit (mis. 40 ml)
-  /** Batas simpan hasil produksi dalam hari (mis. racikan di kulkas 7 hari). */
+  /** Batas simpan racikan hasil produksi dalam hari. Kosong = tidak diingatkan (biasanya habis hari itu). */
   shelfLifeDays?: number;
 }
 

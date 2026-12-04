@@ -17,8 +17,17 @@ import { isIntermediateMaterial } from './bom';
 
 type Loc = 'booth' | 'basecamp';
 
-/** Bawaan batas simpan hasil produksi (hari), mis. racikan di kulkas paling lama seminggu. */
+/**
+ * Bawaan batas simpan (hari) untuk barang jadi buatan sendiri, mis. kopi botol di kulkas paling
+ * lama seminggu. Racikan tidak diberi batas bawaan karena biasanya habis dipakai hari itu.
+ */
 export const DEFAULT_SHELF_LIFE_DAYS = 7;
+
+/** Isian awal batas simpan di Catat Produksi: yang pernah dipakai, atau bawaan untuk barang jadi. */
+export function defaultShelfLife(kind: 'material' | 'item', saved?: number): string {
+  if (saved && saved > 0) return String(saved);
+  return kind === 'item' ? String(DEFAULT_SHELF_LIFE_DAYS) : '';
+}
 
 const MAX_DEPTH = 4;
 const round2 = (n: number) => Math.round(n * 100) / 100;

@@ -1037,7 +1037,7 @@ function buildProduk(now: number): KmhAppState {
     // Produksi: kopi botol tiap minggu; sebelum bazar, susu creamer dan botolan disiapkan lebih dulu.
     if (day % 7 === 3) produceAt(sim, day, 6, { kind: 'item', id: 'cat-botol', quantity: 12, location: 'booth', shelfLifeDays: 7 }, 'Dina');
     if (day === 12) {
-      produceAt(sim, day, 19, { kind: 'material', id: 'mat-susucreamer', quantity: 3150, location: 'basecamp', shelfLifeDays: 7 }, 'Dina');
+      produceAt(sim, day, 19, { kind: 'material', id: 'mat-susucreamer', quantity: 3150, location: 'basecamp' }, 'Dina');
       produceAt(sim, day, 20, { kind: 'item', id: 'cat-botol', quantity: 24, location: 'basecamp', shelfLifeDays: 7 }, 'Dina');
     }
     if (day === 9) wasteAt(sim, day, 'material', 'mat-susucreamer', 300, 'Sisa susu creamer bazar tidak habis, dibuang', BAZAR);

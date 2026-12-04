@@ -61,7 +61,7 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'Batas simpan',
     meaning:
-      'Berapa hari hasil produksi masih layak dijual, misalnya racikan di kulkas paling lama 7 hari. PeKa mengingatkan bila ada stok yang sudah melewati batas ini, supaya bisa diperiksa dan dicatat di Sisa Barang bila dibuang.',
+      'Berapa hari hasil produksi masih layak dijual, misalnya kopi botol di kulkas paling lama 7 hari. PeKa mengingatkan bila ada stok yang sudah melewati batas ini, supaya bisa diperiksa dan dicatat di Sisa Barang bila dibuang.',
   },
   {
     term: 'Dompet',

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCleanProductionState } from '../src/data/seedData';
 import { applyMarkDelivered, deductStockForSale } from '../src/utils/ledgerOps';
-import { allocateRecipeHpp, applyProduction, productionTargets, remainingBatches, shelfStatus } from '../src/utils/production';
+import { allocateRecipeHpp, applyProduction, defaultShelfLife, productionTargets, remainingBatches, shelfStatus } from '../src/utils/production';
 import { computeSakReportFor } from '../src/utils/report';
 import { stockMismatches } from '../src/utils/stockLedger';
 import { CatalogMenuItem, KmhAppState, RawMaterial, SaleTransaction } from '../src/types/models';
@@ -160,4 +160,12 @@ test('produksi tanpa resep atau jumlah ditolak dengan pesan jelas', () => {
   const r = applyProduction(s, { kind: 'material', id: 'uht', quantity: 100, location: 'basecamp', by: 'Uji' }, iso(0), makeId);
   assert.equal(r.ok, false);
   assert.match(r.message, /resep/);
+});
+
+test('batas simpan bawaan hanya untuk barang jadi; racikan boleh kosong', () => {
+  assert.equal(defaultShelfLife('item'), '7');
+  assert.equal(defaultShelfLife('material'), '');
+  assert.equal(defaultShelfLife('material', 2), '2');
+  const s = applyProduction(kedai(), { kind: 'material', id: 'cream', quantity: 1100, location: 'basecamp', by: 'Uji' }, iso(0), makeId).state;
+  assert.equal(shelfStatus(s.stockMutations, { kind: 'material', id: 'cream', shelfLifeDays: get(s, 'cream').shelfLifeDays }, T0 + 30 * DAY), null);
 });
