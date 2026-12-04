@@ -55,18 +55,8 @@ function Tentang() {
         </A11yText>
       </A11yCard>
       <A11yCard>
-        {/* Tulisan bergaya KePeKaAn (memuat nama PeKa); pembaca layar membacanya sebagai kata biasa
-            supaya tidak dieja huruf demi huruf. */}
-        <A11yText bold accessibilityLabel="Dibuat dengan kepekaan hati oleh Aswar" style={{ marginBottom: 8 }}>
-          Dibuat dengan KePeKaAn Hati oleh Aswar
-        </A11yText>
-        <A11yText color={palette.textSecondary}>
-          Koordinator Divisi Website Komunitas Mata Hati dan pendiri InfiArtt.
-        </A11yText>
-      </A11yCard>
-      <A11yCard>
         <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
-          Lahir Bersama Komunitas Mata Hati
+          Lahir dari Kebutuhan Teman-Teman KMH
         </A11yText>
         <Image
           source={kmhLogo}
@@ -85,7 +75,7 @@ function Tentang() {
       </A11yCard>
       <A11yCard>
         <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
-          Dibantu InfiArtt
+          Dibuat oleh InfiArtt
         </A11yText>
         <Image
           source={INFIARTT_LOGO}
@@ -96,7 +86,12 @@ function Tentang() {
         />
         <A11yText style={{ marginBottom: 8 }}>
           InfiArtt (Infinity Art and Technology) adalah komunitas nasional teman-teman disabilitas netra di bidang seni dan
-          teknologi. InfiArtt ikut membangun PeKa dan menyediakan server untuk layanan daringnya.
+          teknologi. PeKa dikerjakan oleh Aswar dari InfiArtt, dan layanan daring PeKa nantinya dikelola InfiArtt.
+        </A11yText>
+        {/* Tulisan bergaya KePeKaAn (memuat nama PeKa); pembaca layar membacanya sebagai kata biasa
+            supaya tidak dieja huruf demi huruf. */}
+        <A11yText bold accessibilityLabel="Dibuat dengan kepekaan hati oleh Aswar" style={{ marginBottom: 8 }}>
+          Dibuat dengan KePeKaAn Hati oleh Aswar
         </A11yText>
         <A11yText color={palette.textSecondary}>Lepaskan batas, munculkan kreativitas!</A11yText>
         <LinkButton label="Situs InfiArtt" url={LINKS.infiarttSitus} />
