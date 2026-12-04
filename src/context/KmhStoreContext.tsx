@@ -175,6 +175,8 @@ interface KmhContextValue {
   addPlannedEvent: (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }) => boolean;
   /** Sisa barang rusak, basi, atau dibuang: stok berkurang, modalnya jadi kerugian (dan beban acara bila ada). */
   recordLeftoverWaste: (p: { kind: 'item' | 'material'; id: string; qty: number; reason: string; eventName?: string; by: string }) => { ok: boolean; message: string };
+  /** Batas stok menipis satu bahan (satuan resep). 0 = hanya diingatkan saat habis. */
+  setMaterialMinStock: (materialId: string, qty: number) => void;
   /** Catat Produksi: racikan atau barang jadi buatan sendiri dibuat lebih dulu. */
   recordProduction: (p: ProductionPayload) => { ok: boolean; message: string };
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
@@ -1440,6 +1442,16 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const setMaterialMinStock = useCallback(
+    (materialId: string, qty: number) => {
+      commitState((prev) => ({
+        ...prev,
+        materials: prev.materials.map((m) => (m.id === materialId ? { ...m, minStockAlert: Math.max(0, qty) } : m)),
+      }), true);
+    },
+    [commitState]
+  );
+
   const recordProduction = useCallback(
     (p: ProductionPayload): { ok: boolean; message: string } => {
       const nowIso = new Date().toISOString();
@@ -1723,7 +1735,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           autoDeductBom: usesComposition && !producedGood,
           finishedStock:
             draft.kind === 'barang_jadi' ? Math.max(0, Math.round(draft.finishedStock || 0)) : 0,
-          minFinishedStock: existing?.minFinishedStock ?? 3,
+          minFinishedStock: existing?.minFinishedStock ?? 0,
           unitLabel: draft.unitLabel.trim() || 'pcs',
           operatorSharePercent: Math.min(100, Math.max(0, draft.operatorSharePercent || 0)),
           active: draft.active ?? existing?.active ?? true,
@@ -1813,6 +1825,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,
+      setMaterialMinStock,
       saveEventDraft,
       cancelEventPayout,
       addBusinessUnit,
@@ -1866,6 +1879,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,
+      setMaterialMinStock,
       saveEventDraft,
       cancelEventPayout,
       addBusinessUnit,

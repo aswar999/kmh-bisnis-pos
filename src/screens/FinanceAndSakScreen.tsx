@@ -159,7 +159,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [transferOpen, setTransferOpen] = useState(false);
   const [fromWallet, setFromWallet] = useState(() => walletIdOfType(state.wallets, 'bank'));
   const [toWallet, setToWallet] = useState(() => walletIdOfType(state.wallets, 'tunai'));
-  const [transferAmountInput, setTransferAmountInput] = useState('100000');
+  const [transferAmountInput, setTransferAmountInput] = useState('');
   const [transferNoteInput, setTransferNoteInput] = useState('');
 
   const report = useMemo(
@@ -700,7 +700,10 @@ export const FinanceAndSakScreen: React.FC = () => {
                 compact
                 variant="outline"
                 label="Pindah Saldo"
-                onPress={() => setTransferOpen(true)}
+                onPress={() => {
+                  setTransferAmountInput('');
+                  setTransferOpen(true);
+                }}
               />
             </View>
             <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
@@ -1296,6 +1299,10 @@ export const FinanceAndSakScreen: React.FC = () => {
                 label="Pindahkan"
                 onPress={() => {
                   const amt = parseInt(transferAmountInput.replace(/\D/g, '') || '0', 10);
+                  if (amt <= 0) {
+                    notify('Isi nominal yang dipindahkan', 'error');
+                    return;
+                  }
                   transferBetweenWallets(fromWallet, toWallet, amt, transferNoteInput);
                   setTransferOpen(false);
                   notify('Saldo dompet berhasil dipindahkan', 'success');

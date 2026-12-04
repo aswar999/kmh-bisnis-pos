@@ -90,7 +90,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [historyOpen, setHistoryOpen] = useState(false);
   // Uang muka Pre-Order bisa dibayar tunai, QRIS, atau transfer -> masuk ke dompet yang sesuai
   const [poDpWalletId, setPoDpWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
-  const [shiftCashInput, setShiftCashInput] = useState('200000');
+  // Selalu kosong saat dibuka: uang laci diketik sendiri, tidak boleh terisi angka karangan.
+  const [shiftCashInput, setShiftCashInput] = useState('');
   const receiptShotRef = useRef<ReceiptSnapshotHandle>(null);
   const actionSheet = useActionSheet();
   const dupHidden = useDuplicateHidden();
@@ -418,6 +419,7 @@ export const LiveKasirScreen: React.FC = () => {
                   const running = eventRunningToday(state);
                   if (running) setShiftEventInput(running);
                 }
+                setShiftCashInput('');
                 setShiftModalOpen(true);
               }}
             />
@@ -1151,6 +1153,10 @@ export const LiveKasirScreen: React.FC = () => {
                     variant="primary"
                     label="Tutup Shift"
                     onPress={() => {
+                      if (!shiftCashInput.trim()) {
+                        notify('Hitung dulu uang tunai di laci, lalu isi jumlahnya. Isi 0 bila laci kosong.', 'error');
+                        return;
+                      }
                       const actual = parseInt(shiftCashInput.replace(/\D/g, '') || '0', 10);
                       closeActiveShift(actual);
                       setShiftModalOpen(false);
@@ -1197,6 +1203,7 @@ export const LiveKasirScreen: React.FC = () => {
                 ) : null}
                 <A11yField
                   label="Modal Uang Kembalian Awal di Laci (Rp)"
+                  helperText="Kosongkan bila laci kosong."
                   keyboardType="numeric"
                   value={shiftCashInput}
                   onChangeText={setShiftCashInput}
