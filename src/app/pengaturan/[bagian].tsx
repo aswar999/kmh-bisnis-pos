@@ -70,8 +70,9 @@ function Tentang() {
           nondisabilitas berproses bersama lewat seni, kreasi, dan kepedulian.
         </A11yText>
         <A11yText style={{ marginBottom: 8 }}>
-          Kebutuhan PeKa diambil dari usaha nyata teman-teman KMH. Dari berjualan di toko, bazar, sampai acara, catatan
-          usahanya perlu rapi dan bisa dipakai semua anggota, termasuk yang memakai pembaca layar.
+          Kebutuhan PeKa diambil dari usaha nyata teman-teman KMH, seperti kopi KoPiCek, layanan Terapi Pijat (TePi), dan
+          usaha anggota lainnya. Catatan usahanya perlu rapi dan bisa dipakai semua anggota, termasuk yang memakai pembaca
+          layar.
         </A11yText>
         <A11yText color={palette.textSecondary}>
           Sebuah tempat warga dunia berproses kepekaan kepedulian terhadap sesamanya melalui seni dan kreasi.
