@@ -74,9 +74,10 @@ function Tentang() {
           nondisabilitas berproses bersama lewat seni, kreasi, dan kepedulian.
         </A11yText>
         <A11yText style={{ marginBottom: 8 }}>
-          Kebutuhan PeKa diambil dari usaha nyata teman-teman KMH, seperti kopi KoPiCek, layanan Terapi Pijat (TePi), PELUK,
-          dan usaha anggota lainnya. Catatan usahanya perlu rapi dan bisa dipakai semua anggota, dengan atau tanpa alat
-          bantu.
+          Lewat program PelUK (Pelatihan UMKM), KMH merumuskan usaha bersama komunitasnya. Dari sana lahir KoPiCek (Kopi
+          gawenane wong picek, kopi racikan barista tunanetra), layanan Terapi Pijat (TePi), dan merchandise KMH.
+          Kebutuhan PeKa diambil dari usaha-usaha nyata ini. Catatannya perlu rapi dan bisa dipakai semua anggota, dengan
+          atau tanpa alat bantu.
         </A11yText>
         <A11yText color={palette.textSecondary}>
           Sebuah tempat warga dunia berproses kepekaan kepedulian terhadap sesamanya melalui seni dan kreasi.
