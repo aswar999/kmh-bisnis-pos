@@ -220,12 +220,15 @@ export const LiveKasirScreen: React.FC = () => {
       }
     }
 
+    // Suara dan pengumuman di luar fungsi pembaru state: React boleh menjalankan fungsi itu
+    // lebih dari sekali, dan pengumuman tidak boleh mengubah komponen lain saat render.
+    const shownQty = (cart.find((p) => p.catalogItemId === item.id)?.quantity || 0) + 1;
+    cue('add');
+    announceShort(`${item.shortSpokenName}, ${shownQty}`);
+
     setCart((prev) => {
       const existing = prev.find((p) => p.catalogItemId === item.id);
       const nextQty = existing ? existing.quantity + 1 : 1;
-
-      cue('add');
-      announceShort(`${item.shortSpokenName}, ${nextQty}`);
 
       if (existing) {
         return prev.map((p) =>
@@ -255,17 +258,16 @@ export const LiveKasirScreen: React.FC = () => {
   };
 
   const handleDecreaseOne = (item: CatalogMenuItem) => {
+    const current = cart.find((p) => p.catalogItemId === item.id);
+    if (!current) return;
+    cue('remove');
+    announceShort(current.quantity - 1 <= 0 ? `${item.shortSpokenName} dihapus dari pesanan` : `${item.shortSpokenName}, ${current.quantity - 1}`);
+
     setCart((prev) => {
       const existing = prev.find((p) => p.catalogItemId === item.id);
       if (!existing) return prev;
       const nextQty = existing.quantity - 1;
-      cue('remove');
-
-      if (nextQty <= 0) {
-        announceShort(`${item.shortSpokenName} dihapus dari pesanan`);
-        return prev.filter((p) => p.catalogItemId !== item.id);
-      }
-      announceShort(`${item.shortSpokenName}, ${nextQty}`);
+      if (nextQty <= 0) return prev.filter((p) => p.catalogItemId !== item.id);
       return prev.map((p) =>
         p.catalogItemId === item.id ? { ...p, quantity: nextQty } : p
       );
