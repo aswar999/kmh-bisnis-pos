@@ -91,8 +91,15 @@ function Tentang() {
           style={{ width: 96, height: 96, marginBottom: 8 }}
         />
         <A11yText style={{ marginBottom: 8 }}>
-          InfiArtt (Infinity Art and Technology) adalah komunitas nasional teman-teman disabilitas netra di bidang seni dan
-          teknologi. InfiArtt membantu membuat PeKa dan nantinya menjadi tempat server untuk layanan daring PeKa.
+          InfiArtt (Infinity Art and Technology) adalah komunitas nasional teman-teman disabilitas netra yang berdiri pada
+          20 April 2020 di Bandung. Kegiatannya berjalan daring dan diikuti anggota dari seluruh Indonesia.
+        </A11yText>
+        <A11yText style={{ marginBottom: 8 }}>
+          InfiArtt bergerak di bidang seni, teknologi, dan edukasi, misalnya pelatihan dan pengembangan add-on untuk pembaca
+          layar NVDA. Tampilan PeKa mengikuti infiApp, aplikasi buatan InfiArtt, supaya terasa akrab bagi anggota komunitas.
+        </A11yText>
+        <A11yText style={{ marginBottom: 8 }}>
+          Untuk PeKa, InfiArtt membantu membuat aplikasinya dan nantinya menjadi tempat server untuk layanan daring PeKa.
         </A11yText>
         <A11yText color={palette.textSecondary}>Lepaskan batas, munculkan kreativitas!</A11yText>
         <LinkButton label="Situs InfiArtt" url={LINKS.infiarttSitus} />
