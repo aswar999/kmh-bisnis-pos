@@ -162,10 +162,9 @@ test('produksi tanpa resep atau jumlah ditolak dengan pesan jelas', () => {
   assert.match(r.message, /resep/);
 });
 
-test('batas simpan bawaan hanya untuk barang jadi; racikan boleh kosong', () => {
-  assert.equal(defaultShelfLife('item'), '7');
-  assert.equal(defaultShelfLife('material'), '');
-  assert.equal(defaultShelfLife('material', 2), '2');
+test('batas simpan tidak punya angka bawaan; yang terakhir diisi diingat', () => {
+  assert.equal(defaultShelfLife(), '');
+  assert.equal(defaultShelfLife(5), '5');
   const s = applyProduction(kedai(), { kind: 'material', id: 'cream', quantity: 1100, location: 'basecamp', by: 'Uji' }, iso(0), makeId).state;
   assert.equal(shelfStatus(s.stockMutations, { kind: 'material', id: 'cream', shelfLifeDays: get(s, 'cream').shelfLifeDays }, T0 + 30 * DAY), null);
 });

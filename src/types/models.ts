@@ -59,7 +59,7 @@ export interface RawMaterial {
    */
   madeFrom?: { rawMaterialId: string; amount: number }[];
   batchYield?: number; // hasil jadi dari takaran madeFrom, dalam recipeUnit (mis. 40 ml)
-  /** Batas simpan racikan hasil produksi dalam hari. Kosong = tidak diingatkan (biasanya habis hari itu). */
+  /** Batas simpan hasil produksi dalam hari, diisi pengguna. Kosong = tidak diingatkan. */
   shelfLifeDays?: number;
 }
 
@@ -164,7 +164,7 @@ export interface CatalogMenuItem {
   staffPrice?: number;
   /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */
   staffFreePerShift?: number;
-  /** Batas simpan dalam hari, untuk barang jadi buatan sendiri (mis. botolan di kulkas 7 hari). */
+  /** Batas simpan dalam hari untuk barang jadi buatan sendiri, diisi pengguna. Kosong = tidak diingatkan. */
   shelfLifeDays?: number;
 }
 

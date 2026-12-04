@@ -28,7 +28,7 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
     chosen?.kind === 'material' ? state.materials.find((m) => m.id === chosen.id) : chosen ? state.catalog.find((c) => c.id === chosen.id) : undefined;
   const [qty, setQty] = useState('');
   const [location, setLocation] = useState<'basecamp' | 'booth'>('basecamp');
-  const [shelf, setShelf] = useState(chosen ? defaultShelfLife(chosen.kind, current?.shelfLifeDays) : '');
+  const [shelf, setShelf] = useState(defaultShelfLife(current?.shelfLifeDays));
   const [error, setError] = useState<string | undefined>();
 
   const q = parseDecimalInput(qty);
@@ -95,7 +95,7 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
                   setPicked(v);
                   const t = targets.find((x) => `${x.kind}:${x.id}` === v);
                   const item = t?.kind === 'material' ? state.materials.find((m) => m.id === t.id) : state.catalog.find((c) => c.id === t?.id);
-                  setShelf(t ? defaultShelfLife(t.kind, item?.shelfLifeDays) : '');
+                  setShelf(defaultShelfLife(item?.shelfLifeDays));
                 }}
                 options={targets.map((t) => ({ value: `${t.kind}:${t.id}`, label: `${t.name} (${t.kind === 'material' ? 'racikan' : 'barang jadi'})` }))}
               />
@@ -124,12 +124,8 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
                   ]}
                 />
                 <A11yField
-                  label={chosen.kind === 'item' ? 'Batas simpan (hari)' : 'Batas simpan (hari, boleh kosong)'}
-                  helperText={
-                    chosen.kind === 'item'
-                      ? 'PeKa mengingatkan bila hasil produksi sudah melewati batas ini'
-                      : 'Racikan biasanya habis hari itu. Isi hanya bila disimpan untuk hari berikutnya.'
-                  }
+                  label="Batas simpan (hari, boleh kosong)"
+                  helperText="Isi bila hasil produksi disimpan untuk hari berikutnya. PeKa mengingatkan bila sudah melewati batas ini. Isian ini diingat untuk produksi berikutnya."
                   keyboardType="number-pad"
                   value={shelf}
                   onChangeText={setShelf}
