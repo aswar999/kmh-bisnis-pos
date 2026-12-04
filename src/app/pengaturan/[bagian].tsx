@@ -40,7 +40,7 @@ function Tentang() {
         <A11yText variant="section" isHeader>
           PeKa
         </A11yText>
-        <A11yText style={{ marginBottom: 8 }}>Kasir dan Pembukuan Usaha</A11yText>
+        <A11yText style={{ marginBottom: 8 }}>Pembukuan dan Kasir Usaha</A11yText>
         <A11yText bold style={{ marginBottom: 8 }}>
           {PEKA_TAGLINE}
         </A11yText>
@@ -55,7 +55,7 @@ function Tentang() {
         </A11yText>
         <A11yText>
           Dirancang supaya bisa dipakai semua orang, dari yang baru mulai berjualan sampai yang sudah lama berusaha,
-          termasuk pengguna pembaca layar.
+          dengan atau tanpa alat bantu.
         </A11yText>
       </A11yCard>
       <A11yCard>
@@ -75,8 +75,8 @@ function Tentang() {
         </A11yText>
         <A11yText style={{ marginBottom: 8 }}>
           Kebutuhan PeKa diambil dari usaha nyata teman-teman KMH, seperti kopi KoPiCek, layanan Terapi Pijat (TePi), PELUK,
-          dan usaha anggota lainnya. Catatan usahanya perlu rapi dan bisa dipakai semua anggota, termasuk yang memakai pembaca
-          layar.
+          dan usaha anggota lainnya. Catatan usahanya perlu rapi dan bisa dipakai semua anggota, dengan atau tanpa alat
+          bantu.
         </A11yText>
         <A11yText color={palette.textSecondary}>
           Sebuah tempat warga dunia berproses kepekaan kepedulian terhadap sesamanya melalui seni dan kreasi.
@@ -85,7 +85,7 @@ function Tentang() {
       </A11yCard>
       <A11yCard>
         <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
-          Dibantu InfiArtt
+          Bersama InfiArtt
         </A11yText>
         <Image
           source={INFIARTT_LOGO}

@@ -56,7 +56,7 @@ export const BusinessSetupScreen: React.FC = () => {
             {PEKA_TAGLINE}
           </A11yText>
           <A11yText variant="body" color={palette.textSecondary} style={{ marginBottom: 20 }}>
-            PeKa adalah kasir dan pembukuan khusus usaha, baik usaha produk maupun jasa: catat
+            PeKa adalah pembukuan dan kasir khusus usaha, baik usaha produk maupun jasa: catat
             penjualan, stok, modal, dan laba usaha. Uang usaha dicatat terpisah dari uang pribadi.
             Mulai dengan mengisi nama usaha Anda.
           </A11yText>
