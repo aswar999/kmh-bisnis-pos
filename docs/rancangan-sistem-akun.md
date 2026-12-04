@@ -19,7 +19,7 @@ Dokumen ini menjelaskan cara PeKa dipakai oleh satu usaha dengan beberapa orang 
 - Tahap pertama, masuk hanya lewat akun Google. Masuk lewat nomor HP ditunda karena biaya SMS per pesan.
 - Di HP bersama, staf berganti pengguna dengan PIN pendek, tanpa keluar dari akun Google.
 - Biaya: gratis untuk pemakaian sendiri dan tim kecil, berbayar untuk tim besar dan banyak tempat. Sementara itu ada donasi. Harga diputuskan nanti.
-- Server dikelola InfiArtt, dirawat Divisi Teknologi InfiArtt.
+- Server dikelola InfiArtt, dirawat Divisi Teknologi InfiArtt, memakai sistem akun dan API InfiArtt dengan MySQL.
 - Salinan Drive dikirim dari HP pemilik, bukan dari server. Server tidak menyimpan kunci akses Drive siapa pun.
 - Keputusan soal "semua fitur jalan tanpa internet" baru diambil setelah akun dan sinkron selesai.
 
@@ -112,11 +112,11 @@ PeKa sekarang sudah menyimpan data per catatan di SQLite, satu baris per catatan
 2. HP mengirim catatan yang berubah sejak sinkron terakhir.
 3. Server memberi setiap catatan nomor urut server, lalu memeriksa hak akses pengirim.
 4. HP lain menarik catatan dengan nomor urut lebih besar dari yang terakhir diterimanya.
-5. HP yang tersambung menerima perubahan langsung lewat fitur pembaruan langsung Supabase. HP yang tidak tersambung menarik saat tersambung lagi.
+5. HP yang sedang membuka PeKa menanyakan perubahan ke server setiap 10 sampai 30 detik. HP yang tidak tersambung menarik saat tersambung lagi.
 
 ### Jenis catatan dan bentrok
 
-Catatan uang dan barang hanya ditambah, tidak pernah diubah. Contohnya penjualan, buku kas, mutasi stok, dan shift. Pembatalan dicatat sebagai catatan baru yang menunjuk catatan lama. Jenis ini tidak bisa bentrok.
+Catatan uang dan barang tidak pernah dihapus. Contohnya penjualan, buku kas, mutasi stok, dan shift. Catatan lama hanya boleh diubah pada kolom tertentu: pembatalan struk, penutupan shift, dan pelunasan. Server menolak perubahan kolom lain, jadi jenis ini praktis tidak bisa bentrok.
 
 Data induk bisa diubah, misalnya menu, harga, bahan, pemasok, dan dompet. Kalau dua orang mengubah hal yang sama, perubahan terakhir yang dipakai. Perubahan sebelumnya tetap tersimpan di riwayat.
 
@@ -143,29 +143,26 @@ Kekurangannya, salinan baru terkirim saat pemilik membuka PeKa. PeKa menampilkan
 
 ### Teknologi
 
-Supabase yang dipasang sendiri di server InfiArtt, berjalan di Docker dalam wadah terpisah dari layanan InfiArtt lainnya. Isinya:
+PeKa memakai sistem akun dan API milik InfiArtt, sesuai usulan tim IT InfiArtt (Rafli). Database-nya MySQL. Pengguna masuk dengan akun InfiArtt, termasuk lewat Google.
 
-- database PostgreSQL;
-- sistem masuk dengan Google;
-- aturan hak akses per baris, sehingga setiap permintaan dibatasi pada usaha dan peran pengirimnya;
-- pembaruan langsung antar-HP.
+Usulan awal memakai Supabase dibatalkan, karena InfiArtt sudah punya sistem sendiri yang dirawat tim IT.
 
-Supabase sumber terbuka dan gratis. Kalau nanti pindah server, data PostgreSQL bisa dipindah utuh.
+Kebutuhan lengkapnya ada di dokumen kebutuhan-api.md, untuk ditinjau tim IT.
 
 ### Kapasitas
 
-Server InfiArtt punya RAM 24 GB dan 12 core. Ini jauh lebih dari cukup. Perkiraan: 1.000 usaha dengan 200 transaksi per hari menghasilkan sekitar 300 MB data per hari.
+Server InfiArtt punya RAM 24 GB dan 12 core, dipakai bersama layanan InfiArtt lain. Ini jauh lebih dari cukup. Perkiraan: 1.000 usaha dengan 200 transaksi per hari menghasilkan sekitar 300 MB data per hari.
 
 Foto bukti transaksi paling banyak memakan tempat, sekitar 200 KB per foto. Usulan: tahap pertama, foto tetap hanya di HP. Sinkron foto ditambahkan setelah ruang disk dipastikan.
 
-### Yang perlu disiapkan Divisi Teknologi InfiArtt
+### Yang perlu disiapkan tim IT InfiArtt
 
-1. Domain untuk server, misalnya api.peka.infiartt.com.
-2. Sertifikat HTTPS.
-3. Cadangan database harian ke lokasi lain, bukan di disk server yang sama.
-4. Pemantauan: pemberitahuan kalau server mati atau disk hampir penuh.
-5. Akun Google Cloud untuk masuk dengan Google, atas nama InfiArtt.
-6. Kebijakan privasi yang bisa dibuka dari aplikasi. Ini diwajibkan Google untuk fitur masuk dengan Google.
+1. API sesuai dokumen kebutuhan-api.md.
+2. Domain dan HTTPS.
+3. Cadangan database harian ke lokasi lain.
+4. Pemantauan server. Ini sudah dijalankan Divisi Teknologi InfiArtt.
+5. Akun Google Cloud untuk masuk dengan Google.
+6. Kebijakan privasi yang bisa dibuka dari aplikasi.
 
 ## Keamanan dan privasi
 
@@ -178,7 +175,7 @@ Foto bukti transaksi paling banyak memakan tempat, sekitar 200 KB per foto. Usul
 ## Urutan pengerjaan
 
 1. Jumlah stok dihitung dari mutasi, dan nomor struk diberi awalan per HP. Dikerjakan dan diuji tanpa server.
-2. Pemasangan Supabase di server InfiArtt, oleh Divisi Teknologi bersama Aswar.
+2. Pembuatan API tahap 1 di server InfiArtt, sesuai kebutuhan-api.md.
 3. Masuk dengan Google, membuat usaha, dan memindahkan data dari mode tanpa akun.
 4. Sinkron satu pemilik dengan dua HP.
 5. Undangan, peran, hak akses, dan PIN.
