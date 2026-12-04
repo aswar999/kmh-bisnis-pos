@@ -1,5 +1,5 @@
 import { CashCategory, CashFlowActivity, CashLedgerEntry, FixedAsset, KmhAppState } from '../types/models';
-import { bookValue, depreciationInPeriod, expenseInPeriod, isActiveSale, prepaidRemaining } from './accounting';
+import { bookValue, depreciationInPeriod, expenseInPeriod, expenseLedger, isActiveSale, prepaidRemaining } from './accounting';
 import { resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 import { saleLineDiscounts } from './promo';
@@ -172,7 +172,7 @@ export function computeSakReportFor(
 
   const nowIso = new Date().toISOString();
   const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
-  const expenseEntries = state.cashLedger.filter(
+  const expenseEntries = expenseLedger(state).filter(
     (c) =>
       c.direction === 'out' &&
       c.activity === 'operasi' &&
@@ -454,7 +454,7 @@ export function reportLineDetails(
   const ledgerRow = (c: CashLedgerEntry, amount: number): ReportDetailRow => ({ id: c.id, date: c.createdAt, label: c.description, amount });
 
   if (key === 'operatingExpenses') {
-    state.cashLedger
+    expenseLedger(state)
       .filter(
         (c) =>
           c.direction === 'out' &&

@@ -169,6 +169,66 @@ Foto bukti transaksi paling banyak memakan tempat, sekitar 200 KB per foto. Usul
 5. Akun Google Cloud untuk masuk dengan Google.
 6. Kebijakan privasi yang bisa dibuka dari aplikasi.
 
+## Notifikasi per peran (tahap 2)
+
+Tahap 1 sudah ada: pengingat lokal yang disusun dari data di HP itu sendiri. Setelah sinkron berjalan, setiap HP punya data seluruh usaha, jadi sebagian besar pengingat per peran tetap bisa disusun di HP masing-masing. Server hanya dibutuhkan untuk kejadian yang perlu diketahui orang lain saat itu juga.
+
+### Dua jenis notifikasi
+
+1. **Pengingat terjadwal, disusun di HP.** Sama seperti tahap 1, tetapi isinya disaring menurut peran. Contohnya, petugas stok mendapat stok menipis, kasir tidak. Tidak membebani server.
+2. **Kabar kejadian, dikirim server.** Saat sebuah HP mengirim catatan yang termasuk kejadian penting, HP itu juga mengirim satu kabar singkat. Server meneruskannya ke anggota yang perannya cocok dan menyalakan jenis kabar itu. Pembuat kejadian tidak ikut menerima.
+
+### Yang diterima tiap peran
+
+Pemilik:
+- Struk dibatalkan: siapa, nota mana, dan alasannya.
+- Shift ditutup dengan selisih uang laci di atas batas yang diatur pemilik.
+- Stok opname dengan selisih besar.
+- Uang keluar di atas batas yang diatur pemilik, bila dicatat orang lain.
+- Anggota baru bergabung, atau akunnya masuk di HP baru.
+- Ringkasan harian semua tempat, pada jam pilihan sendiri.
+
+Manajer:
+- Permintaan persetujuan, misalnya membatalkan struk dari shift yang sudah ditutup.
+- Shift kasir yang belum ditutup lewat jam yang diatur.
+- Pesanan besok dan yang terlambat, dari semua kasir.
+- Stok menipis.
+
+Kasir:
+- Pesanan yang dia catat, untuk hari ini dan besok.
+- Shift miliknya yang belum ditutup.
+- Jadwal pesanannya diubah atau dibatalkan orang lain.
+
+Petugas stok:
+- Stok menipis dan batas simpan hasil produksi.
+- Rekap yang perlu dibuat untuk pesanan besok, dan bahan yang kurang.
+
+Pembukuan:
+- Utang ke pemasok yang mendekati jatuh tempo.
+- Piutang yang belum dibayar lebih dari 30 hari.
+- Ringkasan piutang dan utang setiap Senin.
+
+Pengamat:
+- Ringkasan mingguan saja.
+
+### Aturan
+
+- Setiap anggota memilih sendiri jenis yang ingin diterima. Bawaannya mengikuti daftar di atas.
+- Batas angka, seperti selisih laci dan uang keluar besar, diisi pemilik. Tidak ada angka bawaan.
+- Jam tenang: kabar yang tidak mendesak ditahan sampai jam tenang berakhir.
+- Isi kabar dari server sesingkat mungkin. Angka rupiah hanya disertakan bila pemilik mengizinkan. Isinya tidak ditulis ke log server.
+- Mengetuk kabar membuka layar yang tepat, misalnya daftar struk dibatalkan.
+- Kabar dikirim lewat Firebase Cloud Messaging. Token HP didaftarkan saat masuk akun dan dihapus saat keluar.
+
+## Rencana setelah akun: pelanggan dan member
+
+Dicatat untuk dikerjakan setelah sinkron berjalan, karena hitungan member harus sama di semua HP:
+1. **Daftar pelanggan:** nama dan nomor WhatsApp. Data ini milik usaha dan tidak ikut terkirim di Tiket Bantuan.
+2. **Kartu member digital.** Pemilik mengatur aturannya, misalnya setiap 10 perawatan gratis 1. Kasir mendengar sisa kunjungan saat memilih pelanggan, dan kunjungan gratis tercatat sebagai potongan "Gratis Member".
+3. **Paket bayar di muka.** Contohnya beli 10 kali dan bayar sekarang. Uangnya dicatat sebagai titipan pelanggan, lalu menjadi penjualan setiap kali dipakai.
+
+Sementara itu, diskon persen, promo tersimpan, dan pilihan bagi hasil saat diskon sudah tersedia. Kunjungan gratis bisa dicatat dengan promo 100 persen.
+
 ## Keamanan dan privasi
 
 - Kunci rahasia server tidak pernah dimasukkan ke dalam aplikasi.
@@ -186,7 +246,9 @@ Foto bukti transaksi paling banyak memakan tempat, sekitar 200 KB per foto. Usul
 5. Undangan, peran, hak akses, dan PIN.
 6. Salinan ke Google Drive.
 7. Uji coba dengan usaha teman-teman KMH.
-8. Setelah itu baru diputuskan: fitur tanpa internet, masuk lewat nomor HP, sinkron foto, dan harga versi berbayar.
+8. Notifikasi per peran, kabar kejadian dari server.
+9. Pelanggan dan member: daftar pelanggan, kartu member, dan paket bayar di muka.
+10. Setelah itu baru diputuskan: fitur tanpa internet, masuk lewat nomor HP, sinkron foto, dan harga versi berbayar.
 
 ## Pertanyaan yang masih terbuka
 

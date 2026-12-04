@@ -1,5 +1,5 @@
 import { CashCategory, KmhAppState } from '../types/models';
-import { isActiveSale } from './accounting';
+import { expenseLedger, isActiveSale } from './accounting';
 import { formatRp, labelKategoriKas } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 import { inPeriod, ReportPeriod } from './report';
@@ -154,7 +154,7 @@ export function computeEventProfit(state: KmhAppState, eventName: string, period
 
   const byLabel = new Map<string, number>();
   let paidOut = 0;
-  state.cashLedger.forEach((c) => {
+  expenseLedger(state).forEach((c) => {
     if (c.eventName !== eventName || c.isInternalTransfer || !inPeriod(c.createdAt, period)) return;
     if (c.category === 'bagi_hasil_acara') {
       // Pencairan keluar; pembatalan pencairan masuk kembali.
@@ -373,7 +373,7 @@ export function profitByPlace(state: KmhAppState, period?: ReportPeriod): { rows
   const rows = listPlaces(state)
     .map((p) => ({ name: p.name, kind: p.kind, ...computeEventProfit(state, p.name, period) }))
     .filter((r) => r.salesCount > 0 || r.costTotal > 0 || r.wasteCost > 0);
-  const untaggedCosts = state.cashLedger
+  const untaggedCosts = expenseLedger(state)
     .filter(
       (c) =>
         c.direction === 'out' &&

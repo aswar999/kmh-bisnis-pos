@@ -159,6 +159,8 @@ interface KmhContextValue {
     oneOff?: boolean; // biaya sekali bayar: tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain
     eventName?: string; // biaya untuk acara tertentu
     attachments?: string[]; // foto bukti transaksi
+    occurredAt?: string; // tanggal kejadian bila dicatat mundur (ISO); kosong = sekarang
+    unpaid?: { creditorName: string }; // biaya belum dibayar: dicatat sebagai utang, bukan uang keluar
   }) => void;
   /** Menambah atau mengganti foto bukti pada catatan uang yang sudah ada. */
   setEntryAttachments: (entryId: string, attachments: string[]) => void;
@@ -1107,13 +1109,46 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       oneOff?: boolean;
       eventName?: string;
       attachments?: string[];
+      occurredAt?: string;
+      unpaid?: { creditorName: string };
     }) => {
       const cleanAmount = Math.max(0, Math.round(params.amount || 0));
       if (cleanAmount <= 0) return;
-      const nowIso = new Date().toISOString();
-      const { usefulLifeMonths, ...entryParams } = params;
+      const recordedNow = new Date().toISOString();
+      // Tanggal kejadian tidak boleh di masa depan. Bila diisi mundur, waktu pencatatan disimpan juga.
+      const backdated = params.occurredAt && params.occurredAt < recordedNow ? params.occurredAt : undefined;
+      const nowIso = backdated || recordedNow;
+      const { usefulLifeMonths, occurredAt: _occurredAt, unpaid, ...entryParams } = params;
       const ledgerId = makeUid('led');
       const isAssetPurchase = params.direction === 'out' && params.category === 'pembelian_alat_aset';
+      if (unpaid && params.direction === 'out' && !isAssetPurchase) {
+        commitState((prev) => ({
+          ...prev,
+          payables: [
+            {
+              id: makeUid('pay'),
+              createdAt: nowIso,
+              creditorName: unpaid.creditorName.trim() || 'Penjual',
+              unitId: params.unitId,
+              description: params.description,
+              totalAmount: cleanAmount,
+              paidAmount: 0,
+              status: 'belum_lunas',
+              expense: {
+                activity: params.activity,
+                category: params.category,
+                eventName: params.eventName,
+                oneOff: params.oneOff,
+                attachments: params.attachments,
+              },
+              recordedBy: params.recordedBy,
+              recordedAt: backdated ? recordedNow : undefined,
+            },
+            ...prev.payables,
+          ],
+        }), true);
+        return;
+      }
       commitState((prev) => ({
         ...prev,
         // Pembelian alat dicatat sebagai aset tetap yang disusutkan, bukan beban sekaligus.
@@ -1137,6 +1172,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             createdAt: nowIso,
             ...entryParams,
             amount: cleanAmount,
+            recordedAt: backdated ? recordedNow : undefined,
             syncedToSheets: false,
           },
           ...prev.cashLedger,

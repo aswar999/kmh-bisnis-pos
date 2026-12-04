@@ -1,5 +1,5 @@
 import { CashCategory, CatalogMenuItem, KmhAppState, OverheadSettings } from '../types/models';
-import { depreciationInPeriod, expenseInPeriod, isActiveSale } from './accounting';
+import { depreciationInPeriod, expenseInPeriod, expenseLedger, isActiveSale } from './accounting';
 import { formatRp, labelKategoriKas, resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 import { placeKind } from './eventShare';
@@ -104,7 +104,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   //    tagihan bulanan seperti sewa dibayar sekali sebulan).
   const byCat = new Map<CashCategory, number>();
   // Sewa setahun yang dibayar di muka hanya dihitung bagian 30 hari ini.
-  state.cashLedger
+  expenseLedger(state)
     // Biaya yang ditandai untuk acara ditanggung acara itu (lihat Bagi Hasil Acara), bukan biaya bulanan.
     .filter(
       (l) =>

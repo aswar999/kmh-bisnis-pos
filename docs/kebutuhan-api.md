@@ -214,6 +214,29 @@ Server memeriksa dua hal: siapa yang boleh mengirim catatan, dan siapa yang bole
 
 Aturan detail per kolom boleh menyusul. Untuk tahap pertama, cukup aturan per collection di atas.
 
+## 6a. Notifikasi
+
+Pengingat terjadwal disusun di HP. Server hanya meneruskan kabar kejadian ke anggota lain.
+
+### Mendaftarkan token notifikasi HP
+
+- Dikirim: id HP, token Firebase Cloud Messaging, dan sistem operasi.
+- Dipanggil saat masuk akun dan setiap token berganti. Token dihapus saat keluar atau saat HP dikeluarkan.
+
+### Pilihan notifikasi anggota
+
+- Membaca dan mengubah pilihan milik sendiri: jenis kabar yang diterima, dan jam tenang.
+- Pemilik membaca dan mengubah batas usaha: batas selisih laci, batas uang keluar besar, dan izin menyertakan angka rupiah.
+
+### Mengirim kabar kejadian
+
+- Dikirim HP bersama, atau tepat setelah, catatan yang memicunya.
+- Isi: jenis kabar, id catatan terkait, judul dan teks singkat yang sudah disusun HP, layar tujuan, dan angka rupiah bila diizinkan.
+- Jenis kabar tahap pertama: struk_dibatalkan, selisih_laci, selisih_opname, uang_keluar_besar, minta_persetujuan, pesanan_diubah, anggota_baru, hp_baru.
+- Server memeriksa bahwa pengirim memang boleh membuat catatan itu, lalu menentukan penerima: anggota yang perannya cocok, menyalakan jenis itu, dan bukan pengirimnya.
+- Kabar di jam tenang ditahan, kecuali minta_persetujuan.
+- Server tidak menyimpan isi kabar setelah terkirim, cukup jenis, waktu, dan jumlah penerima.
+
 ## 7. Keamanan dan privasi
 
 1. Data PeKa disimpan terpisah dari data anggota InfiArtt, misalnya di database atau skema sendiri.
@@ -236,6 +259,7 @@ Aturan detail per kolom boleh menyusul. Untuk tahap pertama, cukup aturan per co
 
 - Anggota, undangan, peran, dan PIN.
 - Pemeriksaan hak akses saat mengirim dan menerima.
+- Token notifikasi, pilihan notifikasi, dan kabar kejadian.
 
 ### Tahap 3: pelengkap
 

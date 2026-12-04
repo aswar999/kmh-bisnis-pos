@@ -17,7 +17,7 @@ import {
   useAccessibleTheme,
   A11ySwitchRow, A11yGroup, A11yChoice } from '../components/A11yPrimitives';
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
-import { eventRunningToday, listPlaces, parseDayInput } from '../utils/eventShare';
+import { eventRunningToday, listPlaces, parseDayInput, placeKind } from '../utils/eventShare';
 import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
 import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
 import {
@@ -78,6 +78,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [paidInput, setPaidInput] = useState<string>('');
   const [paidErr, setPaidErr] = useState('');
   const [isPreorder, setIsPreorder] = useState(false);
+  // Pesanan yang diterima saat shift acara: dicatat untuk tempat tetap atau untuk acara itu.
+  const [orderPlace, setOrderPlace] = useState('');
   // Pesanan: kapan diambil atau dikirim. Hari diketuk dari pilihan; tanggal lain diketik.
   const [dueChoice, setDueChoice] = useState<'0' | '1' | '2' | 'lain'>('1');
   const [dueDateText, setDueDateText] = useState('');
@@ -329,6 +331,18 @@ export const LiveKasirScreen: React.FC = () => {
     paymentMethod === 'tunai' ? Math.max(0, paidAmountNum - finalBillTotal) : 0;
   const isCashUnderpaid = paymentMethod === 'tunai' && paidAmountNum < finalBillTotal;
 
+  const shiftIsEvent = Boolean(activeShift && placeKind(state, activeShift.eventName) === 'acara');
+  const fixedPlaces = useMemo(() => {
+    const names = listPlaces(state)
+      .filter((p) => p.kind === 'lokasi')
+      .map((p) => p.name);
+    return names.length ? names : [DEFAULT_PLACE];
+  }, [state]);
+  const orderPlaceChosen = orderPlace || fixedPlaces[0];
+  /** Tempat yang dicatat untuk nota ini. Pesanan saat acara bawaannya tempat tetap, bukan acara. */
+  const saleEventName =
+    isPreorder && shiftIsEvent && activeShift ? orderPlaceChosen : activeShift?.eventName || DEFAULT_PLACE;
+
   const handleCompleteSale = async () => {
     let dueAt: string | undefined;
     if (isPreorder) {
@@ -376,8 +390,9 @@ export const LiveKasirScreen: React.FC = () => {
       staffName: staffPricing ? staffBuyer?.name : undefined,
       notes: saleNotes,
       cashierName: activeShift?.cashierName || 'Kasir',
-      eventName: activeShift?.eventName || DEFAULT_PLACE,
-      stockSource: activeShift?.stockSource || 'booth',
+      eventName: saleEventName,
+      // Pesanan untuk tempat lain diambil dari stok gudang, bukan stok yang dibawa ke acara.
+      stockSource: activeShift && saleEventName !== activeShift.eventName ? 'basecamp' : activeShift?.stockSource || 'booth',
       isPreorder,
       dueAt,
       dueTime: isPreorder ? cleanDueTime(dueTimeText) || undefined : undefined,
@@ -386,6 +401,7 @@ export const LiveKasirScreen: React.FC = () => {
 
     setCart([]);
     setIsPreorder(false);
+    setOrderPlace('');
     setDueChoice('1');
     setDueDateText('');
     setDueTimeText('');
@@ -1026,6 +1042,25 @@ export const LiveKasirScreen: React.FC = () => {
           />
           {isPreorder ? (
             <View style={{ marginBottom: 8 }}>
+              {shiftIsEvent && activeShift ? (
+                <A11yChoice<string>
+                  label="Dicatat untuk"
+                  value={orderPlaceChosen}
+                  onChange={setOrderPlace}
+                  options={[
+                    ...fixedPlaces.map((name) => ({
+                      value: name,
+                      label: name,
+                      description: 'Pesanan dari luar acara. Tidak dihitung di laba acara, dan stoknya dari gudang.',
+                    })),
+                    {
+                      value: activeShift.eventName,
+                      label: activeShift.eventName,
+                      description: 'Pesanan dari pengunjung acara ini. Dihitung di laba acara.',
+                    },
+                  ]}
+                />
+              ) : null}
               <A11yChoice<'0' | '1' | '2' | 'lain'>
                 label="Diambil atau dikirim"
                 horizontal

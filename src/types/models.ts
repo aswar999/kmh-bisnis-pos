@@ -345,6 +345,8 @@ export interface CashLedgerEntry {
   eventName?: string;
   /** Foto bukti transaksi (nota, kuitansi): uri file di folder aplikasi. */
   attachments?: string[];
+  /** Kapan catatan ini benar-benar dibuat, bila tanggal kejadiannya (createdAt) diisi mundur. */
+  recordedAt?: string;
   syncedToSheets?: boolean;
 }
 
@@ -373,6 +375,20 @@ export interface PayableRecord {
   status: 'belum_lunas' | 'lunas';
   /** Utang yang sudah ada saat mulai memakai PeKa (dari Saldo Awal). */
   opening?: boolean;
+  /**
+   * Biaya yang belum dibayar (mis. kabel sealer dipesan, dibayar saat datang). Biayanya diakui
+   * pada tanggal kejadian; pembayarannya nanti hanya melunasi utang, bukan biaya lagi.
+   */
+  expense?: {
+    activity: CashFlowActivity;
+    category: CashCategory;
+    eventName?: string;
+    oneOff?: boolean;
+    attachments?: string[];
+  };
+  recordedBy?: string;
+  /** Kapan catatan ini benar-benar dibuat, bila tanggal kejadiannya diisi mundur. */
+  recordedAt?: string;
 }
 
 /** Piutang pelanggan yang sudah ada saat mulai memakai PeKa (tanpa nota di aplikasi). */

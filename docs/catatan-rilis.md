@@ -10,6 +10,13 @@
 - Pemberitahuan versi baru PeKa, juga saat aplikasi tidak dibuka. Kotak Pembaruan kini menampilkan Apa yang Baru sebelum memperbarui.
 - Atur semuanya di Pengaturan, Notifikasi dan Pengingat.
 
+### Pencatatan yang tidak berurutan
+
+- Pesanan yang diterima saat shift acara bisa dicatat untuk tempat tetap. Bawaannya tempat tetap, jadi pesanan dari luar acara tidak menambah laba acara, dan stoknya diambil dari gudang.
+- Catat Uang Masuk dan Keluar punya Tanggal Kejadian: hari ini, kemarin, atau tanggal lain. Catatan masuk ke laporan tanggal itu, dan Buku Kas tetap menampilkan kapan catatan itu dibuat.
+- Biaya yang belum dibayar, misalnya kabel yang dipesan dan dibayar saat datang, bisa dicatat sebagai utang. Biayanya langsung masuk laba rugi dan laba acara, sedangkan uangnya keluar saat dilunasi.
+- Utang bisa dilunasi dari dompet mana pun lewat tombol Pilihan.
+
 ### Diskon dan promo
 
 - Diskon di Kasir bisa dalam persen atau rupiah, dan boleh diberi nama.
