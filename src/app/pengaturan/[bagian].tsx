@@ -46,7 +46,11 @@ function Tentang() {
           {PEKA_TAGLINE}
         </A11yText>
         <A11yText color={palette.textSecondary}>
-          Versi {Application.nativeApplicationVersion ?? '-'} (build {Application.nativeBuildVersion ?? '-'})
+          Versi {Application.nativeApplicationVersion ?? '-'} beta (build {Application.nativeBuildVersion ?? '-'})
+        </A11yText>
+        <A11yText color={palette.textSecondary} style={{ marginTop: 8 }}>
+          PeKa masih dalam masa beta. Tampilan dan cara pakainya masih bisa berubah. Saran dan keluhan bisa dikirim lewat
+          Pengaturan, Tiket Bantuan.
         </A11yText>
       </A11yCard>
       <A11yCard>

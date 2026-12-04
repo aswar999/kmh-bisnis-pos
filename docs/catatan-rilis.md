@@ -4,6 +4,8 @@
 
 Diskon dan promo, pengingat di HP, dan pencatatan yang lebih luwes untuk kejadian yang tidak berurutan.
 
+PeKa masih dalam masa beta: tampilan dan cara pakainya masih bisa berubah. Pembaruan kecil akan terbit sebagai 1.5.1, 1.5.2, dan seterusnya.
+
 ### Notifikasi dan pengingat
 
 - Pengingat di HP, tetap muncul walau PeKa ditutup: pesanan hari ini, besok, yang terlambat, dan yang perlu dikonfirmasi; acara besok; stok menipis; batas simpan hasil produksi; piutang dan utang setiap Senin; cadangan data setiap tanggal 1.
