@@ -1,0 +1,142 @@
+import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, RecipeSop } from '../../types/models';
+import { OpCtx } from './types';
+
+export interface MenuItemDraft {
+  id?: string; // kosong = menu baru
+  name: string;
+  shortSpokenName?: string;
+  unitId: string;
+  kind: CatalogItemKind;
+  sellingPrice: number;
+  unitLabel: string;
+  finishedStock: number;
+  operatorSharePercent: number;
+  manualHpp: number; // dipakai bila tidak ada komposisi bahan
+  ingredients: { rawMaterialId: string; amount: number }[];
+  active?: boolean; // tampil di kasir
+  durationMinutes?: number; // lama pengerjaan jasa, untuk membagi biaya lain
+  staffPrice?: number; // harga tetap untuk karyawan
+  staffFreePerShift?: number; // jatah gratis karyawan per shift
+}
+
+export function applyRecipe(prev: KmhAppState, recipe: RecipeSop): KmhAppState {
+  const exists = prev.recipes.some((r) => r.id === recipe.id);
+  return {
+    ...prev,
+    recipes: exists ? prev.recipes.map((r) => (r.id === recipe.id ? recipe : r)) : [recipe, ...prev.recipes],
+  };
+}
+
+export function applyCatalogPricing(
+  prev: KmhAppState,
+  itemId: string,
+  sellingPrice: number,
+  hppMode: HppMode,
+  manualHpp: number,
+  finishedStock?: number
+): KmhAppState {
+  return {
+    ...prev,
+    catalog: prev.catalog.map((c) =>
+      c.id !== itemId
+        ? c
+        : {
+            ...c,
+            sellingPrice: Math.max(0, Math.round(sellingPrice)),
+            hppMode,
+            manualHpp: Math.max(0, Math.round(manualHpp)),
+            finishedStock: typeof finishedStock === 'number' ? Math.max(0, Math.round(finishedStock)) : c.finishedStock,
+          }
+    ),
+  };
+}
+
+export function applyAddCatalogItem(prev: KmhAppState, item: Omit<CatalogMenuItem, 'id'>, id: string): KmhAppState {
+  return { ...prev, catalog: [...prev.catalog, { ...item, id }] };
+}
+
+/**
+ * Menyimpan menu jual beserta komposisi bahannya sekaligus.
+ * Komposisi disimpan sebagai RecipeSop sederhana (tanpa langkah) yang ditautkan ke menu,
+ * sehingga HPP otomatis dan potong stok bahan saat terjual tetap berjalan seperti sebelumnya.
+ * itemId: id menu yang sudah ditentukan (draft.id, atau id baru).
+ */
+export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemId: string, ctx: OpCtx): KmhAppState {
+  const existing = prev.catalog.find((c) => c.id === itemId);
+  const validIngredients = draft.ingredients.filter((ing) => ing.amount > 0 && prev.materials.some((m) => m.id === ing.rawMaterialId));
+  const usesComposition = validIngredients.length > 0;
+  // Barang jadi dengan resep = dibuat sendiri (mis. kopi botol): resepnya dipakai saat
+  // Catat Produksi, bukan saat terjual. Modalnya dari produksi terakhir (rata-rata).
+  const producedGood = draft.kind === 'barang_jadi' && usesComposition;
+  const keepProducedCost = producedGood && existing?.hppMode === 'manual' && (existing?.manualHpp || 0) > 0;
+
+  let recipes = prev.recipes;
+  let recipeId: string | undefined;
+  if (usesComposition) {
+    recipeId = existing?.recipeId || ctx.makeId('rcp');
+    const prevRecipe = prev.recipes.find((r) => r.id === recipeId);
+    const recipe: RecipeSop = {
+      id: recipeId,
+      unitId: draft.unitId,
+      title: draft.name.trim(),
+      category: prevRecipe?.category || 'umum',
+      yieldPortions: 1,
+      prepMinutes: prevRecipe?.prepMinutes || 0,
+      equipment: prevRecipe?.equipment || [],
+      ingredients: validIngredients.map((ing) => {
+        const mat = prev.materials.find((m) => m.id === ing.rawMaterialId)!;
+        return { rawMaterialId: mat.id, rawMaterialName: mat.name, amount: ing.amount, recipeUnit: mat.recipeUnit };
+      }),
+      overheadPerPortion: 0,
+      steps: prevRecipe?.steps || [],
+      inclusiveTips: prevRecipe?.inclusiveTips || '',
+      updatedAt: ctx.nowIso,
+    };
+    recipes = prevRecipe ? prev.recipes.map((r) => (r.id === recipeId ? recipe : r)) : [recipe, ...prev.recipes];
+  } else if (existing?.recipeId) {
+    // Komposisi dikosongkan: lepas tautan & hapus resep yang tidak dipakai menu lain
+    const stillUsed = prev.catalog.some((c) => c.id !== itemId && c.recipeId === existing.recipeId);
+    if (!stillUsed) recipes = prev.recipes.filter((r) => r.id !== existing.recipeId);
+  }
+
+  const manualHpp = keepProducedCost ? (existing?.manualHpp as number) : Math.max(0, Math.round(draft.manualHpp || 0));
+  const item: CatalogMenuItem = {
+    id: itemId,
+    sku: existing?.sku || `MN-${String(prev.catalog.length + 1).padStart(3, '0')}`,
+    name: draft.name.trim(),
+    shortSpokenName: (draft.shortSpokenName?.trim() || draft.name.trim()).slice(0, 24),
+    unitId: draft.unitId,
+    kind: draft.kind,
+    sellingPrice: Math.max(0, Math.round(draft.sellingPrice || 0)),
+    hppMode: keepProducedCost ? 'manual' : usesComposition ? 'recipe_auto' : manualHpp > 0 ? 'manual' : 'unset',
+    manualHpp,
+    recipeId,
+    autoDeductBom: usesComposition && !producedGood,
+    finishedStock: draft.kind === 'barang_jadi' ? Math.max(0, Math.round(draft.finishedStock || 0)) : 0,
+    minFinishedStock: existing?.minFinishedStock ?? 0,
+    unitLabel: draft.unitLabel.trim() || 'pcs',
+    operatorSharePercent: Math.min(100, Math.max(0, draft.operatorSharePercent || 0)),
+    active: draft.active ?? existing?.active ?? true,
+    durationMinutes: draft.kind === 'jasa_layanan' && (draft.durationMinutes || 0) > 0 ? Math.round(draft.durationMinutes as number) : undefined,
+    staffPrice: (draft.staffPrice || 0) > 0 ? Math.round(draft.staffPrice as number) : undefined,
+    staffFreePerShift: (draft.staffFreePerShift || 0) > 0 ? Math.round(draft.staffFreePerShift as number) : undefined,
+  };
+
+  return {
+    ...prev,
+    recipes,
+    catalog: existing ? prev.catalog.map((c) => (c.id === itemId ? item : c)) : [...prev.catalog, item],
+  };
+}
+
+/** Hapus menu, beserta resepnya bila tidak dipakai menu lain. */
+export function applyDeleteMenuItem(prev: KmhAppState, itemId: string): KmhAppState {
+  const target = prev.catalog.find((c) => c.id === itemId);
+  if (!target) return prev;
+  const recipeStillUsed = target.recipeId && prev.catalog.some((c) => c.id !== itemId && c.recipeId === target.recipeId);
+  return {
+    ...prev,
+    catalog: prev.catalog.filter((c) => c.id !== itemId),
+    recipes: target.recipeId && !recipeStillUsed ? prev.recipes.filter((r) => r.id !== target.recipeId) : prev.recipes,
+  };
+}
