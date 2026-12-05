@@ -14,9 +14,25 @@ function dueLabel(sale: { dueAt?: string; dueTime?: string }): string {
  * dan Encoder Byte ESC/POS Standar Printer Thermal Bluetooth UMKM (seperti Kasir Pintar).
  */
 
+/**
+ * Printer thermal murah hanya mengenal huruf ASCII. Huruf beraksen diganti huruf dasarnya
+ * ("Café" jadi "Cafe"), dan emoji serta simbol lain dibuang, supaya tidak tercetak "?" dan
+ * lebar kolom tetap pas.
+ */
+export function toPrintable(text: string): string {
+  return Array.from(text.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+    .map((ch) => {
+      const code = ch.codePointAt(0) || 0;
+      if (code === 10 || (code >= 32 && code <= 126)) return ch;
+      return /\s/.test(ch) ? ' ' : '';
+    })
+    .join('')
+    .replace(/ {2,}/g, ' ');
+}
+
 function padLeftRight(left: string, right: string, width: number): string {
-  const cleanLeft = left.trim();
-  let cleanRight = right.trim();
+  const cleanLeft = toPrintable(left).trim();
+  let cleanRight = toPrintable(right).trim();
   const maxRight = Math.max(8, width - Math.min(cleanLeft.length, 8) - 1);
   if (cleanRight.length > maxRight) {
     cleanRight = cleanRight.slice(0, maxRight - 1) + '.';
@@ -33,7 +49,7 @@ function padLeftRight(left: string, right: string, width: number): string {
 }
 
 function centerLine(text: string, width: number): string {
-  const trimmed = text.trim();
+  const trimmed = toPrintable(text).trim();
   if (trimmed.length >= width) return trimmed.slice(0, width);
   const leftPad = Math.floor((width - trimmed.length) / 2);
   return ' '.repeat(leftPad) + trimmed;
@@ -119,7 +135,8 @@ export function buildPlainReceiptText(
   return lines.join('\n');
 }
 
-function asciiBytes(str: string): number[] {
+function asciiBytes(raw: string): number[] {
+  const str = toPrintable(raw);
   const out: number[] = [];
   for (let i = 0; i < str.length; i++) {
     const code = str.charCodeAt(i);

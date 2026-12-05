@@ -99,3 +99,11 @@ test('sisa sewa dibayar di muka tercatat sebagai aset', () => {
   const at = '2026-04-15T00:00:00.000Z';
   assert.equal(expenseInPeriod(sewa(12), undefined, at) + prepaidRemaining(sewa(12), at), 12_000_000);
 });
+
+import { formatRpLisan } from '../src/utils/formatters';
+
+test('angka sangat besar dibacakan dengan miliar dan triliun', () => {
+  assert.equal(formatRpLisan(1_250_000_000), '1 miliar 250 juta rupiah');
+  assert.equal(formatRpLisan(12_000_000_000_000), '12 triliun rupiah');
+  assert.equal(formatRpLisan(48_500), '48 ribu 500 rupiah');
+});

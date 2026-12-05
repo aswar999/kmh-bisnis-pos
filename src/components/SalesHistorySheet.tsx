@@ -13,6 +13,7 @@ import { formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '.
 import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden } from './actions';
 import { notify, confirmAction } from '../services/a11yFeedback';
 import { printSaleReceiptBluetooth } from '../services/bluetoothPrinter';
+import { ShowMoreButton, usePaged } from './ShowMore';
 
 type RangeKey = 'hari_ini' | 'semua';
 
@@ -37,9 +38,10 @@ export const SalesHistorySheet: React.FC<{
     startOfDay.setHours(0, 0, 0, 0);
     const fromIso = startOfDay.toISOString();
     return state.sales
-      .filter((s) => range === 'semua' || s.createdAt >= fromIso)
-      .slice(0, 100);
+      .filter((s) => range === 'semua' || s.createdAt >= fromIso);
   }, [state.sales, range]);
+  // Total dihitung dari semua nota pada rentang ini; yang digambar bertahap, 50 per tampilan.
+  const page = usePaged(sales);
 
   const activeTotal = sales
     .filter((s) => !s.voidedAt)
@@ -132,7 +134,7 @@ export const SalesHistorySheet: React.FC<{
             </A11yText>
           ) : null}
 
-          {sales.map((sale) => {
+          {page.visible.map((sale) => {
             const isVoid = Boolean(sale.voidedAt);
             const isVoiding = voidingId === sale.id;
             return (
@@ -208,6 +210,7 @@ export const SalesHistorySheet: React.FC<{
               </A11yCard>
             );
           })}
+          <ShowMoreButton shown={page.visible.length} total={page.total} onPress={page.more} noun="nota" />
         </ScrollView>
       </A11ySheetBackdrop>
     </Modal>

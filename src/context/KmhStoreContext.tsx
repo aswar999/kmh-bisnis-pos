@@ -236,7 +236,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let mounted = true;
     onStorageMigration((busy) => mounted && setPreparingData(busy));
     // Gagal simpan atau catatan rusak: tampil di layar dan diumumkan; pesan gagal tetap tampil sampai ditutup.
-    onStorageProblem((p) => notify(p.message, p.tone, undefined, { sticky: p.tone === 'error' }));
+    onStorageProblem((p) => notify(p.message, p.tone, undefined, { sticky: p.tone !== 'success' }));
     (async () => {
       const [loadedState, loadedPrinter, loadedA11y, loadedSheets] = await Promise.all([
         loadKmhState(),

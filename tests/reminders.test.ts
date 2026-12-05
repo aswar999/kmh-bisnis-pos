@@ -69,6 +69,19 @@ test('angka rupiah bisa disembunyikan dari notifikasi', () => {
   assert.ok(hidden.every((r) => !/Rp/.test(r.body)));
 });
 
+test('mode privasi juga menyembunyikan nama pemesan di notifikasi pesanan', () => {
+  const s = createDemoState('produk', NOW);
+  const base = s.sales.find((x) => !x.voidedAt)!;
+  const besok = new Date(NOW + 86_400_000).toISOString();
+  s.sales = [{ ...base, id: 'sal-pesan', fulfillment: 'pesanan', dueAt: besok, customerName: 'Bu Sri Lestari' }, ...s.sales];
+  const shown = planReminders(s, on, NOW).filter((r) => r.key.startsWith('pesanan:'));
+  assert.ok(shown.some((r) => r.body.includes('Bu Sri Lestari')), 'biasanya nama tampil');
+  const hidden = planReminders(s, { ...on, sembunyikanRupiah: true }, NOW).filter((r) => r.key.startsWith('pesanan:'));
+  assert.ok(hidden.length > 0);
+  assert.ok(hidden.every((r) => !r.body.includes('Bu Sri Lestari')), 'nama tidak tampil');
+  assert.ok(hidden.some((r) => /1 pesanan/.test(r.body)));
+});
+
 test('Apa yang Baru: judul versi dan petunjuk unduhan dilewati, tanda Markdown dibuang', () => {
   const body = [
     '## Versi 1.5.0',

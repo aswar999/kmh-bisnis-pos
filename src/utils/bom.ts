@@ -67,3 +67,12 @@ export function describeIntermediate(mat: RawMaterial, materials: RawMaterial[])
   });
   return `${parts.join(' + ')} → ${Math.round((mat.batchYield || 1) * 100) / 100} ${mat.recipeUnit}`;
 }
+
+/**
+ * Bahan yang perlu dibeli lagi: stok di bawah batas aman yang diisi sendiri, atau stok minus.
+ * Bahan tanpa batas aman tidak diperingatkan, supaya bahan baru tidak langsung ditandai menipis.
+ */
+export function isLowStock(m: Pick<RawMaterial, 'stockBasecamp' | 'stockBooth' | 'minStockAlert'>): boolean {
+  const qty = m.stockBasecamp + m.stockBooth;
+  return qty < 0 || (m.minStockAlert > 0 && qty <= m.minStockAlert);
+}

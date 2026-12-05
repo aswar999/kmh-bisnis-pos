@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Modal, ScrollView, View } from 'react-native';
 
 import { useKmhStore } from '../context/KmhStoreContext';
-import { notify } from '../services/a11yFeedback';
+import { confirmWalletShortfall, notify } from '../services/a11yFeedback';
 import { CatalogMenuItem } from '../types/models';
 import { formatRp } from '../utils/formatters';
 import { A11yButton, A11yChoice, A11yField, A11ySheetBackdrop, A11yText, useAccessibleTheme } from './A11yPrimitives';
@@ -17,7 +17,7 @@ export const RestockGoodSheet: React.FC<{ item: CatalogMenuItem | null; onClose:
   item ? <RestockGoodForm key={item.id} item={item} onClose={onClose} /> : null;
 
 const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> = ({ item, onClose }) => {
-  const { state, restockFinishedGood } = useKmhStore();
+  const { state, walletBalances, restockFinishedGood } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const [qty, setQty] = useState('');
   const [price, setPrice] = useState(item.hppMode === 'manual' && item.manualHpp > 0 ? String(item.manualHpp) : '');
@@ -31,7 +31,7 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
   const oldCost = item.hppMode === 'manual' && item.manualHpp > 0 ? item.manualHpp : p;
   const newAvg = q > 0 && p > 0 && item.finishedStock + q > 0 ? Math.round((item.finishedStock * oldCost + q * p) / (item.finishedStock + q)) : 0;
 
-  const save = () => {
+  const save = async () => {
     const next = {
       qty: q > 0 ? undefined : 'Isi jumlah barang yang dibeli',
       price: p > 0 ? undefined : 'Isi harga beli per barang',
@@ -41,6 +41,10 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
     if (first) {
       notify(first, 'error');
       return;
+    }
+    if (mode === 'lunas_kas') {
+      const w = state.wallets.find((x) => x.id === walletId);
+      if (w && !(await confirmWalletShortfall(w.name, walletBalances[w.id] || 0, q * p))) return;
     }
     restockFinishedGood({
       itemId: item.id,

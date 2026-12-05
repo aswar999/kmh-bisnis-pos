@@ -39,7 +39,8 @@ function TabHeader({ title }: { title: string }) {
 export default function TabsLayout() {
   const { palette, scale, fontSemibold } = useAccessibleTheme();
   const insets = useSafeAreaInsets();
-  const labelSize = Math.round(14 * Math.min(scale, 1.15));
+  // Tidak lebih kecil dari 15, juga saat mengecil supaya muat.
+  const labelSize = Math.round(15 * Math.min(scale, 1.15));
   return (
     <Tabs
       screenOptions={{
@@ -57,7 +58,7 @@ export default function TabsLayout() {
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.textSecondary,
         tabBarActiveBackgroundColor: palette.bgAccentSoft,
-        tabBarLabelStyle: { fontFamily: fontSemibold, fontSize: Math.round(14 * Math.min(scale, 1.15)) },
+        tabBarLabelStyle: { fontFamily: fontSemibold, fontSize: labelSize },
         // Tanpa jarak samping supaya label terpanjang (Pengaturan) muat di HP sempit
         tabBarItemStyle: { paddingHorizontal: 0 },
         sceneStyle: { backgroundColor: palette.bgPage },
@@ -74,7 +75,7 @@ export default function TabsLayout() {
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.8}
+                minimumFontScale={15 / labelSize}
                 style={{ color, fontFamily: fontSemibold, fontSize: labelSize }}
               >
                 {title}

@@ -32,7 +32,7 @@ import { cue } from '../services/sounds';
 import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
 import { captureRef } from 'react-native-view-shot';
 import { ReceiptSnapshot, ReceiptSnapshotHandle } from '../components/ReceiptSnapshot';
-import { announceShort, notify, triggerHaptic } from '../services/a11yFeedback';
+import { announceShort, confirmAction, notify, triggerHaptic } from '../services/a11yFeedback';
 import {
   printSaleReceiptBluetooth,
   shareReceiptViaWhatsApp,
@@ -124,7 +124,8 @@ export const LiveKasirScreen: React.FC = () => {
     [state.shifts]
   );
   const pastPlaces = useMemo(() => listPlaces(state).slice(0, 8), [state]);
-  const [newPlaceKind, setNewPlaceKind] = useState<'acara' | 'lokasi'>('acara');
+  // Bawaan lokasi tetap: tempat pertama biasanya warung atau toko sendiri, bukan acara.
+  const [newPlaceKind, setNewPlaceKind] = useState<'acara' | 'lokasi'>('lokasi');
   const typedPlaceIsNew =
     shiftEventInput.trim().length > 0 && !pastPlaces.some((p) => p.name.toLowerCase() === shiftEventInput.trim().toLowerCase()) &&
     !listPlaces(state).some((p) => p.name.toLowerCase() === shiftEventInput.trim().toLowerCase());
@@ -545,7 +546,7 @@ export const LiveKasirScreen: React.FC = () => {
           .map((c) => `${c.shortSpokenName} ${c.quantity}`)
           .join(', ')}. Total ${totalItemsCount} item, sejumlah ${formatRpLisan(
           cartSubtotal
-        )}. Ketuk dua kali untuk lanjut bayar.`;
+        )}.`;
 
   const orderSummary = (() => {
     const groups = groupOpenOrders(state);
@@ -833,6 +834,7 @@ export const LiveKasirScreen: React.FC = () => {
             accessible={true}
             accessibilityRole="button"
             accessibilityLabel={swipeSummarySpokenText}
+            accessibilityHint={totalItemsCount > 0 ? 'Lanjut bayar' : undefined}
             onPress={openCheckoutSheet}
             style={[
               styles.swipeSummaryCard,
@@ -858,7 +860,7 @@ export const LiveKasirScreen: React.FC = () => {
               >
                 {totalItemsCount > 0
                   ? `${formatRp(cartSubtotal)} — Lanjut Bayar`
-                  : 'Belum Ada Pesanan'}
+                  : 'Keranjang Masih Kosong'}
               </A11yText>
             </View>
           </A11yGroup></Pressable>
@@ -869,7 +871,15 @@ export const LiveKasirScreen: React.FC = () => {
               variant="danger"
               label="Kosongkan"
               accessibilityLabel="Kosongkan keranjang"
-              onPress={() => {
+              onPress={async () => {
+                // Tombol ini dekat dengan tombol lain: tanya dulu supaya keranjang tidak hilang karena salah ketuk.
+                const ok = await confirmAction(
+                  'Kosongkan keranjang?',
+                  `${totalItemsCount} barang di keranjang akan dihapus.`,
+                  'Kosongkan',
+                  true
+                );
+                if (!ok) return;
                 setCart([]);
                 notify('Keranjang dikosongkan', 'success');
               }}
@@ -1179,7 +1189,7 @@ export const LiveKasirScreen: React.FC = () => {
                 options={[
                   { value: '0', label: 'Hari ini' },
                   { value: '1', label: 'Besok' },
-                  { value: '2', label: 'Lusa' },
+                  { value: '2', label: `Lusa, ${describeDueDay(dueDateFromToday(2))}` },
                   { value: 'lain', label: 'Tanggal lain' },
                 ]}
               />

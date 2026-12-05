@@ -30,7 +30,7 @@ import {
   formatWaktuSingkat,
   labelKategoriKas,
 } from '../utils/formatters';
-import { announceShort, notify } from '../services/a11yFeedback';
+import { announceShort, confirmWalletShortfall, notify } from '../services/a11yFeedback';
 import { actorName, walletIdOfType } from '../utils/defaults';
 
 const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: string }[] = [
@@ -270,7 +270,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   const canBeUnpaid = cashModalDir === 'out' && cashActivity === 'operasi' && cashCategory !== 'pembelian_alat_aset' && isExpenseCategory(cashCategory);
   const unpaidOn = canBeUnpaid && cashUnpaid;
 
-  const handleSaveCashEntry = () => {
+  const handleSaveCashEntry = async () => {
     if (!cashModalDir) return;
     const amt = parseInt(cashAmountInput.replace(/\D/g, '') || '0', 10);
     // Tanggal kejadian: kosong = sekarang. Tidak boleh setelah hari ini.
@@ -316,6 +316,11 @@ export const FinanceAndSakScreen: React.FC = () => {
       setAmountErr('Nominal rupiah wajib lebih dari nol');
       notify('Nominal rupiah wajib lebih dari nol', 'error');
       return;
+    }
+    // Biaya yang belum dibayar tidak mengurangi dompet, jadi tidak perlu diperiksa.
+    if (cashModalDir === 'out' && !unpaidOn) {
+      const w = state.wallets.find((x) => x.id === cashWalletId);
+      if (w && !(await confirmWalletShortfall(w.name, walletBalances[w.id] || 0, amt))) return;
     }
     addManualCashEntry({
       direction: cashModalDir,

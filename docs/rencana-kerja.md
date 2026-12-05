@@ -93,7 +93,18 @@ PeKa masih beta karena tampilan dan cara pakainya belum dirancang menyeluruh. Fi
 
 ## Bug yang belum bisa dipastikan
 
-Bug yang dilaporkan pengguna, tetapi penyebabnya belum bisa dipastikan tanpa mencoba di HP.
+Bug yang dilaporkan pengguna atau penguji, tetapi penyebab atau hasil perbaikannya belum bisa dipastikan tanpa mencoba di HP. Dikerjakan setelah ada HP untuk mencoba. Kode dalam kurung merujuk ke ringkasan uji 5 Desember 2026.
+
+- **Bilah Ringkasan Transaksi di Kasir menutupi produk paling bawah** saat huruf besar, sehingga produk terakhir tidak terjangkau. Ketukan pada produk yang tertutup malah membuka Pembayaran (B1).
+- **Tombol Kembali dan Tutup di bagian paling atas tidak bereaksi atau terpotong,** kemungkinan berada di bawah bilah status HP (B3).
+- **Kotak Pembaruan tidak bisa ditutup,** dan pesannya menutupi tombol. Mungkin hanya terjadi di Dev Client, jadi perlu dicek di versi rilis (B4).
+- **Jendela Buka Shift terpotong saat huruf besar** (B5). Pilihan bawaan Acara sudah diganti di 1.5.1.
+- **Angka rupiah dan kata terpotong di tengah saat huruf besar,** misalnya "Rp 50.0" lalu "00" di baris berikutnya (E1).
+- **Label tab bawah saat huruf terbesar.** Ukurannya sudah dinaikkan ke 15 di 1.5.1. Perlu dicek apakah labelnya muat atau terpotong.
+- **Kolom wajib berubah di atas posisi fokus TalkBack,** jadi perubahannya tidak terdengar (D10, Pak Darto 6).
+- **Pesan di dalam lembar.** Mulai 1.5.1 kotak pesan juga tampil di dalam setiap lembar yang terbuka. Perlu dilihat di HP apakah kotaknya menutupi tombol di bagian bawah lembar. Lembar yang tidak memakai A11ySheetBackdrop belum ikut, jadi perlu diperiksa satu per satu.
+- **Tombol kembali baru berlabel "Kembali"** menggantikan tombol bawaan Android yang dibacakan "Navigate up". Perlu dicek letak, ukuran, dan warnanya di semua tema.
+- **Tombol di kotak konfirmasi tertulis huruf besar semua,** misalnya "KEMBALI" dan "YA, BATALKAN NOTA". Ini gaya bawaan Android. Perlu dicek di HP apakah bisa diubah lewat tema aplikasi.
 
 - **Tab bawah tidak terlihat di Kasir,** dan baru muncul saat membayar. Dilaporkan teman awas Aswar, 5 Desember 2026.
   - Dugaan: bilah tab tertutup tombol navigasi HP, dan baru terlihat saat terdorong ke atas oleh keyboard.

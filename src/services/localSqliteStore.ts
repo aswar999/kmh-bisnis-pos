@@ -84,26 +84,27 @@ async function getNativeSqlite(): Promise<SqliteDbHandle | null> {
 }
 
 async function readJsonKey<T>(key: string, fallbackFactory: () => T): Promise<T> {
+  let raw: string | null;
   try {
-    const db = await getNativeSqlite();
-    if (db) {
-      const row = await db.getFirstAsync<{ v: string }>(
-        'SELECT v FROM kmh_kv_store WHERE k = ?;',
-        [key]
-      );
-      if (row && row.v) {
-        return JSON.parse(row.v) as T;
-      }
-    } else {
-      const raw = await AsyncStorage.getItem(key);
-      if (raw) {
-        return JSON.parse(raw) as T;
-      }
-    }
-  } catch {
-    // Gunakan fallback awal jika gagal parse
+    raw = await readRawKey(key);
+  } catch (e) {
+    // Gagal membaca (bukan isi rusak): pakai bawaan untuk sesi ini, tetapi jangan menimpa isi lama.
+    recordError(e, false);
+    return fallbackFactory();
   }
-
+  if (raw) {
+    try {
+      return JSON.parse(raw) as T;
+    } catch (e) {
+      // Isi rusak: simpan salinannya dulu sebelum diganti bawaan, seperti data usaha.
+      recordError(e, false);
+      await writeJsonKey(`${key}_rusak_${Date.now()}`, raw);
+      reportProblem({
+        message: 'Sebagian pengaturan tidak bisa dibaca dan dikembalikan ke bawaan. Periksa lagi pengaturan Anda.',
+        tone: 'warning',
+      });
+    }
+  }
   const initial = fallbackFactory();
   await writeJsonKey(key, initial);
   return initial;
@@ -122,8 +123,9 @@ async function writeJsonKey<T>(key: string, value: T): Promise<void> {
       return;
     }
     await AsyncStorage.setItem(key, serialized);
-  } catch {
-    // Abaikan error tulis sekunder
+  } catch (e) {
+    // Pengaturan gagal disimpan: dicatat supaya terlihat di Tiket Bantuan.
+    recordError(e, false);
   }
 }
 

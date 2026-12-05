@@ -40,6 +40,24 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
 - Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
+### Perbaikan lain
+
+- Kosongkan Keranjang meminta konfirmasi dulu, supaya keranjang tidak hilang karena salah ketuk.
+- Tempat baru di Buka Shift bawaannya Lokasi tetap, bukan Acara.
+- Riwayat Nota tidak lagi berhenti di 100 nota. Total penjualan dihitung dari semua nota, dan nota lama bisa ditampilkan lewat Tampilkan Lagi.
+- Pindah stok menyebut jumlah yang benar-benar dipindah, dan memberi tahu bila stok asal kosong.
+- Pesan di dalam lembar kini tampil di lembar itu sendiri, jadi pengguna awas juga melihat pesan gagal, misalnya di Catat Produksi.
+- Mode privasi notifikasi kini juga menyembunyikan nama pelanggan. Namanya menjadi Sembunyikan rupiah dan nama pelanggan.
+- Uang keluar yang membuat saldo dompet minus ditanyakan dulu, dengan saran mencatat setoran modal bila memakai uang pribadi.
+- Bahan baru tanpa batas aman tidak lagi langsung ditandai menipis. Stok minus tetap diperingatkan.
+- Label tab bawah tidak lebih kecil dari ukuran 15.
+- Huruf beraksen tercetak sebagai huruf dasarnya di struk, dan emoji dibuang, jadi tidak ada lagi tanda tanya.
+- Tombol kembali dibacakan Kembali, bukan Navigate up. Tombol batal di kotak konfirmasi kini bertuliskan Kembali, supaya tidak tertukar dengan Batalkan Nota.
+- Angka sangat besar dibacakan dengan miliar dan triliun.
+- Satuan beli bawaan bahan baru kini kg, bukan kg (1.000 gram).
+- Pilihan Lusa di pesanan menyebut harinya.
+- Pengaturan yang rusak disalin dulu sebelum dikembalikan ke bawaan, dan PeKa memberi tahu.
+
 ### Istilah
 
 - Tab Menu kini bernama Produk, karena PeKa dipakai untuk berbagai usaha, bukan hanya makanan dan minuman.

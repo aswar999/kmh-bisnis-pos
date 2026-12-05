@@ -10,8 +10,8 @@ import {
   useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
 import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
-import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
-import { confirmAction, notify } from '../services/a11yFeedback';
+import { describeIntermediate, isIntermediateMaterial, isLowStock, unitCostOfMaterial } from '../utils/bom';
+import { confirmAction, confirmWalletShortfall, notify } from '../services/a11yFeedback';
 import { actorName, walletIdOfType } from '../utils/defaults';
 import { MUTATION_LABELS } from '../utils/stockLedger';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
@@ -22,6 +22,7 @@ import { actionProps, ItemAction, OptionsButton, useActionSheet } from '../compo
 export const SupplyChainScreen: React.FC = () => {
   const {
     state,
+    walletBalances,
     restockRawMaterial,
     transferStockBasecampBooth,
     recordStockOpnameAdjustment,
@@ -50,6 +51,7 @@ export const SupplyChainScreen: React.FC = () => {
   const [transferTarget, setTransferTarget] = useState<RawMaterial | null>(null);
   const [transferQtyInput, setTransferQtyInput] = useState('');
   const [transferDir, setTransferDir] = useState<'to_booth' | 'to_basecamp'>('to_booth');
+  const [transferErr, setTransferErr] = useState('');
 
   // Modal Hitung Ulang Stok / Catat Bahan Rusak (Waste)
   const [opnameTarget, setOpnameTarget] = useState<RawMaterial | null>(null);
@@ -60,7 +62,7 @@ export const SupplyChainScreen: React.FC = () => {
   // Modal Tambah Bahan Baru & Supplier Baru
   const [newMatOpen, setNewMatOpen] = useState(false);
   const [matName, setMatName] = useState('');
-  const [matPurchaseUnit, setMatPurchaseUnit] = useState('kg (1.000 gram)');
+  const [matPurchaseUnit, setMatPurchaseUnit] = useState('kg');
   const [matRecipeUnit, setMatRecipeUnit] = useState('gram');
   const [matFactor, setMatFactor] = useState('');
   const [matPackPrice, setMatPackPrice] = useState('');
@@ -82,7 +84,7 @@ export const SupplyChainScreen: React.FC = () => {
   const lowStockMaterials = useMemo(
     () =>
       state.materials.filter(
-        (m) => !isIntermediateMaterial(m) && m.stockBasecamp + m.stockBooth <= m.minStockAlert
+        (m) => !isIntermediateMaterial(m) && isLowStock(m)
       ),
     [state.materials]
   );
@@ -97,6 +99,7 @@ export const SupplyChainScreen: React.FC = () => {
   const openTransfer = (mat: RawMaterial) => {
     setTransferTarget(mat);
     setTransferQtyInput('');
+    setTransferErr('');
   };
 
   const openOpname = (mat: RawMaterial) => {
@@ -124,6 +127,10 @@ export const SupplyChainScreen: React.FC = () => {
       );
       if (!free) return;
     }
+    if (restockPayMode === 'lunas_kas') {
+      const w = state.wallets.find((x) => x.id === restockWalletId);
+      if (w && !(await confirmWalletShortfall(w.name, walletBalances[w.id] || 0, Math.round(count * price)))) return;
+    }
     const sup = state.suppliers.find((s) => s.id === restockTarget.supplierId);
     restockRawMaterial({
       rawMaterialId: restockTarget.id,
@@ -143,13 +150,31 @@ export const SupplyChainScreen: React.FC = () => {
   const handleConfirmTransfer = () => {
     if (!transferTarget) return;
     const qty = Math.max(0, parseDecimalInput(transferQtyInput));
+    const fail = (msg: string) => {
+      setTransferErr(msg);
+      notify(msg, 'error');
+    };
     if (qty <= 0) {
-      notify('Isi jumlah yang dipindahkan', 'error');
+      fail('Isi jumlah yang dipindahkan');
       return;
     }
-    transferStockBasecampBooth(transferTarget.id, qty, transferDir);
+    // Yang bisa dipindah hanya stok yang ada di tempat asal; pesan menyebut jumlah yang benar-benar pindah.
+    const mat = state.materials.find((m) => m.id === transferTarget.id) || transferTarget;
+    const from = transferDir === 'to_booth' ? 'gudang' : 'toko atau stan';
+    const available = Math.max(0, transferDir === 'to_booth' ? mat.stockBasecamp : mat.stockBooth);
+    if (available <= 0) {
+      fail(`Stok ${mat.name} di ${from} kosong, jadi tidak ada yang bisa dipindah.`);
+      return;
+    }
+    const moved = Math.min(qty, available);
+    transferStockBasecampBooth(transferTarget.id, moved, transferDir);
     setTransferTarget(null);
-    notify('Pindah stok berhasil disimpan', 'success');
+    notify(
+      moved < qty
+        ? `Hanya ${formatAngka(moved)} ${mat.recipeUnit} yang dipindah, karena stok di ${from} tinggal segitu.`
+        : `${formatAngka(moved)} ${mat.recipeUnit} ${mat.name} dipindah`,
+      moved < qty ? 'info' : 'success'
+    );
   };
 
   const handleConfirmOpname = () => {
@@ -200,7 +225,10 @@ export const SupplyChainScreen: React.FC = () => {
           </A11yText>
           {lowStockMaterials.map((m) => (
             <A11yText key={m.id} variant="caption" color={palette.warnText}>
-              • {m.name}: Sisa {formatAngka(m.stockBasecamp + m.stockBooth)} {m.recipeUnit} (Batas aman {m.minStockAlert} {m.recipeUnit})
+              {m.name}: sisa {formatAngka(m.stockBasecamp + m.stockBooth)} {m.recipeUnit}
+              {m.stockBasecamp + m.stockBooth < 0
+                ? ', stok minus. Mungkin ada belanja yang belum dicatat.'
+                : ` (batas aman ${formatAngka(m.minStockAlert)} ${m.recipeUnit})`}
             </A11yText>
           ))}
         </A11yCard>
@@ -298,7 +326,7 @@ export const SupplyChainScreen: React.FC = () => {
               );
             }
             const totalQty = mat.stockBasecamp + mat.stockBooth;
-            const isLow = totalQty <= mat.minStockAlert;
+            const isLow = isLowStock(mat);
 
             return (
               <A11yCard
@@ -582,7 +610,11 @@ export const SupplyChainScreen: React.FC = () => {
                   helperText={`Di gudang ${formatAngka(transferTarget.stockBasecamp)}, di toko ${formatAngka(transferTarget.stockBooth)} ${transferTarget.recipeUnit}.`}
                   keyboardType="numeric"
                   value={transferQtyInput}
-                  onChangeText={setTransferQtyInput}
+                  error={transferErr}
+                  onChangeText={(v) => {
+                    setTransferQtyInput(v);
+                    setTransferErr('');
+                  }}
                 />
                 <View style={styles.rowBetween}>
                   <A11yButton

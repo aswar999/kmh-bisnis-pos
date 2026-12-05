@@ -33,12 +33,17 @@ export function formatRpLisan(value: number): string {
   const sign = value < 0 ? 'minus ' : '';
   if (clean === 0) return 'nol rupiah';
 
-  const juta = Math.floor(clean / 1_000_000);
+  // Angka sangat besar: "1 miliar 250 juta", bukan "1250 juta".
+  const triliun = Math.floor(clean / 1_000_000_000_000);
+  const miliar = Math.floor((clean % 1_000_000_000_000) / 1_000_000_000);
+  const juta = Math.floor((clean % 1_000_000_000) / 1_000_000);
   const sisaJuta = clean % 1_000_000;
   const ribu = Math.floor(sisaJuta / 1_000);
   const ratus = sisaJuta % 1_000;
 
   const parts: string[] = [];
+  if (triliun > 0) parts.push(`${triliun} triliun`);
+  if (miliar > 0) parts.push(`${miliar} miliar`);
   if (juta > 0) parts.push(`${juta} juta`);
   if (ribu > 0) parts.push(`${ribu} ribu`);
   if (ratus > 0) parts.push(`${ratus}`);
