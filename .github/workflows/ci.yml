@@ -1,8 +1,14 @@
 name: Pemeriksaan Kode (CI)
 
-# Pemeriksaan cepat tanpa merakit APK: berjalan di setiap pull request (termasuk
-# setiap commit baru di PR). Push ke main sudah diperiksa oleh build-android.yml.
+# Smoke test: pemeriksaan cepat tanpa merakit APK (typecheck, lint, dan semua tes),
+# berjalan setiap kali kode dikirim ke cabang mana pun, termasuk main, supaya
+# hasilnya keluar dalam sekitar satu menit tanpa menunggu build APK.
+# Pull request dari repo ini sudah diperiksa lewat push, jadi pull_request hanya
+# dipakai untuk PR dari fork.
 on:
+  push:
+    branches:
+      - '**'
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +22,7 @@ concurrency:
 jobs:
   check:
     name: Typecheck, Lint & Tes
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
