@@ -140,7 +140,14 @@ export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemI
             const mats = isRequest
               ? []
               : (o.materials || []).filter((m) => m.amount !== 0 && prev.materials.some((x) => x.id === m.rawMaterialId));
-            return { id: o.id, name: o.name.trim(), priceDelta: isRequest ? 0 : Math.round(o.priceDelta || 0), ...(mats.length ? { materials: mats } : {}) };
+            const minutes = !isRequest && (o.durationMinutes || 0) > 0 ? Math.round(o.durationMinutes as number) : 0;
+            return {
+              id: o.id,
+              name: o.name.trim(),
+              priceDelta: isRequest ? 0 : Math.round(o.priceDelta || 0),
+              ...(mats.length ? { materials: mats } : {}),
+              ...(minutes ? { durationMinutes: minutes } : {}),
+            };
           }),
       }))
       .filter((g) => g.name && g.options.length > 0),

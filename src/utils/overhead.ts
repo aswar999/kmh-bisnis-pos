@@ -88,7 +88,19 @@ function round(v: number, step = 1): number {
 }
 
 function isDurationService(c: CatalogMenuItem): boolean {
-  return c.kind === 'jasa_layanan' && (c.durationMinutes || 0) > 0;
+  return (
+    c.kind === 'jasa_layanan' &&
+    ((c.durationMinutes || 0) > 0 || Boolean(c.optionGroups?.some((g) => g.options.some((o) => (o.durationMinutes || 0) > 0))))
+  );
+}
+
+/** Lama kerja satu satuan baris: dari pilihan (mis. pijat 90 menit) bila ada, selain itu dari produk. */
+export function lineMinutes(item: CatalogMenuItem | undefined, options: { group: string; name: string }[] | undefined): number {
+  for (const o of options || []) {
+    const opt = item?.optionGroups?.find((g) => g.name === o.group)?.options.find((x) => x.name === o.name);
+    if ((opt?.durationMinutes || 0) > 0) return opt!.durationMinutes as number;
+  }
+  return item?.durationMinutes || 0;
 }
 
 export function computeOverhead(state: KmhAppState, now = Date.now(), settings: OverheadSettings = state.overheadSettings || {}): OverheadResult {
@@ -181,6 +193,9 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
     : Math.max(1, Math.min(WINDOW_DAYS, Math.round((endT - Math.max(startT, from)) / DAY)));
   const scale = daysOfData ? WINDOW_DAYS / daysOfData : 0;
   const soldQty = new Map<string, number>();
+  // Untuk jasa berwaktu: menit kerja dan penjualan sungguhan per produk, termasuk pilihan durasi.
+  const soldMinutes = new Map<string, number>();
+  const soldRevenue = new Map<string, number>();
   let revenue = 0;
   let variableCost = 0;
   sales.forEach((s) => {
@@ -188,7 +203,12 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
     variableCost += s.totalHpp + s.totalOperatorShare;
     s.lines.forEach((l) => {
       // Jatah gratis karyawan bukan penjualan, jadi tidak ikut menanggung biaya lain.
-      if (!l.staffFree) soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + lineBaseQty(l));
+      if (!l.staffFree) {
+        soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + lineBaseQty(l));
+        const item = state.catalog.find((c) => c.id === l.catalogItemId);
+        soldMinutes.set(l.catalogItemId, (soldMinutes.get(l.catalogItemId) || 0) + lineBaseQty(l) * lineMinutes(item, l.options));
+        soldRevenue.set(l.catalogItemId, (soldRevenue.get(l.catalogItemId) || 0) + l.unitPrice * l.quantity);
+      }
     });
   });
   const units = Array.from(soldQty.values()).reduce((a, b) => a + b, 0);
@@ -202,8 +222,8 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   let perMinute = 0;
   if (method === 'otomatis') {
     const timed = catalog.filter(isDurationService);
-    const timedRevenue = timed.reduce((a, c) => a + (soldQty.get(c.id) || 0) * c.sellingPrice, 0) * scale;
-    const minutes = timed.reduce((a, c) => a + (soldQty.get(c.id) || 0) * (c.durationMinutes || 0), 0) * scale;
+    const timedRevenue = timed.reduce((a, c) => a + (soldRevenue.get(c.id) || 0), 0) * scale;
+    const minutes = timed.reduce((a, c) => a + (soldMinutes.get(c.id) || 0), 0) * scale;
     // Bagian biaya untuk jasa berwaktu sebanding omzetnya, lalu dibagi per menit kerja
     if (minutes > 0 && revenueMonthly > 0) perMinute = (totalMonthly * (timedRevenue / revenueMonthly)) / minutes;
   }
@@ -221,7 +241,10 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
         overheadPerUnit = perUnitFlat;
       } else if (method === 'otomatis' && isDurationService(c) && perMinute > 0) {
         basis = 'durasi';
-        overheadPerUnit = perMinute * (c.durationMinutes || 0);
+        // Rata-rata menit per satuan yang terjual (mis. campuran 60 dan 90 menit), atau lama kerja produk.
+        const sold = soldQty.get(c.id) || 0;
+        const avgMinutes = sold > 0 ? (soldMinutes.get(c.id) || 0) / sold : c.durationMinutes || lineMinutes(c, undefined);
+        overheadPerUnit = perMinute * avgMinutes;
       }
       overheadPerUnit = round(overheadPerUnit);
       const shareAmount = round((c.sellingPrice * c.operatorSharePercent) / 100);

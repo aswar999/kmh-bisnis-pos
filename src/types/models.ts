@@ -250,6 +250,8 @@ export interface ProductOption {
   priceDelta: number;
   /** Perubahan bahan per satuan, mis. extra shot menambah 18 gram biji kopi. */
   materials?: MaterialDelta[];
+  /** Lama kerja jasa untuk pilihan ini (menit), mis. pijat 90 menit. Menggantikan lama kerja produk. */
+  durationMinutes?: number;
 }
 
 export interface OptionGroup {

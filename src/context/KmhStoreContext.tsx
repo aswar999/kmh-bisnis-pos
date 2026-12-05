@@ -316,7 +316,6 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...(message ? { lastSyncMessage: message } : {}),
           ...(tokenExpired ? { accessTokenExpiresAt: new Date(0).toISOString() } : {}),
         };
-        saveGoogleSheetsConfig(updated);
         return updated;
       });
     const canPush =
@@ -337,7 +336,6 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       setSheetsConfig((c) => {
         const updated = { ...c, pendingSyncCount: 0, lastSyncedAt: res.syncedAt, lastSyncMessage: res.message };
-        saveGoogleSheetsConfig(updated);
         return updated;
       });
     });
@@ -387,10 +385,21 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [scheduleAutoPush, replaceState]
   );
 
+  // Pengaturan disimpan setiap berubah, di luar pembaru state React: React boleh menjalankan pembaru
+  // dua kali, sedangkan menyimpan cukup sekali. Baru berjalan setelah data selesai dimuat.
+  useEffect(() => {
+    if (ready) savePrinterSettings(printer);
+  }, [ready, printer]);
+  useEffect(() => {
+    if (ready) saveA11ySettings(a11y);
+  }, [ready, a11y]);
+  useEffect(() => {
+    if (ready) saveGoogleSheetsConfig(sheetsConfig);
+  }, [ready, sheetsConfig]);
+
   const updatePrinter = useCallback((patch: Partial<PrinterSettings>) => {
     setPrinter((prev) => {
       const next = { ...prev, ...patch };
-      savePrinterSettings(next);
       return next;
     });
   }, []);
@@ -398,7 +407,6 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const updateA11y = useCallback((patch: Partial<AccessibilitySettings>) => {
     setA11y((prev) => {
       const next = { ...prev, ...patch };
-      saveA11ySettings(next);
       return next;
     });
   }, []);
@@ -406,7 +414,6 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const updateSheetsConfig = useCallback((patch: Partial<GoogleSheetsDirectConfig>) => {
     setSheetsConfig((prev) => {
       const next = { ...prev, ...patch };
-      saveGoogleSheetsConfig(next);
       return next;
     });
   }, []);
@@ -684,7 +691,6 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const shopHeaderName = nextShopHeader(prev.shopHeaderName, oldName, newName);
       if (shopHeaderName === prev.shopHeaderName) return prev;
       const next = { ...prev, shopHeaderName };
-      savePrinterSettings(next);
       return next;
     });
   }, []);

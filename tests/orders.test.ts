@@ -123,3 +123,24 @@ test('pesanan jasa dijadwalkan, pesanan barang diambil', () => {
   assert.equal(dueWords([{ kind: 'jasa_layanan' }, { kind: 'barang_jadi' }]).verb, 'diambil', 'campuran memakai kata barang');
   assert.equal(dueWords([{ kind: 'racikan_resep' }]).label, 'Diambil');
 });
+
+import { orderPlan as planOf } from '../src/utils/orders';
+import { createDemoState as demoOf } from '../src/data/demoScenarios';
+
+test('Yang Perlu Disiapkan menghitung bahan dari pilihan pesanan', () => {
+  const s = demoOf('produk');
+  const mat = s.materials.find((m) => !m.madeFrom)!;
+  const base = s.sales.find((x) => !x.voidedAt && x.lines.length)!;
+  const besok = new Date(Date.now() + 86_400_000).toISOString();
+  const order = {
+    ...base,
+    id: 'pesan-uji',
+    fulfillment: 'pesanan' as const,
+    dueAt: besok,
+    lines: [{ ...base.lines[0], quantity: 3, packContains: undefined, options: [{ group: 'Tambahan', name: 'Uji', priceDelta: 0, materials: [{ rawMaterialId: mat.id, amount: 10 }] }] }],
+  };
+  const tanpa = planOf({ ...s, sales: [{ ...order, lines: [{ ...order.lines[0], options: undefined }] }] }, { from: '2000-01-01', to: '2100-01-01' });
+  const dengan = planOf({ ...s, sales: [order] }, { from: '2000-01-01', to: '2100-01-01' });
+  const need = (p: ReturnType<typeof planOf>) => p.materials.find((m) => m.id === mat.id)?.need || 0;
+  assert.equal(Math.round(need(dengan) - need(tanpa)), 30, '3 x 10');
+});

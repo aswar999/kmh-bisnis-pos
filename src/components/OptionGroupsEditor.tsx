@@ -22,6 +22,8 @@ export interface OptRow {
   name: string;
   price: string;
   mats: MatRow[];
+  /** Lama kerja jasa untuk pilihan ini (menit). */
+  minutes: string;
 }
 export interface GroupRow {
   key: string;
@@ -51,6 +53,7 @@ export function groupsToRows(groups: OptionGroup[] | undefined, skipId: string):
         name: o.name,
         price: o.priceDelta ? String(o.priceDelta) : '',
         mats: (o.materials || []).map((m) => ({ key: k('m'), matId: m.rawMaterialId, amount: String(m.amount).replace('.', ',') })),
+        minutes: o.durationMinutes ? String(o.durationMinutes) : '',
       })),
     }));
 }
@@ -69,6 +72,7 @@ export function rowsToGroups(rows: GroupRow[]): OptionGroup[] {
       materials: o.mats
         .map((m) => ({ rawMaterialId: m.matId, amount: (m.amount.trim().startsWith('-') ? -1 : 1) * Math.abs(parseDecimalInput(m.amount)) }))
         .filter((m) => m.rawMaterialId && m.amount !== 0),
+      durationMinutes: parseDecimalInput(o.minutes) || undefined,
     })),
   }));
 }
@@ -78,7 +82,9 @@ export const OptionGroupsEditor: React.FC<{
   onChange: (fn: (prev: GroupRow[]) => GroupRow[]) => void;
   materials: RawMaterial[];
   unitLabel: string;
-}> = ({ rows, onChange, materials, unitLabel }) => {
+  /** Jasa: setiap pilihan boleh punya lama kerja sendiri, mis. pijat 60 dan 90 menit. */
+  isService?: boolean;
+}> = ({ rows, onChange, materials, unitLabel, isService }) => {
   const { palette } = useAccessibleTheme();
   const setGroup = (gk: string, fn: (g: GroupRow) => GroupRow) => onChange((prev) => prev.map((g) => (g.key === gk ? fn(g) : g)));
   const setOpt = (gk: string, ok: string, fn: (o: OptRow) => OptRow) =>
@@ -126,6 +132,15 @@ export const OptionGroupsEditor: React.FC<{
                 value={o.price}
                 onChangeText={(v) => setOpt(g.key, o.key, (x) => ({ ...x, price: v }))}
               />
+              {isService ? (
+                <A11yField
+                  label={`Lama kerja ${o.name.trim() || 'pilihan ini'} (menit, boleh kosong)`}
+                  helperText="Untuk membagi biaya lain sesuai waktu kerja, misalnya pijat 90 menit menanggung lebih banyak dari 60 menit."
+                  keyboardType="number-pad"
+                  value={o.minutes}
+                  onChangeText={(v) => setOpt(g.key, o.key, (x) => ({ ...x, minutes: v }))}
+                />
+              ) : null}
               {o.mats.map((m, mi) => (
                 <View key={m.key} style={{ marginBottom: 6 }}>
                   <A11yChoice<string>
@@ -178,7 +193,7 @@ export const OptionGroupsEditor: React.FC<{
               compact
               variant="secondary"
               label={`Tambah Pilihan ke ${g.name.trim() || `Kelompok ${gi + 1}`}`}
-              onPress={() => setGroup(g.key, (x) => ({ ...x, options: [...x.options, { key: k('o'), id: k('opt'), name: '', price: '', mats: [] }] }))}
+              onPress={() => setGroup(g.key, (x) => ({ ...x, options: [...x.options, { key: k('o'), id: k('opt'), name: '', price: '', mats: [], minutes: '' }] }))}
             />
             <A11yButton
               compact
@@ -198,7 +213,7 @@ export const OptionGroupsEditor: React.FC<{
         variant="secondary"
         label="Tambah Kelompok Pilihan"
         onPress={() =>
-          onChange((prev) => [...prev, { key: k('g'), id: k('grp'), name: '', mode: 'satu', options: [{ key: k('o'), id: k('opt'), name: '', price: '', mats: [] }] }])
+          onChange((prev) => [...prev, { key: k('g'), id: k('grp'), name: '', mode: 'satu', options: [{ key: k('o'), id: k('opt'), name: '', price: '', mats: [], minutes: '' }] }])
         }
       />
       {rows.some((g) => g.options.some((o) => o.mats.some((m) => parseDecimalInput(m.amount) !== 0))) ? (

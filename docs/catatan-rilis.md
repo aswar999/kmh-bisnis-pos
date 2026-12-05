@@ -28,7 +28,7 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Kirim otomatis ke Spreadsheet tidak lagi berjalan setiap transaksi. Transaksi dalam semenit digabung jadi satu kiriman, dan yang masih menunggu langsung dikirim saat PeKa ditinggalkan. Kasir lebih ringan dan kuota internet lebih hemat.
 - Laporan di tab Keuangan tidak dihitung ulang saat tab itu tidak sedang dibuka.
 - Tugas latar pengingat hanya membaca data, jadi simpanan berikutnya tidak lagi menulis ulang ribuan catatan.
-- Penyimpanan data dan kirim ke Spreadsheet berjalan sekali per perubahan, tidak bisa terulang dua kali oleh React.
+- Penyimpanan data, pengaturan, dan kirim ke Spreadsheet berjalan sekali per perubahan, tidak bisa terulang dua kali oleh React.
 - Tarik Data Terbaru memeriksa cadangan utuh sebelum mengganti data di HP, lalu meminta konfirmasi dengan ringkasan isinya: jumlah nota dan waktu catatan terakhir.
 - Bila ada catatan yang rusak di HP, PeKa melewatinya dan tetap memuat catatan lainnya, lalu memberi tahu. Dulu satu catatan rusak membuat PeKa tampil seperti baru dipasang.
 - Bila data gagal disimpan, misalnya karena memori HP penuh, PeKa menampilkan pesan yang tetap terlihat dan mencoba menyimpan lagi otomatis.
@@ -57,6 +57,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 
 - Ubah Produk punya Pilihan produk: kelompok seperti Ukuran (wajib pilih satu) atau Tambahan (boleh beberapa). Setiap pilihan boleh menambah atau mengurangi harga, dan menambah atau mengurangi bahan per satuan, misalnya Besar +Rp5.000 dengan susu 50 ml lebih banyak, Extra shot +Rp5.000 dengan 18 gram biji kopi, atau Susu oat +Rp7.000 yang mengganti susu UHT.
 - Di Kasir, satu ketukan memakai pilihan bawaan, yaitu pilihan pertama kelompok wajib. Pilihan lain diatur lewat Pilihan produk di keranjang; harganya tertulis di setiap pilihan.
+- Jasa bisa punya lama kerja per pilihan, misalnya pijat 60 dan 90 menit, untuk membagi biaya lain di Hitung Harga.
+- Yang Perlu Disiapkan untuk pesanan ikut menghitung bahan dari pilihan, misalnya extra shot.
 - Stok bahan dan modal mengikuti pilihan, termasuk saat pesanan diserahkan belakangan. Bagi hasil petugas dihitung dari harga akhir. Pilihan yang dibeli tersimpan di nota dan tercetak di struk.
 
 ### Harga grosir

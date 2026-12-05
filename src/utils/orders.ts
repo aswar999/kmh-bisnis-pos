@@ -213,6 +213,18 @@ export function orderPlan(
     items.push({ catalogItemId: id, name: c.name, unit: c.unitLabel, ordered, produced: false });
   });
 
+  // Bahan dari pilihan pesanan (mis. extra shot, ganti susu oat), seperti saat diserahkan di Kasir.
+  orders.forEach((s) =>
+    s.lines.forEach((l) =>
+      (l.options || []).forEach((o) =>
+        (o.materials || []).forEach((m) => usage.set(m.rawMaterialId, (usage.get(m.rawMaterialId) || 0) + m.amount * lineBaseQty(l)))
+      )
+    )
+  );
+  usage.forEach((v, k) => {
+    if (v <= 1e-9) usage.delete(k);
+  });
+
   // Hitung coba dengan aturan pemakaian yang sama seperti kasir: racikan yang ada dipakai dulu.
   const dry = consumeMaterials(state.materials, usage, 'basecamp', { nowIso: '', by: '', makeId: () => '', mutationType: 'produksi_bahan', note: '' });
   const need = new Map<string, number>();

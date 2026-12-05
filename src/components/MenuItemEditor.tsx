@@ -498,7 +498,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
             />
           ) : null}
 
-          <OptionGroupsEditor rows={groupRows} onChange={setGroupRows} materials={state.materials} unitLabel={unitLabel} />
+          <OptionGroupsEditor rows={groupRows} onChange={setGroupRows} materials={state.materials} unitLabel={unitLabel} isService={kind === 'jasa_layanan'} />
 
           <A11yCard style={{ backgroundColor: palette.bgElevated }}>
             <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
