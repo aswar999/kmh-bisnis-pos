@@ -170,6 +170,18 @@ Keputusan 5 Desember 2026, setelah membandingkan dengan cara infiApp:
 - **Nanti, bersama sistem akun:** bila PeKa sudah resmi menjadi proyek InfiArtt dan pembaruan aplikasi bisa diambil dari server InfiArtt, repo dipindah ke organisasi InfiArtt, dijadikan privat, lalu memakai server build InfiArtt seperti infiApp.
 - **Pengujian mengikuti cara infiApp:** smoke test berupa typecheck, lint, tes otomatis, dan build. Tidak ada uji rutin dengan emulator. Tampilan dan pembaca layar diuji manusia lewat daftar periksa singkat setiap rilis.
 
+Keputusan yang diperbarui, 5 Desember 2026, setelah Rafli menyarankan pindah sekarang supaya kode tidak dipakai orang lain:
+- **Repo pindah ke InfiArtt sekarang, tidak menunggu sistem akun.** Aswar sudah menyalakan 2FA. Setelah pindah, repo kode dijadikan privat dan memakai server build InfiArtt. Waktunya menunggu Rafli menyiapkan server.
+- **APK rilis diletakkan di repo terpisah yang publik,** khusus untuk berkas rilis. Dengan begitu, pembaruan dalam aplikasi tetap bisa mengambil APK tanpa masuk akun walau repo kodenya privat.
+- **Mulai 1.5.1, PeKa memakai keystore baru dan identitas aplikasi baru,** supaya nama KMH tidak lagi menjadi identitas aplikasi. Usulan identitas mengikuti pola infiApp (com.infiartt.app): com.infiartt.peka, slug peka, dan scheme peka. Nama pastinya dikonfirmasi ke Rafli.
+- **Akibatnya, 1.5.1 adalah aplikasi baru di mata Android.** APK ini terpasang di samping PeKa lama, tanpa menghapusnya, jadi data lama tetap aman di aplikasi lama. Pembaruan dalam aplikasi PeKa lama tidak akan menawarkan 1.5.1. Aswar sendiri yang membagikan APK baru kepada pengguna.
+- **Yang ikut berubah:**
+  - Dev Client memakai identitas baru dengan akhiran .dev, jadi Dev Client baru harus dipasang di HP.
+  - Alamat kembali untuk masuk Google di Kirim ke Spreadsheet ikut berganti, karena memakai scheme. Pengguna yang memakai ID klien Google sendiri perlu memperbarui pengaturan klien mereka.
+  - Pembaruan dalam aplikasi diarahkan ke repo rilis yang baru.
+  - Rahasia GitHub untuk keystore dibuat baru di InfiArtt. Keystore baru dan kata sandinya disimpan juga di dua tempat aman di luar GitHub, karena rahasia GitHub tidak bisa diunduh kembali.
+- **Memindahkan data dari PeKa lama ke PeKa baru** lewat cadangan Google Sheets: Kirim di aplikasi lama, lalu Tarik di aplikasi baru. Perbaikan keamanan cadangan (temuan A di ringkasan uji) perlu selesai sebelum pengguna memindahkan datanya. Nanti bisa ditambah pilihan ekspor dan impor berkas, supaya pengguna yang tidak memakai Google Sheets juga bisa pindah.
+
 ### Yang perlu disiapkan tim IT InfiArtt
 
 1. API sesuai dokumen kebutuhan-api.md.

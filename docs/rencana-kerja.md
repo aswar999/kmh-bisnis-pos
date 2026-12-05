@@ -24,6 +24,11 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
    - Batas waktu dinaikkan dari 45 menit. Merakit APK rilis dan Dev Client sekaligus melewati batas itu, sehingga rilis 1.4.0 dan 1.5.0 sempat batal.
    - APK rilis tidak lagi membawa isi untuk prosesor x86 dan x86_64, yang hanya dipakai komputer dan emulator. Ukurannya turun dari 106 MB menjadi sekitar 55 MB. Dev Client tetap membawa x86 untuk emulator.
    - Nanti: satu APK per jenis prosesor, sekitar 30 MB, dengan pembaruan dalam aplikasi yang memilih APK yang cocok.
+7. **Pindah ke InfiArtt, bersama 1.5.1.** Menunggu Rafli menyiapkan server build. Rinciannya ada di rancangan-sistem-akun.md, bagian Build aplikasi dan repo.
+   - Repo kode pindah ke organisasi InfiArtt, lalu dijadikan privat dan memakai server build InfiArtt.
+   - APK rilis diletakkan di repo publik terpisah, dan pembaruan dalam aplikasi diarahkan ke sana.
+   - Keystore baru dan identitas aplikasi baru, usulannya com.infiartt.peka. 1.5.1 terpasang di samping PeKa lama, dan Aswar membagikan APK-nya sendiri.
+   - Lisensi diganti dari MIT menjadi hak cipta penuh.
 
 ### Konsep UI dan UX
 
@@ -79,7 +84,6 @@ PeKa masih beta karena tampilan dan cara pakainya belum dirancang menyeluruh. Fi
 
 - Notifikasi per peran (tahap 2). Rinciannya ada di rancangan-sistem-akun.md.
 - Pelanggan dan member: daftar pelanggan, kartu member digital, dan paket bayar di muka.
-- Repo pindah ke organisasi InfiArtt, privat, dengan server build InfiArtt. Syaratnya PeKa sudah resmi menjadi proyek InfiArtt dan pembaruan aplikasi diambil dari server InfiArtt. Alasannya ada di rancangan-sistem-akun.md, bagian Build aplikasi dan repo.
 - Outlet dan stan bazar buka bersamaan, dengan dua HP yang datanya tersambung. Satu HP hanya bisa membuka satu shift.
 - Keputusan akhir soal pemakaian tanpa internet. Arahnya: catatan disimpan dulu di HP, lalu dikirim saat internet kembali.
 
