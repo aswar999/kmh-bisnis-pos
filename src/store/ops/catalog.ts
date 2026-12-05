@@ -127,9 +127,22 @@ export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemI
     active: draft.active ?? existing?.active ?? true,
     durationMinutes: draft.kind === 'jasa_layanan' && (draft.durationMinutes || 0) > 0 ? Math.round(draft.durationMinutes as number) : undefined,
     minQty: (draft.minQty || 0) > 0 ? Math.round((draft.minQty as number) * 100) / 100 : undefined,
-    // Pilihan tanpa nama dibuang; kelompok tanpa pilihan juga. Harga dan bahan pilihan belum dipakai.
+    // Pilihan tanpa nama dibuang; kelompok tanpa pilihan juga. Permintaan cepat selalu tanpa harga dan
+    // tanpa bahan. Pilihan lain boleh mengubah harga (dibulatkan rupiah) dan bahan (bahan yang ada saja).
     optionGroups: (draft.optionGroups ?? existing?.optionGroups ?? [])
-      .map((g) => ({ ...g, name: g.name.trim(), options: g.options.filter((o) => o.name.trim()).map((o) => ({ ...o, name: o.name.trim(), priceDelta: 0 })) }))
+      .map((g) => ({
+        ...g,
+        name: g.name.trim(),
+        options: g.options
+          .filter((o) => o.name.trim())
+          .map((o) => {
+            const isRequest = g.id === 'permintaan';
+            const mats = isRequest
+              ? []
+              : (o.materials || []).filter((m) => m.amount !== 0 && prev.materials.some((x) => x.id === m.rawMaterialId));
+            return { id: o.id, name: o.name.trim(), priceDelta: isRequest ? 0 : Math.round(o.priceDelta || 0), ...(mats.length ? { materials: mats } : {}) };
+          }),
+      }))
       .filter((g) => g.name && g.options.length > 0),
     feeItem: draft.feeItem ?? existing?.feeItem ?? undefined,
     // Harga grosir yang masuk akal saja: mulai lebih dari 1 dan lebih murah dari harga biasa. Urut dari jumlah terkecil.

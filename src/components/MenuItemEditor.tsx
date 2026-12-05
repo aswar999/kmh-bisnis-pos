@@ -23,6 +23,7 @@ import { announceShort, notify, confirmAction } from '../services/a11yFeedback';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
 import { baseUnitName, convertQtyText, formatQty, isMeasureUnit, toBaseQty } from '../utils/units';
 import { UnitQtyField } from './UnitQtyField';
+import { GroupRow, groupsToRows, OptionGroupsEditor, rowsToGroups } from './OptionGroupsEditor';
 
 /** Kelompok pilihan untuk permintaan cepat (kurang gula, tanpa es). */
 const REQUEST_GROUP_ID = 'permintaan';
@@ -102,6 +103,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   /** Permintaan cepat, mis. kurang gula: dipilih kasir tanpa mengetik, tanpa mengubah harga. */
   const [requestRows, setRequestRows] = useState<{ key: string; name: string }[]>([]);
   /** Harga grosir: mulai beli berapa, harga per satuan. */
+  const [groupRows, setGroupRows] = useState<GroupRow[]>([]);
   const [tierRows, setTierRows] = useState<{ key: string; minQty: string; price: string }[]>([]);
   const [kind, setKind] = useState<CatalogItemKind>('racikan_resep');
   const [unitId, setUnitId] = useState('');
@@ -154,6 +156,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
     setMinQtyText(item?.minQty ? String(item.minQty).replace('.', ',') : '');
     setPackRows((item?.sellPacks || []).map((p) => ({ key: makeUid('pk'), name: p.name, contains: String(p.contains), price: String(p.price) })));
+    setGroupRows(groupsToRows(item?.optionGroups, REQUEST_GROUP_ID));
     setTierRows((item?.tierPrices || []).map((t) => ({ key: makeUid('tier'), minQty: String(t.minQty).replace('.', ','), price: String(t.price) })));
     setRequestRows(
       (item?.optionGroups?.find((g) => g.id === REQUEST_GROUP_ID)?.options || []).map((o) => ({ key: o.id, name: o.name }))
@@ -350,7 +353,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       minQty: parseDecimalInput(minQtyText) || undefined,
       // Kelompok lain (nanti: ukuran, tambahan, durasi) tetap dipertahankan.
       optionGroups: [
-        ...(item?.optionGroups || []).filter((g) => g.id !== REQUEST_GROUP_ID),
+        ...rowsToGroups(groupRows),
         {
           id: REQUEST_GROUP_ID,
           name: 'Permintaan',
@@ -494,6 +497,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               onChangeText={setStockText}
             />
           ) : null}
+
+          <OptionGroupsEditor rows={groupRows} onChange={setGroupRows} materials={state.materials} unitLabel={unitLabel} />
 
           <A11yCard style={{ backgroundColor: palette.bgElevated }}>
             <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>

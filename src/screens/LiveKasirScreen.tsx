@@ -29,8 +29,8 @@ import {
 } from '../utils/formatters';
 import { formatQty, isMeasureUnit } from '../utils/units';
 import { FeeSheet } from '../components/FeeSheet';
-import { priceCart } from '../utils/cartPricing';
-import { addOneToCart, applyLineEdit, isPlainLine, keyOf, newLineKey, removeOneFromCart } from '../utils/cartLines';
+import { priceCart, resolveOptions } from '../utils/cartPricing';
+import { addOneToCart, applyLineEdit, defaultOptions, isStandardLine, keyOf, newLineKey, removeOneFromCart } from '../utils/cartLines';
 import { QtyStepper } from '../components/QtyStepper';
 import { estimatePortions, newShortages, PortionEstimate } from '../utils/ledgerOps';
 
@@ -193,7 +193,7 @@ export const LiveKasirScreen: React.FC = () => {
     [cart]
   );
   // Harga grosir dan harga pilihan dihitung dari katalog di satu tempat (utils/cartPricing.ts).
-  const priced = useMemo(() => priceCart(cart, state.catalog), [cart, state.catalog]);
+  const priced = useMemo(() => priceCart(cart, state.catalog, state.materials), [cart, state.catalog, state.materials]);
   const cartSubtotal = useMemo(() => priced.lines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0), [priced]);
   const cartHasStaffTerms = cart.some((l) => hasStaffTerms(state.catalog.find((c) => c.id === l.catalogItemId)));
   const staffBuyer = staffBuyerId ? state.operators.find((o) => o.id === staffBuyerId) : undefined;
@@ -267,7 +267,7 @@ export const LiveKasirScreen: React.FC = () => {
     if (item.kind === 'barang_jadi' && state.blockSaleWhenOut) {
       const itemLines = cart.filter((p) => p.catalogItemId === item.id);
       const inCartQty = itemLines.reduce((a, l) => a + lineBaseQty(l), 0);
-      const plain = [...itemLines].reverse().find(isPlainLine);
+      const plain = [...itemLines].reverse().find((l) => isStandardLine(l, defaultOptions(item)));
       if (inCartQty + (plain?.packContains || 1) > item.finishedStock) {
         notify(
           item.finishedStock <= 0
@@ -296,6 +296,8 @@ export const LiveKasirScreen: React.FC = () => {
     setCart((prev) =>
       addOneToCart(prev, {
           lineKey: freshKey,
+          // Pilihan wajib langsung memakai bawaannya, mis. ukuran Sedang, supaya satu ketukan tetap cukup.
+          ...(defaultOptions(item).length ? { options: defaultOptions(item) } : {}),
           catalogItemId: item.id,
           sku: item.sku,
           name: item.name,
@@ -321,7 +323,7 @@ export const LiveKasirScreen: React.FC = () => {
     const total = itemLines.reduce((a, l) => a + l.quantity, 0);
     cue('remove');
     announceShort(total - 1 <= 0 ? `${item.shortSpokenName} dihapus dari pesanan` : `${item.shortSpokenName}, ${formatAngka(total - 1)}`);
-    setCart((prev) => removeOneFromCart(prev, item.id));
+    setCart((prev) => removeOneFromCart(prev, item.id, defaultOptions(item)));
   };
 
   const openLineDetailModal = (line: CartLine, askQty = false) => {
@@ -393,7 +395,8 @@ export const LiveKasirScreen: React.FC = () => {
               ...l,
               quantity: billedQty,
               // Permintaan cepat: tanpa harga dan tanpa bahan, jadi harga, stok, dan modal tidak berubah.
-              options: itemOptsDraft.length ? itemOptsDraft.map((o) => ({ ...o, priceDelta: 0 })) : undefined,
+              // Harga dan bahan pilihan diambil dari katalog; permintaan cepat tanpa harga dan bahan.
+              options: itemOptsDraft.length ? resolveOptions(catItem, itemOptsDraft) : undefined,
               // Per kemasan: harga dan modal per kemasan; stok berkurang sebanyak isinya.
               ...(catItem && !l.staffFree && !l.listPrice
                 ? pack
@@ -1220,13 +1223,15 @@ export const LiveKasirScreen: React.FC = () => {
                         variant="secondary"
                         role={g.multi ? 'checkbox' : 'radio'}
                         selected={on}
-                        label={o.name}
+                        label={o.priceDelta ? `${o.name}, ${o.priceDelta > 0 ? 'tambah' : 'kurang'} ${formatRp(Math.abs(o.priceDelta))}` : o.name}
                         onPress={() =>
                           setItemOptsDraft((prev) => {
+                            // Kelompok wajib pilih satu tidak bisa dikosongkan: mengetuk yang terpilih tidak mengubah apa pun.
+                            if (on && g.required && !g.multi) return prev;
                             const others = g.multi ? prev : prev.filter((x) => x.group !== g.name);
                             return on
                               ? prev.filter((x) => !(x.group === g.name && x.name === o.name))
-                              : [...others, { group: g.name, name: o.name, priceDelta: 0 }];
+                              : [...others, { group: g.name, name: o.name, priceDelta: o.priceDelta || 0, materials: o.materials }];
                           })
                         }
                         style={{ marginRight: 8, marginBottom: 8 }}

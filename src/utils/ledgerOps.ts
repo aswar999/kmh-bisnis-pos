@@ -136,13 +136,13 @@ export function recognitionDate(sale: Pick<SaleTransaction, 'createdAt' | 'deliv
  */
 export function deductStockForSale(
   prev: KmhAppState,
-  lines: Pick<SaleLineRecord, 'catalogItemId' | 'quantity'>[],
+  lines: Pick<SaleLineRecord, 'catalogItemId' | 'quantity' | 'packContains' | 'options'>[],
   stockSource: 'booth' | 'basecamp',
   ref: { saleId: string; invoiceNumber: string; by: string },
   nowIso: string,
   makeId: (prefix: string) => string,
   opts: { strictSource?: boolean } = {}
-): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> & { recipeCost: number } {
+): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> & { recipeCost: number; optionCosts: number[] } {
   const newMutations: StockMutation[] = [];
   const catalog = prev.catalog.map((cat) => {
     if (cat.kind !== 'barang_jadi') return cat;
@@ -170,7 +170,18 @@ export function deductStockForSale(
   // Bahan resep per bahan langsung (racikan belum dipecah): racikan yang sudah diproduksi
   // dipakai dulu dari stoknya, kekurangannya dipecah ke bahan dasar.
   const usage = new Map<string, number>();
-  lines.forEach((sl) => {
+  // Bahan tambahan dari pilihan (mis. extra shot) dipotong terpisah per baris, supaya modalnya masuk
+  // ke baris itu sendiri. Pilihan yang mengurangi bahan resep (mis. susu UHT diganti oat) mengurangi
+  // pemakaian resep di bawah.
+  const extraByLine: Map<string, number>[] = lines.map(() => new Map());
+  lines.forEach((sl, i) => {
+    (sl.options || []).forEach((o) =>
+      (o.materials || []).forEach((m) => {
+        const q = m.amount * lineBaseQty(sl);
+        const target = q > 0 ? extraByLine[i] : usage;
+        target.set(m.rawMaterialId, (target.get(m.rawMaterialId) || 0) + q);
+      })
+    );
     const cat = prev.catalog.find((c) => c.id === sl.catalogItemId);
     if (!cat || !cat.autoDeductBom || !cat.recipeId) return;
     const recipe = prev.recipes.find((r) => r.id === cat.recipeId);
@@ -181,6 +192,10 @@ export function deductStockForSale(
     );
   });
 
+  // Pilihan yang mengurangi bahan (mis. susu UHT diganti oat) tidak boleh membuat pemakaian minus.
+  usage.forEach((v, k) => {
+    if (v <= 1e-9) usage.delete(k);
+  });
   const used = consumeMaterials(prev.materials, usage, stockSource, {
     nowIso,
     by: ref.by,
@@ -191,9 +206,24 @@ export function deductStockForSale(
     strictSource: opts.strictSource,
   });
   newMutations.push(...used.mutations);
-  const materials = used.materials;
+  let materials = used.materials;
+  const optionCosts = extraByLine.map((extra) => {
+    if (extra.size === 0) return 0;
+    const res = consumeMaterials(materials, extra, stockSource, {
+      nowIso,
+      by: ref.by,
+      makeId,
+      mutationType: 'pakai_kasir_resep',
+      note: `Bahan pilihan Nota ${ref.invoiceNumber}`,
+      referenceId: ref.saleId,
+      strictSource: opts.strictSource,
+    });
+    newMutations.push(...res.mutations);
+    materials = res.materials;
+    return res.cost;
+  });
 
-  return { catalog, materials, stockMutations: [...newMutations, ...prev.stockMutations], recipeCost: used.cost };
+  return { catalog, materials, stockMutations: [...newMutations, ...prev.stockMutations], recipeCost: used.cost, optionCosts };
 }
 
 /**
@@ -209,15 +239,15 @@ export function applyMarkDelivered(
 ): KmhAppState {
   const sale = prev.sales.find((s) => s.id === saleId);
   if (!sale || sale.voidedAt || isDelivered(sale)) return prev;
-  const { recipeCost, ...stock } = deductStockForSale(prev, sale.lines, sale.stockSource, { saleId: sale.id, invoiceNumber: sale.invoiceNumber, by }, nowIso, makeId);
+  const { recipeCost, optionCosts, ...stock } = deductStockForSale(prev, sale.lines, sale.stockSource, { saleId: sale.id, invoiceNumber: sale.invoiceNumber, by }, nowIso, makeId);
   const estimated = sale.lines.map((l) => {
     const cat = prev.catalog.find((c) => c.id === l.catalogItemId);
     if (!cat) return l;
     const hpp = resolveMenuItemHppAndRecommendation(cat, prev.recipes, prev.materials);
     return { ...l, hppKnown: hpp.hppKnown, effectiveUnitHpp: hpp.effectiveHpp * (l.packContains || 1), totalHpp: hpp.hppKnown ? hpp.effectiveHpp * lineBaseQty(l) : 0 };
   });
-  // Modal resep = nilai bahan yang benar-benar terpotong saat diserahkan.
-  const lines = allocateRecipeHpp(estimated, prev.catalog, recipeCost);
+  // Modal resep = nilai bahan yang benar-benar terpotong saat diserahkan, ditambah bahan pilihan per baris.
+  const lines = addOptionCosts(allocateRecipeHpp(estimated, prev.catalog, recipeCost), optionCosts);
   return {
     ...prev,
     ...stock,
@@ -295,4 +325,15 @@ export function estimatePortions(
     else hi = mid - 1;
   }
   return { count: lo, limiting: lo >= max ? [] : short(lo + 1) };
+}
+
+/** Modal bahan pilihan (mis. extra shot) ditambahkan ke baris masing-masing. */
+export function addOptionCosts<T extends Pick<SaleLineRecord, 'quantity' | 'totalHpp' | 'effectiveUnitHpp'>>(lines: T[], optionCosts: number[]): T[] {
+  if (!optionCosts.some((c) => c > 0)) return lines;
+  return lines.map((l, i) => {
+    const extra = optionCosts[i] || 0;
+    if (extra <= 0) return l;
+    const totalHpp = (l.totalHpp || 0) + extra;
+    return { ...l, totalHpp, effectiveUnitHpp: l.quantity > 0 ? totalHpp / l.quantity : l.effectiveUnitHpp };
+  });
 }

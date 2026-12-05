@@ -237,11 +237,19 @@ export interface TierPrice {
   price: number;
 }
 
+/** Perubahan bahan karena pilihan, per satu satuan jual. Jumlah minus mengurangi bahan resep. */
+export interface MaterialDelta {
+  rawMaterialId: string;
+  amount: number;
+}
+
 export interface ProductOption {
   id: string;
   name: string;
-  /** Perubahan harga per satuan. Untuk sekarang selalu 0 (catatan cepat). */
+  /** Perubahan harga per satuan, mis. +5.000 untuk ukuran besar. Permintaan cepat selalu 0. */
   priceDelta: number;
+  /** Perubahan bahan per satuan, mis. extra shot menambah 18 gram biji kopi. */
+  materials?: MaterialDelta[];
 }
 
 export interface OptionGroup {
@@ -258,6 +266,8 @@ export interface ChosenOption {
   group: string;
   name: string;
   priceDelta: number;
+  /** Salinan perubahan bahan saat dijual, supaya stok dan modal tetap benar bila menu diubah kemudian. */
+  materials?: MaterialDelta[];
 }
 
 export interface SellPack {

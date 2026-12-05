@@ -66,6 +66,8 @@ Usulan Aswar, disepakati 5 Desember 2026. Selesai 5 Desember 2026 (1.5.1), belum
 
 ### Pilihan Produk, tahap berikutnya
 
+Selesai 5 Desember 2026 (1.5.1), belum dicoba di HP: kelompok pilih satu atau beberapa, harga dan bahan per pilihan, pilihan bawaan, stok, modal, bagi hasil, struk, dan pesanan. Yang belum: lama kerja per pilihan (mis. pijat 90 menit) untuk pembagian biaya lain, rincian pilihan terjual di laporan, dan bahan pilihan di Yang Perlu Disiapkan.
+
 Disepakati 5 Desember 2026. Satu mekanisme untuk ukuran, tambahan berharga, durasi jasa, dan permintaan. Permintaan cepat (tanpa harga dan bahan) sudah ada di 1.5.1 dengan bentuk data yang sama, jadi tahap ini tidak perlu mengubah data lama.
 
 - Setiap produk boleh punya beberapa kelompok pilihan: pilih satu atau boleh beberapa, wajib atau tidak, dan setiap pilihan punya perubahan harga dan perubahan bahan (menambah, mengurangi, atau mengganti bahan).

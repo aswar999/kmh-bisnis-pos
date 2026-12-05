@@ -912,3 +912,86 @@ test('dua baris produk yang sama dengan permintaan berbeda: stok, modal, dan str
   assert.equal(sale.lines.length, 2);
   neracaCocok(u);
 });
+
+// Pilihan Produk lengkap: harga, bahan, modal, dan neraca.
+import { priceCart } from '../src/utils/cartPricing';
+import { defaultOptions } from '../src/utils/cartLines';
+
+function kedaiPilihan() {
+  const u = new Usaha('Uji pilihan');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
+  const susu = u.bahan({ name: 'Susu UHT', purchaseUnit: 'liter', recipeUnit: 'ml', conversionFactor: 1000, packPrice: 20_000 });
+  const oat = u.bahan({ name: 'Susu oat', purchaseUnit: 'liter', recipeUnit: 'ml', conversionFactor: 1000, packPrice: 60_000 });
+  const kopi = u.bahan({ name: 'Biji kopi', purchaseUnit: 'kg', recipeUnit: 'gram', conversionFactor: 1000, packPrice: 200_000 });
+  for (const [id, n, price] of [[susu, 2, 20_000], [oat, 1, 60_000], [kopi, 1, 200_000]] as const) {
+    u.commit((s) => applyRestockMaterial(s, { rawMaterialId: id, packCount: n, pricePerPack: price, destination: 'booth', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Toko', recordedBy: 'Uji' }, u.ctx()));
+  }
+  const ks = u.menu({
+    name: 'Kopi susu', kind: 'racikan_resep', sellingPrice: 18_000, operatorSharePercent: 10,
+    ingredients: [{ rawMaterialId: susu, amount: 150 }, { rawMaterialId: kopi, amount: 18 }],
+    optionGroups: [
+      { id: 'ukuran', name: 'Ukuran', multi: false, required: true, options: [
+        { id: 'sd', name: 'Sedang', priceDelta: 0 },
+        { id: 'bs', name: 'Besar', priceDelta: 5_000, materials: [{ rawMaterialId: susu, amount: 50 }] },
+      ] },
+      { id: 'tambahan', name: 'Tambahan', multi: true, required: false, options: [
+        { id: 'xs', name: 'Extra shot', priceDelta: 5_000, materials: [{ rawMaterialId: kopi, amount: 18 }] },
+        { id: 'oat', name: 'Susu oat', priceDelta: 7_000, materials: [{ rawMaterialId: susu, amount: -150 }, { rawMaterialId: oat, amount: 150 }] },
+      ] },
+    ],
+  });
+  return { u, susu, oat, kopi, ks };
+}
+
+test('pilihan wajib memakai bawaan, dan harga pilihan disimpan dari katalog', () => {
+  const { u, ks } = kedaiPilihan();
+  const item = u.s.catalog.find((c) => c.id === ks)!;
+  assert.deepEqual(defaultOptions(item).map((o) => o.name), ['Sedang']);
+  assert.equal(item.optionGroups!.find((g) => g.id === 'ukuran')!.options[1].priceDelta, 5_000, 'harga pilihan tidak dipaksa nol');
+});
+
+test('kopi susu besar, extra shot, susu oat: harga, stok, modal, dan neraca benar', () => {
+  const { u, susu, oat, kopi, ks } = kedaiPilihan();
+  const opt = (group: string, name: string) => ({ group, name, priceDelta: 0 });
+  const raw = [{ ...u.baris(ks, 2), options: [opt('Ukuran', 'Besar'), opt('Tambahan', 'Extra shot'), opt('Tambahan', 'Susu oat')] }];
+  const lines = priceCart(raw, u.s.catalog).lines;
+  assert.equal(lines[0].unitPrice, 18_000 + 5_000 + 5_000 + 7_000);
+  const sebelum = { susu: u.stok(susu), oat: u.stok(oat), kopi: u.stok(kopi) };
+  const sale = u.jual(lines, { paymentMethod: 'tunai' });
+  assert.equal(sale.totalAmount, 70_000);
+  // Per gelas: susu 150 + 50 (besar) - 150 (oat) = 50 ml; oat 150 ml; kopi 18 + 18 = 36 gram.
+  assert.equal(sebelum.susu - u.stok(susu), 100);
+  assert.equal(sebelum.oat - u.stok(oat), 300);
+  assert.equal(sebelum.kopi - u.stok(kopi), 72);
+  // Modal = 100 ml x Rp20 + 300 ml x Rp60 + 72 g x Rp200.
+  assert.equal(u.s.sales[0].totalHpp, 2_000 + 18_000 + 14_400, 'tersimpan di nota');
+  assert.equal(sale.lines[0].operatorShareAmount, 7_000, 'bagi hasil 10% dari harga akhir');
+  neracaCocok(u);
+});
+
+test('bahan pilihan pada produk tanpa resep tetap menambah modal', () => {
+  const { u, susu } = kedaiPilihan();
+  const botol = u.menu({
+    name: 'Kopi botol', kind: 'barang_jadi', sellingPrice: 25_000, operatorSharePercent: 0, ingredients: [],
+    optionGroups: [{ id: 't', name: 'Tambahan', multi: true, required: false, options: [{ id: 'm', name: 'Susu ekstra', priceDelta: 3_000, materials: [{ rawMaterialId: susu, amount: 100 }] }] }],
+  });
+  u.commit((s) => applyRestockGood(s, { itemId: botol, quantity: 5, pricePerUnit: 10_000, paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: '', recordedBy: 'Uji' }, u.now, u.makeId));
+  const lines = priceCart([{ ...u.baris(botol, 1), options: [{ group: 'Tambahan', name: 'Susu ekstra', priceDelta: 0 }] }], u.s.catalog).lines;
+  const sale = u.jual(lines, { paymentMethod: 'tunai' });
+  assert.equal(sale.totalAmount, 28_000);
+  assert.equal(u.s.sales[0].totalHpp, 10_000 + 2_000, 'modal botol + 100 ml susu');
+  neracaCocok(u);
+});
+
+test('pesanan dengan pilihan: bahan dan modal dihitung saat diserahkan', () => {
+  const { u, kopi, ks } = kedaiPilihan();
+  const lines = priceCart([{ ...u.baris(ks, 1), options: [{ group: 'Ukuran', name: 'Sedang', priceDelta: 0 }, { group: 'Tambahan', name: 'Extra shot', priceDelta: 0 }] }], u.s.catalog).lines;
+  const sale = u.jual(lines, { paymentMethod: 'tunai', isPreorder: true, dueAt: u.now, customerName: 'Bu Sri' });
+  const sebelum = u.stok(kopi);
+  u.hari(2);
+  u.commit((s) => applyMarkDelivered(s, sale.id, 'Uji', u.now, u.makeId));
+  assert.equal(sebelum - u.stok(kopi), 36, 'resep 18 + extra shot 18');
+  const after = u.s.sales.find((x) => x.id === sale.id)!;
+  assert.ok(after.totalHpp >= 36 * 200, `modal termasuk extra shot, dapat ${after.totalHpp}`);
+  neracaCocok(u);
+});

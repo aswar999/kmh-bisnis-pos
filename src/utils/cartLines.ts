@@ -1,4 +1,4 @@
-import { CartLine } from '../types/models';
+import { CartLine, CatalogMenuItem, ChosenOption } from '../types/models';
 
 /**
  * Baris keranjang. Satu produk boleh punya beberapa baris, mis. 1 Kopsuren kurang gula dan 1 biasa.
@@ -9,10 +9,22 @@ let lineSeq = 0;
 export const newLineKey = (itemId: string) => `${itemId}#${Date.now().toString(36)}${++lineSeq}`;
 export const keyOf = (l: CartLine) => l.lineKey || l.catalogItemId;
 
-/** Baris biasa: tanpa permintaan dan tanpa kemasan. Ketukan tambah masuk ke baris ini. */
-export const isPlainLine = (l: CartLine) => !(l.options && l.options.length) && !l.packName;
+const optionsKey = (l: Pick<CartLine, 'options'>) => (l.options || []).map((o) => `${o.group}:${o.name}`).sort().join('|');
 
-const optionsKey = (l: CartLine) => (l.options || []).map((o) => `${o.group}:${o.name}`).sort().join('|');
+/**
+ * Pilihan bawaan sebuah produk: pilihan pertama dari setiap kelompok yang wajib dan pilih satu,
+ * mis. ukuran Sedang. Ketukan di kartu produk memakai pilihan ini.
+ */
+export function defaultOptions(item: Pick<CatalogMenuItem, 'optionGroups'> | undefined): ChosenOption[] {
+  return (item?.optionGroups || [])
+    .filter((g) => g.required && !g.multi && g.options.length > 0)
+    .map((g) => ({ group: g.name, name: g.options[0].name, priceDelta: g.options[0].priceDelta || 0, materials: g.options[0].materials }));
+}
+
+/** Baris standar: tanpa kemasan dan pilihannya sama dengan bawaan. Ketukan tambah masuk ke baris ini. */
+export const isStandardLine = (l: CartLine, defaults: ChosenOption[] = []) => !l.packName && optionsKey(l) === optionsKey({ options: defaults });
+/** Baris biasa untuk produk tanpa pilihan wajib. */
+export const isPlainLine = (l: CartLine) => isStandardLine(l, []);
 
 /** Dua baris dengan pengaturan sama persis. Jatah gratis karyawan tidak pernah digabung. */
 export const sameSetup = (a: CartLine, b: CartLine) =>
@@ -27,16 +39,16 @@ export const sameSetup = (a: CartLine, b: CartLine) =>
 
 /** Tambah 1 ke baris biasa terakhir produk ini, atau buat baris baru. */
 export function addOneToCart(cart: CartLine[], fresh: CartLine): CartLine[] {
-  const existing = [...cart].reverse().find((p) => p.catalogItemId === fresh.catalogItemId && isPlainLine(p));
+  const existing = [...cart].reverse().find((p) => p.catalogItemId === fresh.catalogItemId && isStandardLine(p, fresh.options));
   if (existing) return cart.map((p) => (keyOf(p) === keyOf(existing) ? { ...p, quantity: p.quantity + 1 } : p));
   return [...cart, fresh];
 }
 
 /** Kurangi 1: baris biasa terakhir, atau bila tidak ada, baris terakhir produk ini. */
-export function removeOneFromCart(cart: CartLine[], itemId: string): CartLine[] {
+export function removeOneFromCart(cart: CartLine[], itemId: string, defaults: ChosenOption[] = []): CartLine[] {
   const lines = cart.filter((p) => p.catalogItemId === itemId);
   if (!lines.length) return cart;
-  const target = [...lines].reverse().find(isPlainLine) || lines[lines.length - 1];
+  const target = [...lines].reverse().find((l) => isStandardLine(l, defaults)) || lines[lines.length - 1];
   return cart.flatMap((p) => (keyOf(p) !== keyOf(target) ? [p] : p.quantity - 1 <= 0 ? [] : [{ ...p, quantity: p.quantity - 1 }]));
 }
 

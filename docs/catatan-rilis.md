@@ -48,6 +48,12 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
 - Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
+### Pilihan produk
+
+- Ubah Produk punya Pilihan produk: kelompok seperti Ukuran (wajib pilih satu) atau Tambahan (boleh beberapa). Setiap pilihan boleh menambah atau mengurangi harga, dan menambah atau mengurangi bahan per satuan, misalnya Besar +Rp5.000 dengan susu 50 ml lebih banyak, Extra shot +Rp5.000 dengan 18 gram biji kopi, atau Susu oat +Rp7.000 yang mengganti susu UHT.
+- Di Kasir, satu ketukan memakai pilihan bawaan, yaitu pilihan pertama kelompok wajib. Pilihan lain diatur lewat Pilihan produk di keranjang; harganya tertulis di setiap pilihan.
+- Stok bahan dan modal mengikuti pilihan, termasuk saat pesanan diserahkan belakangan. Bagi hasil petugas dihitung dari harga akhir. Pilihan yang dibeli tersimpan di nota dan tercetak di struk.
+
 ### Harga grosir
 
 - Ubah Produk punya Harga grosir: harga per satuan turun bila beli banyak, misalnya mulai 10 botol Rp3.500 dan mulai 24 botol Rp3.000. Kasir memakainya otomatis dari jumlah produk itu di seluruh keranjang, dan jendela bayar menuliskan harga grosir yang dipakai.

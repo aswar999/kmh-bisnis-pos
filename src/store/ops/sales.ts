@@ -1,7 +1,7 @@
 import { CartLine, CashLedgerEntry, KmhAppState, PaymentMethod, SaleLineRecord, SaleTransaction, StockMutation, lineBaseQty } from '../../types/models';
 import { DEFAULT_PLACE } from '../../utils/defaults';
 import { formatRp } from '../../utils/formatters';
-import { deductStockForSale, isDelivered } from '../../utils/ledgerOps';
+import { addOptionCosts, deductStockForSale, isDelivered } from '../../utils/ledgerOps';
 import { allocateRecipeHpp } from '../../utils/production';
 import { saleLineDiscounts, shareBaseAmount } from '../../utils/promo';
 import { OpCtx, OpResult } from './types';
@@ -174,8 +174,8 @@ export function applyCheckoutSale(prev: KmhAppState, sale: SaleTransaction, payl
   const isPoDebt = payload.paymentMethod === 'piutang_po';
   const cashReceivedNet = cashReceivedOf(sale);
   // 1. Potong stok barang jadi dan bahan resep. Pesanan baru dipotong saat diserahkan.
-  const { recipeCost, ...stock } = payload.isPreorder
-    ? { catalog: prev.catalog, materials: prev.materials, stockMutations: prev.stockMutations, recipeCost: null }
+  const { recipeCost, optionCosts, ...stock } = payload.isPreorder
+    ? { catalog: prev.catalog, materials: prev.materials, stockMutations: prev.stockMutations, recipeCost: null, optionCosts: [] as number[] }
     : deductStockForSale(
         prev,
         sale.lines,
@@ -219,7 +219,7 @@ export function applyCheckoutSale(prev: KmhAppState, sale: SaleTransaction, payl
   // Modal resep = nilai bahan yang benar-benar terpotong (racikan stok produksi ikut dihitung).
   let saved = sale;
   if (recipeCost !== null) {
-    const lines = allocateRecipeHpp(sale.lines, prev.catalog, recipeCost);
+    const lines = addOptionCosts(allocateRecipeHpp(sale.lines, prev.catalog, recipeCost), optionCosts);
     if (lines !== sale.lines) saved = { ...sale, lines, totalHpp: lines.reduce((a, l) => a + l.totalHpp, 0) };
   }
 
