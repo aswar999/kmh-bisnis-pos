@@ -251,7 +251,7 @@ export function resolveMenuItemHppAndRecommendation(
       advisoryNote:
         recipeCalc && recipeCalc > 0
           ? `Modal (HPP) belum diaktifkan, namun dari takaran resep terhitung sekitar ${formatRp(recipeCalc)}/porsi.`
-          : 'Modal (HPP) belum diisi (Rp 0). Menu tetap dapat dijual normal dengan harga perkiraan.',
+          : 'Modal (HPP) belum diisi (Rp 0). Produk tetap dapat dijual normal dengan harga perkiraan.',
     };
   }
 

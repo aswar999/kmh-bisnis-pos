@@ -251,7 +251,7 @@ export default function SaldoAwalScreen() {
             </A11yText>
             {stockMaterials.length + goodsItems.length === 0 ? (
               <A11yText style={{ marginBottom: 12 }}>
-                Belum ada bahan atau barang. Tambahkan dulu di tab Stok dan Menu, lalu kembali ke sini lewat Pengaturan,
+                Belum ada bahan atau barang. Tambahkan dulu di tab Stok dan Produk, lalu kembali ke sini lewat Pengaturan,
                 Saldo Awal. Langkah ini boleh dilewati.
               </A11yText>
             ) : (

@@ -26,7 +26,7 @@ import {
   parseDecimalInput,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
-import { computeDiscount, describePromo, DiscountSpec, specFromPromo } from '../utils/promo';
+import { combineDiscounts, computeDiscount, describePromo, DiscountSpec, itemDiscountAmount, specFromPromo } from '../utils/promo';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
 import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden, useScreenReaderOn } from '../components/actions';
@@ -66,6 +66,10 @@ export const LiveKasirScreen: React.FC = () => {
   const [editingCartItemId, setEditingCartItemId] = useState<string | null>(null);
   const [itemNoteDraft, setItemNoteDraft] = useState<string>('');
   const [itemOperatorIdDraft, setItemOperatorIdDraft] = useState<string>('');
+  // Diskon khusus produk ini: tanpa diskon, rupiah per barang, atau persen
+  const [itemDiscKindDraft, setItemDiscKindDraft] = useState<'none' | 'rupiah' | 'persen'>('none');
+  const [itemDiscValueDraft, setItemDiscValueDraft] = useState<string>('');
+  const [itemDiscErr, setItemDiscErr] = useState('');
 
   // Modal pembayaran
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -165,24 +169,32 @@ export const LiveKasirScreen: React.FC = () => {
   const discountSpec = useMemo((): DiscountSpec | null => {
     if (discountChoice === 'none') return null;
     if (discountChoice === 'manual') {
-      const value = parseDecimalInput(discountInput);
+      // Rupiah: titik dianggap pemisah ribuan, jadi "5.000" tetap lima ribu
+      const value = manualKind === 'rupiah' ? parseInt(discountInput.replace(/\D/g, '') || '0', 10) : parseDecimalInput(discountInput);
       if (!(value > 0)) return null;
       return { kind: manualKind, value, label: discountLabelInput.trim() || undefined };
     }
     const promo = activePromos.find((p) => p.id === discountChoice);
     return promo ? specFromPromo(promo) : null;
   }, [discountChoice, discountInput, manualKind, discountLabelInput, activePromos]);
-  const discountCalc = useMemo(() => computeDiscount(billLines, discountSpec), [billLines, discountSpec]);
+  // Diskon per produk dihitung dulu, lalu diskon nota atau promo dari sisa harganya.
+  const discountCalc = useMemo(() => combineDiscounts(billLines, discountSpec), [billLines, discountSpec]);
   const discountNum = discountCalc.total;
   const finalBillTotal = Math.max(0, billSubtotal - discountNum);
-  const discountNote =
-    discountChoice === 'none'
-      ? ''
-      : discountChoice !== 'manual' && !discountCalc.applies
+  const discountNote = [
+    discountCalc.itemTotal > 0 ? `Diskon per produk ${formatRp(discountCalc.itemTotal)}.` : '',
+    discountChoice !== 'none' && discountChoice !== 'manual' && !discountCalc.applies
       ? 'Promo ini tidak berlaku untuk isi keranjang.'
-      : discountNum > 0
-      ? `Diskon ${formatRp(discountNum)}. Total jadi ${formatRp(finalBillTotal)}.`
-      : '';
+      : discountCalc.notaTotal > 0
+      ? `Diskon nota ${formatRp(discountCalc.notaTotal)}.`
+      : '',
+    discountNum > 0 ? `Total jadi ${formatRp(finalBillTotal)}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const notaLabel = discountCalc.notaTotal > 0 ? discountSpec?.label : undefined;
+  const saleDiscountLabel =
+    discountCalc.itemTotal > 0 ? (notaLabel ? `${notaLabel} dan diskon per produk` : 'Diskon per produk') : notaLabel;
 
   // Total berubah karena diskon atau pembeli: uang diterima ikut disesuaikan (kecuali bayar nanti).
   // Disesuaikan saat render (bukan efek), mengikuti pola React untuk state turunan.
@@ -278,10 +290,34 @@ export const LiveKasirScreen: React.FC = () => {
     setEditingCartItemId(line.catalogItemId);
     setItemNoteDraft(line.note || '');
     setItemOperatorIdDraft(line.operatorId || '');
+    setItemDiscKindDraft(line.itemDiscount ? line.itemDiscount.kind : 'none');
+    setItemDiscValueDraft(line.itemDiscount ? String(line.itemDiscount.value).replace('.', ',') : '');
+    setItemDiscErr('');
   };
 
   const saveLineDetailModal = () => {
     if (!editingCartItemId) return;
+    const editingLine = cart.find((l) => l.catalogItemId === editingCartItemId);
+    let itemDiscount: CartLine['itemDiscount'];
+    if (itemDiscKindDraft !== 'none') {
+      const value =
+        itemDiscKindDraft === 'rupiah'
+          ? parseInt(itemDiscValueDraft.replace(/\D/g, '') || '0', 10)
+          : parseDecimalInput(itemDiscValueDraft);
+      const err = !(value > 0)
+        ? 'Isi besar diskonnya, atau pilih tanpa diskon'
+        : itemDiscKindDraft === 'persen' && value > 100
+        ? 'Diskon persen paling besar 100'
+        : itemDiscKindDraft === 'rupiah' && editingLine && value > editingLine.unitPrice
+        ? `Diskon lebih besar dari harga ${formatRp(editingLine.unitPrice)}`
+        : '';
+      if (err) {
+        setItemDiscErr(err);
+        notify(err, 'error');
+        return;
+      }
+      itemDiscount = { kind: itemDiscKindDraft, value };
+    }
     const chosenOp = state.operators.find((o) => o.id === itemOperatorIdDraft);
     setCart((prev) =>
       prev.map((l) =>
@@ -292,11 +328,17 @@ export const LiveKasirScreen: React.FC = () => {
               note: itemNoteDraft.trim() || undefined,
               operatorId: chosenOp?.id,
               operatorName: chosenOp?.name,
+              itemDiscount,
             }
       )
     );
     setEditingCartItemId(null);
-    notify('Detail item disimpan', 'success');
+    notify(
+      itemDiscount && editingLine
+        ? `Diskon ${editingLine.shortSpokenName} ${formatRpLisan(itemDiscountAmount({ ...editingLine, itemDiscount }))} disimpan`
+        : 'Detail produk disimpan',
+      'success'
+    );
   };
 
   const openCheckoutSheet = () => {
@@ -381,8 +423,8 @@ export const LiveKasirScreen: React.FC = () => {
       lines: billLines,
       discountAmount: discountNum,
       lineDiscounts: discountNum > 0 ? discountCalc.perLine : undefined,
-      discountLabel: discountSpec?.label,
-      promoId: discountSpec?.promoId,
+      discountLabel: saleDiscountLabel,
+      promoId: discountCalc.notaTotal > 0 ? discountSpec?.promoId : undefined,
       paymentMethod,
       walletId,
       amountPaid: paymentMethod === 'tunai' ? paidAmountNum : paymentMethod === 'piutang_po' ? paidAmountNum : finalBillTotal,
@@ -453,6 +495,7 @@ export const LiveKasirScreen: React.FC = () => {
     inCart
       ? [
           { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
+          { key: 'diskon', label: inCart.itemDiscount ? 'Ubah diskon produk ini' : 'Beri diskon produk ini', onPress: () => openLineDetailModal(inCart) },
           {
             key: 'petugas',
             label: needsWorker(item) ? 'Atur petugas dan catatan' : 'Tulis catatan',
@@ -572,7 +615,7 @@ export const LiveKasirScreen: React.FC = () => {
           accessibilityLabel="Filter unit usaha"
         >
           {[
-            { id: 'all', label: 'Semua Menu' },
+            { id: 'all', label: 'Semua Produk' },
             ...state.units.map((u) => ({ id: u.id, label: u.name })),
           ].map((tab) => (
             <A11yButton
@@ -595,7 +638,7 @@ export const LiveKasirScreen: React.FC = () => {
 
         <A11yField
           label="Cari Cepat Produk atau Jasa"
-          placeholder="ketik nama atau kode menu"
+          placeholder="ketik nama atau kode produk"
           value={searchQuery}
           onChangeText={setSearchQuery}
           returnKeyType="search"
@@ -604,12 +647,12 @@ export const LiveKasirScreen: React.FC = () => {
         {/* ZONA 2: DAFTAR MENU BESAR (1 KETUK = MASUK KERANJANG, TALKBACK RINGKAS) */}
         <View style={[styles.rowBetween, { marginBottom: 10 }]}>
           <A11yText variant="section" isHeader style={{ flex: 1, marginRight: 8 }}>
-            Pilih Menu ({filteredMenu.length})
+            Pilih Produk ({filteredMenu.length})
           </A11yText>
           <A11yButton
             compact
             variant="outline"
-            label="+ Tambah Menu"
+            label="+ Tambah Produk"
             accessibilityHint="Membuat produk atau jasa baru untuk dijual"
             onPress={() => setMenuEditorOpen(true)}
           />
@@ -618,9 +661,9 @@ export const LiveKasirScreen: React.FC = () => {
         {state.catalog.length === 0 ? (
           <A11yCard style={{ backgroundColor: palette.bgElevated }}>
             <A11yText variant="body" style={{ marginBottom: 10 }}>
-              Belum ada menu untuk dijual. Tambahkan produk atau jasa Anda dulu.
+              Belum ada produk untuk dijual. Tambahkan produk atau jasa Anda dulu.
             </A11yText>
-            <A11yButton label="+ Tambah Menu Pertama" onPress={() => setMenuEditorOpen(true)} style={{ marginBottom: 8 }} />
+            <A11yButton label="+ Tambah Produk Pertama" onPress={() => setMenuEditorOpen(true)} style={{ marginBottom: 8 }} />
             <A11yButton
               variant="outline"
               label="Bantu Hitung Harga"
@@ -631,7 +674,7 @@ export const LiveKasirScreen: React.FC = () => {
 
         {state.catalog.length > 0 && filteredMenu.length === 0 ? (
           <A11yText style={{ marginBottom: 12 }}>
-            {searchQuery.trim() ? `Tidak ada menu yang cocok dengan "${searchQuery.trim()}".` : 'Tidak ada menu di filter ini.'}
+            {searchQuery.trim() ? `Tidak ada produk yang cocok dengan "${searchQuery.trim()}".` : 'Tidak ada produk di filter ini.'}
           </A11yText>
         ) : null}
         {filteredMenu.map((item) => {
@@ -654,7 +697,7 @@ export const LiveKasirScreen: React.FC = () => {
                   item.kind === 'barang_jadi' && item.finishedStock <= 0 ? ', stok habis' : ''
                 }${qty > 0 ? `, di keranjang ${qty} ${item.unitLabel}` : ''}${
                   inCart && needsWorker(item) && inCart.operatorName ? `, dikerjakan ${inCart.operatorName}` : ''
-                }`}
+                }${inCart?.itemDiscount ? `, diskon ${formatRpLisan(itemDiscountAmount(inCart))}` : ''}`}
                 accessibilityHint={
                   inCart
                     ? 'Ketuk dua kali untuk menambah 1. Tombol Kurangi ada sesudah ini'
@@ -726,11 +769,13 @@ export const LiveKasirScreen: React.FC = () => {
                   {/* Keterangan petugas atau catatan, lalu tombol Pilihan */}
                   <View style={[styles.rowBetween, { marginTop: 8 }]} >
                     <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} a11yHidden={srOn}>
-                      {needsWorker(item)
-                        ? `Petugas: ${inCart.operatorName || '-'}${inCart.note ? `. Catatan: ${inCart.note}` : ''}`
-                        : inCart.note
-                          ? `Catatan: ${inCart.note}`
-                          : ''}
+                      {[
+                        inCart.itemDiscount ? `Diskon ${formatRp(itemDiscountAmount(inCart))}` : '',
+                        needsWorker(item) ? `Petugas: ${inCart.operatorName || '-'}` : '',
+                        inCart.note ? `Catatan: ${inCart.note}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join('. ')}
                     </A11yText>
                     {/* Semua tindakan baris ini; isinya sama dengan jalan pintas pembaca layar dan tekan lama */}
                     <OptionsButton title={item.shortSpokenName} actions={lineActions(item, inCart)} />
@@ -818,9 +863,37 @@ export const LiveKasirScreen: React.FC = () => {
               { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong },
             ]}
           >
+          {/* Bisa digulir: saat keyboard muncul atau huruf besar, kolom paling atas tetap bisa dijangkau */}
+          <ScrollView contentContainerStyle={styles.modalSheetContent} keyboardShouldPersistTaps="handled">
             <A11yText variant="section" isHeader style={{ marginBottom: 12 }}>
-              {editingNeedsWorker ? 'Petugas dan Catatan' : 'Catatan Pesanan'}
+              {editingItem ? editingItem.name : 'Produk di Keranjang'}
             </A11yText>
+
+            <A11yChoice<'none' | 'rupiah' | 'persen'>
+              label="Diskon untuk produk ini"
+              value={itemDiscKindDraft}
+              onChange={(v) => {
+                setItemDiscKindDraft(v);
+                setItemDiscErr('');
+              }}
+              options={[
+                { value: 'none', label: 'Tanpa diskon' },
+                { value: 'rupiah', label: 'Potongan rupiah per barang' },
+                { value: 'persen', label: 'Persen dari harga' },
+              ]}
+            />
+            {itemDiscKindDraft !== 'none' ? (
+              <A11yField
+                label={itemDiscKindDraft === 'persen' ? 'Besar diskon (persen)' : 'Potongan per barang (Rp)'}
+                keyboardType="numeric"
+                value={itemDiscValueDraft}
+                onChangeText={(t) => {
+                  setItemDiscValueDraft(t);
+                  setItemDiscErr('');
+                }}
+                error={itemDiscErr || undefined}
+              />
+            ) : null}
 
             {editingNeedsWorker ? (
             <A11yText variant="body" bold style={{ marginBottom: 8 }}>
@@ -863,6 +936,7 @@ export const LiveKasirScreen: React.FC = () => {
                 style={{ flex: 1 }}
               />
             </View>
+          </ScrollView>
           </View>
         </A11ySheetBackdrop>
       </Modal>
@@ -1226,6 +1300,8 @@ export const LiveKasirScreen: React.FC = () => {
               { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong },
             ]}
           >
+          {/* Bisa digulir: saat keyboard muncul atau huruf besar, kolom paling atas tetap bisa dijangkau */}
+          <ScrollView contentContainerStyle={styles.modalSheetContent} keyboardShouldPersistTaps="handled">
             {completedSale ? (
               <>
                 <A11yText variant="title" isHeader style={{ marginBottom: 6 }}>
@@ -1301,6 +1377,7 @@ export const LiveKasirScreen: React.FC = () => {
                 />
               </>
             ) : null}
+          </ScrollView>
           </View>
         </A11ySheetBackdrop>
       </Modal>
@@ -1322,6 +1399,8 @@ export const LiveKasirScreen: React.FC = () => {
               { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong },
             ]}
           >
+          {/* Bisa digulir: saat keyboard muncul atau huruf besar, kolom paling atas tetap bisa dijangkau */}
+          <ScrollView contentContainerStyle={styles.modalSheetContent} keyboardShouldPersistTaps="handled">
             <A11yText variant="section" isHeader style={{ marginBottom: 12 }}>
               {activeShift ? 'Tutup Shift dan Hitung Uang' : 'Buka Shift Kasir Baru'}
             </A11yText>
@@ -1456,6 +1535,7 @@ export const LiveKasirScreen: React.FC = () => {
                 </View>
               </>
             )}
+          </ScrollView>
           </View>
         </A11ySheetBackdrop>
       </Modal>
@@ -1548,6 +1628,9 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     borderTopWidth: 2,
+    maxHeight: '92%',
+  },
+  modalSheetContent: {
     padding: 18,
   },
 });

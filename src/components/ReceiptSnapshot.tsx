@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { PrinterSettings, SaleTransaction } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
 import { showWorker, staffLineTag } from '../utils/escpos';
+import { discountRowLabel } from '../utils/promo';
 
 interface Props {
   sale: SaleTransaction;
@@ -68,7 +69,7 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
       {sale.discountAmount > 0 ? (
         <>
           <Row left="Subtotal" right={formatRp(sale.subtotal)} />
-          <Row left={sale.discountLabel ? `Diskon ${sale.discountLabel}` : 'Diskon'} right={`- ${formatRp(sale.discountAmount)}`} />
+          <Row left={discountRowLabel(sale.discountLabel)} right={`- ${formatRp(sale.discountAmount)}`} />
         </>
       ) : null}
       <Row left="TOTAL" right={formatRp(sale.totalAmount)} bold />

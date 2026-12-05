@@ -559,7 +559,7 @@ export async function syncPullFromGoogleSheetsV4(
     return {
       ok: true,
       state: parsed,
-      message: 'Berhasil memperbarui data menu, stok, dan keuangan dari Google Spreadsheet.',
+      message: 'Berhasil memperbarui data produk, stok, dan keuangan dari Google Spreadsheet.',
     };
   } catch (err) {
     return {

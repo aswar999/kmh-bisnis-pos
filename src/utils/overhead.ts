@@ -5,9 +5,9 @@ import { isDelivered, recognitionDate } from './ledgerOps';
 import { placeKind } from './eventShare';
 
 /**
- * Biaya lain (overhead): biaya yang tidak menempel ke satu menu, misalnya sewa, listrik,
+ * Biaya lain (overhead): biaya yang tidak menempel ke satu produk, misalnya sewa, listrik,
  * gaji, dan penyusutan alat. PeKa menghitungnya dari catatan, bukan dari isian bebas,
- * lalu membaginya ke setiap menu untuk menentukan harga dan titik impas.
+ * lalu membaginya ke setiap produk untuk menentukan harga dan titik impas.
  *
  * Laporan untung rugi tidak memakai angka ini: biaya-biaya itu sudah tercatat sebagai
  * beban di sana, jadi memasukkannya lagi ke modal per porsi akan menghitungnya dua kali.
@@ -196,7 +196,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   const unitsMonthly = round(units * scale);
   const overheadRate = revenueMonthly > 0 ? totalMonthly / revenueMonthly : 0;
 
-  // 5. Pembagian ke tiap menu
+  // 5. Pembagian ke tiap produk
   const method: AllocationMethod = settings.method || 'otomatis';
   const catalog = state.catalog;
   let perMinute = 0;
@@ -253,7 +253,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
     breakEvenRevenueMonthly !== null && avgPrice > 0 ? Math.ceil(breakEvenRevenueMonthly / avgPrice / WINDOW_DAYS) : null;
 
   const warnings: string[] = [];
-  if (!sales.length) warnings.push('Belum ada penjualan 30 hari terakhir, jadi biaya belum bisa dibagi ke menu.');
+  if (!sales.length) warnings.push('Belum ada penjualan 30 hari terakhir, jadi biaya belum bisa dibagi ke produk.');
   else if (onlyToday)
     warnings.push('Penjualan baru tercatat hari ini, dan hari ini belum selesai. Hasil ini perkiraan kasar dan lebih tepat mulai besok.');
   else if (daysOfData < MIN_RELIABLE_DAYS)
@@ -265,7 +265,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   if (revenueMonthly > 0 && totalMonthly > revenueMonthly)
     warnings.push('Biaya lain lebih besar dari omzet sebulan. Periksa lagi jawaban Anda, atau usaha ini sedang rugi.');
   if (sales.some((s) => s.lines.some((l) => !l.hppKnown)))
-    warnings.push('Ada menu terjual yang modal bahannya belum diisi. Titik impas dan untung jadi terlihat lebih baik dari sebenarnya.');
+    warnings.push('Ada produk terjual yang modal bahannya belum diisi. Titik impas dan untung jadi terlihat lebih baik dari sebenarnya.');
   if (revenue > 0 && contribution <= 0)
     warnings.push('Modal bahan dan bagi hasil sudah menghabiskan seluruh penjualan, jadi tidak ada sisa untuk menutup biaya lain.');
 
@@ -289,7 +289,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   };
 }
 
-/** Perkiraan biaya lain per porsi untuk menu yang sedang diubah (belum tersimpan). */
+/** Perkiraan biaya lain per porsi untuk produk yang sedang diubah (belum tersimpan). */
 export function estimateOverheadForItem(
   r: OverheadResult,
   item: { sellingPrice: number; kind: CatalogMenuItem['kind']; durationMinutes?: number }
@@ -309,7 +309,7 @@ export function checkMonthlyAnswer(value: number, label: string, revenueMonthly:
   return null;
 }
 
-/** Harga terendah supaya menu ini tidak rugi setelah bahan, bagi hasil, dan biaya lain. */
+/** Harga terendah supaya produk ini tidak rugi setelah bahan, bagi hasil, dan biaya lain. */
 export function breakEvenPrice(r: OverheadResult, c: ItemCost, sharePercent: number): number | null {
   if (c.materialCost === null) return null;
   const share = sharePercent / 100;
@@ -320,7 +320,7 @@ export function breakEvenPrice(r: OverheadResult, c: ItemCost, sharePercent: num
 }
 
 /**
- * Penjelasan modal penuh satu menu dalam kalimat pendek, untuk tindakan "Kenapa rugi?".
+ * Penjelasan modal penuh satu produk dalam kalimat pendek, untuk tindakan "Kenapa rugi?".
  * Urutan sama dengan cara menghitungnya, supaya pengguna bisa mengikuti dan memeriksa.
  */
 export function explainItemCost(
@@ -333,7 +333,7 @@ export function explainItemCost(
   out.push(`Harga jual ${formatRp(c.price)} per ${c.unitLabel}.`);
   const costLabel = item.kind === 'barang_jadi' ? 'Modal beli barang' : 'Modal bahan';
   if (c.materialCost === null) {
-    out.push(`${costLabel} belum diisi, jadi modal penuh belum bisa dihitung. Isi komposisi atau modal barang di menu ini.`);
+    out.push(`${costLabel} belum diisi, jadi modal penuh belum bisa dihitung. Isi komposisi atau modal barang di produk ini.`);
     return out;
   }
   out.push(`${costLabel} ${formatRp(c.materialCost)}.`);

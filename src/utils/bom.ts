@@ -5,7 +5,7 @@ import { RawMaterial } from '../types/models';
  * - Espresso 40 ml   = dibuat dari 13 g Biji Kopi
  * - Susu Creamer 1100 ml = dibuat dari 1000 ml Susu UHT + 100 g Creamer
  *
- * Bahan olahan tidak punya stok sendiri. Saat menu terjual, pemakaiannya "dipecah"
+ * Bahan olahan tidak punya stok sendiri. Saat produk terjual, pemakaiannya "dipecah"
  * ke bahan dasarnya secara proporsional, jadi stok yang terpotong adalah biji kopi,
  * susu UHT, dan creamer, dan modalnya ikut harga terbaru bahan dasar.
  */

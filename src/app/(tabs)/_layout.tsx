@@ -10,7 +10,7 @@ import { TAB_BAR_HEIGHT } from '../../theme/themeTokens';
 
 const TABS: { name: string; title: string; Icon: LucideIcon }[] = [
   { name: 'index', title: 'Kasir', Icon: ShoppingCart },
-  { name: 'menu', title: 'Menu', Icon: ClipboardList },
+  { name: 'menu', title: 'Produk', Icon: ClipboardList },
   { name: 'stok', title: 'Stok', Icon: Package },
   { name: 'keuangan', title: 'Keuangan', Icon: Wallet },
   { name: 'pengaturan', title: 'Pengaturan', Icon: Settings },
@@ -52,6 +52,8 @@ export default function TabsLayout() {
           paddingBottom: insets.bottom + 6,
           paddingTop: 6,
         },
+        // Saat keyboard muncul, bilah tab disembunyikan supaya tidak ikut naik dan menutupi kolom yang sedang diisi
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.textSecondary,
         tabBarActiveBackgroundColor: palette.bgAccentSoft,

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoState } from '../src/data/demoScenarios';
 import { Promo, SaleTransaction } from '../src/types/models';
-import { computeDiscount, describePromo, promoUsage, saleLineDiscounts, validatePromo } from '../src/utils/promo';
+import { combineDiscounts, computeDiscount, describePromo, discountRowLabel, itemDiscountAmount, promoUsage, saleLineDiscounts, validatePromo } from '../src/utils/promo';
 import { computeSakReportFor } from '../src/utils/report';
 
 const lines = [
@@ -69,7 +69,7 @@ test('nota lama tanpa bagian per baris dibagi menurut subtotal', () => {
 test('isian promo diperiksa', () => {
   assert.equal(validatePromo({ name: '', kind: 'persen', value: 10 }, false), 'Isi nama promo dulu');
   assert.equal(validatePromo({ name: 'A', kind: 'persen', value: 120 }, false), 'Diskon persen paling banyak 100');
-  assert.equal(validatePromo({ name: 'A', kind: 'rupiah', value: 5000 }, true), 'Pilih paling sedikit satu menu');
+  assert.equal(validatePromo({ name: 'A', kind: 'rupiah', value: 5000 }, true), 'Pilih paling sedikit satu produk');
   assert.equal(validatePromo({ name: 'A', kind: 'rupiah', value: 5000, itemIds: ['x'] }, true), null);
 });
 
@@ -102,5 +102,33 @@ test('laporan merinci potongan per promo dan per unit memakai bagian baris', () 
     assert.equal(a.totalDiscounts, b.totalDiscounts, 'unit lain tidak ikut menanggung diskon');
   }
   assert.deepEqual(promoUsage([sale], promo.id), { count: 1, total: disc });
-  assert.match(describePromo(promo, s.catalog), /10 persen, untuk semua menu/);
+  assert.match(describePromo(promo, s.catalog), /10 persen, untuk semua produk/);
+});
+
+test('diskon per produk: rupiah per barang dan persen, tidak melebihi harga', () => {
+  assert.equal(itemDiscountAmount({ catalogItemId: 'a', unitPrice: 20000, quantity: 2, itemDiscount: { kind: 'rupiah', value: 5000 } }), 10000);
+  assert.equal(itemDiscountAmount({ catalogItemId: 'a', unitPrice: 20000, quantity: 2, itemDiscount: { kind: 'persen', value: 25 } }), 10000);
+  assert.equal(itemDiscountAmount({ catalogItemId: 'a', unitPrice: 20000, quantity: 1, itemDiscount: { kind: 'rupiah', value: 50000 } }), 20000);
+  assert.equal(itemDiscountAmount({ catalogItemId: 'c', unitPrice: 0, quantity: 1, staffFree: true, itemDiscount: { kind: 'persen', value: 50 } }), 0);
+});
+
+test('diskon per produk lebih dulu, lalu diskon nota dari sisa harganya', () => {
+  const withItem = [{ ...lines[0], itemDiscount: { kind: 'rupiah' as const, value: 5000 } }, lines[1], lines[2]];
+  const onlyItem = combineDiscounts(withItem, null);
+  assert.equal(onlyItem.total, 10000);
+  assert.deepEqual(onlyItem.perLine, [10000, 0, 0]);
+  // Sisa harga 30.000 + 15.000 = 45.000; diskon nota 10 persen = 4.500
+  const both = combineDiscounts(withItem, { kind: 'persen', value: 10 });
+  assert.equal(both.itemTotal, 10000);
+  assert.equal(both.notaTotal, 4500);
+  assert.equal(both.total, 14500);
+  assert.deepEqual(both.perLine, [13000, 1500, 0]);
+  // Tanpa diskon per produk, hasilnya sama dengan diskon nota biasa
+  assert.deepEqual(combineDiscounts(lines, { kind: 'persen', value: 10 }).perLine, computeDiscount(lines, { kind: 'persen', value: 10 }).perLine);
+});
+
+test('tulisan diskon di struk tidak mengulang kata diskon', () => {
+  assert.equal(discountRowLabel('Promo Pelajar'), 'Diskon Promo Pelajar');
+  assert.equal(discountRowLabel('Diskon per produk'), 'Diskon per produk');
+  assert.equal(discountRowLabel(undefined), 'Diskon');
 });

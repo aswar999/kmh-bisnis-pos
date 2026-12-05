@@ -64,9 +64,9 @@ export function describeComposition(recipe: RecipeSop | undefined, materials: Ra
 
 interface MenuItemEditorProps {
   visible: boolean;
-  /** Menu yang diubah; null/undefined = menu baru */
+  /** Produk yang diubah; null/undefined = produk baru */
   item?: CatalogMenuItem | null;
-  /** Prefill komposisi dari resep lama yang belum punya menu */
+  /** Prefill komposisi dari resep lama yang belum punya produk */
   fromRecipe?: RecipeSop | null;
   onClose: () => void;
 }
@@ -112,7 +112,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [newMatComponents, setNewMatComponents] = useState<{ rawMaterialId: string; amountText: string }[]>([]);
   const [newMatYield, setNewMatYield] = useState('');
 
-  // Isi ulang form setiap kali lembar dibuka untuk menu/resep yang berbeda
+  // Isi ulang form setiap kali lembar dibuka untuk produk/resep yang berbeda
   // (pola "sesuaikan state saat prop berubah" dari dokumentasi React).
   const openKey = visible ? `${item?.id ?? ''}|${fromRecipe?.id ?? ''}` : null;
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -301,8 +301,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
 
   const handleSave = () => {
     if (!name.trim()) {
-      setFieldErr((e) => ({ ...e, name: 'Nama menu wajib diisi' }));
-      notify('Nama menu wajib diisi', 'error');
+      setFieldErr((e) => ({ ...e, name: 'Nama produk wajib diisi' }));
+      notify('Nama produk wajib diisi', 'error');
       return;
     }
     saveMenuItem({
@@ -327,20 +327,20 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       staffPrice: parseDecimalInput(staffPriceText) || undefined,
       staffFreePerShift: parseDecimalInput(staffFreeText) || undefined,
     });
-    notify(item ? `Menu ${name.trim()} diperbarui` : `Menu ${name.trim()} ditambahkan ke kasir`, 'success');
+    notify(item ? `Produk ${name.trim()} diperbarui` : `Produk ${name.trim()} ditambahkan ke kasir`, 'success');
     onClose();
   };
 
   const handleDelete = async () => {
     if (!item) return;
     const ok = await confirmAction(
-      'Hapus menu?',
-      `"${item.name}" akan dihapus dari daftar menu dan kasir. Riwayat penjualan lama tetap tersimpan.`,
-      'Hapus Menu'
+      'Hapus produk?',
+      `"${item.name}" akan dihapus dari daftar produk dan kasir. Riwayat penjualan lama tetap tersimpan.`,
+      'Hapus Produk'
     );
     if (!ok) return;
     deleteMenuItem(item.id);
-    notify(`Menu ${item.name} dihapus`, 'success');
+    notify(`Produk ${item.name} dihapus`, 'success');
     onClose();
   };
 
@@ -354,13 +354,13 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
         >
           <View style={[styles.rowBetween, { marginBottom: 12 }]}>
             <A11yText variant="title" isHeader style={{ flex: 1, marginRight: 8 }}>
-              {item ? 'Ubah Menu' : 'Tambah Menu Baru'}
+              {item ? 'Ubah Produk' : 'Tambah Produk Baru'}
             </A11yText>
             <A11yButton compact variant="outline" label="Tutup" onPress={onClose} />
           </View>
 
           <A11yField
-            label="Nama menu"
+            label="Nama produk"
             placeholder="mis. Es Kopi Susu"
             value={name}
             error={fieldErr.name}
@@ -393,7 +393,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           <A11yText variant="body" bold style={{ marginBottom: 6 }}>
             Jenis
           </A11yText>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Jenis menu">
+          <View accessibilityRole="radiogroup" accessibilityLabel="Jenis produk">
             {KIND_OPTIONS.map((opt) => (
               <A11yButton
                 key={opt.id}
@@ -568,7 +568,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               ) : (
                 <>
                   <A11yText variant="body" style={{ marginBottom: 8 }}>
-                    Tahukah Anda? Modal menu bukan hanya bahan. Ada juga bagian sewa, listrik, gaji, dan alat. Tanpa
+                    Tahukah Anda? Modal produk bukan hanya bahan. Ada juga bagian sewa, listrik, gaji, dan alat. Tanpa
                     itu, harga bisa terlihat untung padahal rugi.
                   </A11yText>
                   <A11yButton
@@ -645,7 +645,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
             />
             <A11yButton
               variant="primary"
-              label={item ? 'Simpan' : 'Tambahkan Menu'}
+              label={item ? 'Simpan' : 'Tambahkan Produk'}
               onPress={handleSave}
               style={{ flex: 1 }}
             />
@@ -653,7 +653,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           {item ? (
             <A11yButton
               variant="danger"
-              label="Hapus Menu Ini"
+              label="Hapus Produk Ini"
               onPress={handleDelete}
               style={{ marginTop: 16 }}
             />
@@ -747,7 +747,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                     </A11yText>
                     <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
                       Contoh Espresso: 13 gram Biji Kopi menghasilkan 40 ml. Stok yang terpotong saat
-                      menu terjual adalah bahan dasarnya.
+                      produk terjual adalah bahan dasarnya.
                     </A11yText>
                     <View style={styles.wrapRow}>
                       {state.materials

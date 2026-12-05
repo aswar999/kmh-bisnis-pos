@@ -17,7 +17,7 @@ export function hasStaffTerms(item: CatalogMenuItem | undefined): boolean {
   return Boolean(item && ((item.staffPrice || 0) > 0 || (item.staffFreePerShift || 0) > 0));
 }
 
-/** Jumlah jatah gratis yang sudah dipakai karyawan ini per menu, dalam shift ini atau hari ini. */
+/** Jumlah jatah gratis yang sudah dipakai karyawan ini per produk, dalam shift ini atau hari ini. */
 export function usedFreeAllowance(
   sales: SaleTransaction[],
   staffOperatorId: string,
@@ -39,7 +39,7 @@ export function usedFreeAllowance(
 
 export interface StaffPricingResult {
   lines: CartLine[];
-  /** Penjelasan per menu, untuk ditampilkan dan dibacakan. */
+  /** Penjelasan per produk, untuk ditampilkan dan dibacakan. */
   explanations: string[];
   /** Total potongan dibanding harga biasa (termasuk nilai jatah gratis). */
   savings: number;

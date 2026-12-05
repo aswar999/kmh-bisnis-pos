@@ -59,7 +59,7 @@ export const DEMO_SCENARIOS: { id: DemoScenario; group: DemoGroup; label: string
     id: 'produk',
     group: 'Usaha Produk',
     label: 'Produk Skala Kecil',
-    description: 'Kedai kopi dengan satu barista yang sudah untung: menu racikan dengan resep, bahan olahan seperti espresso, camilan titipan, dan bantuan usaha dari pemerintah. Ikut bazar tiga hari yang untung, dengan jatah kopi untuk barista.',
+    description: 'Kedai kopi dengan satu barista yang sudah untung: produk racikan dengan resep, bahan olahan seperti espresso, camilan titipan, dan bantuan usaha dari pemerintah. Ikut bazar tiga hari yang untung, dengan jatah kopi untuk barista.',
   },
   {
     id: 'produk_besar',

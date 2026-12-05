@@ -762,7 +762,7 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
                   onPress={async () => {
                     const ok = await confirmAction(
                       `Ganti dengan simulasi ${sc.label}?`,
-                      `${sc.description} Semua menu, stok, dan transaksi saat ini akan dihapus dan diganti data simulasi. Tindakan ini tidak bisa dibatalkan.`,
+                      `${sc.description} Semua produk, stok, dan transaksi saat ini akan dihapus dan diganti data simulasi. Tindakan ini tidak bisa dibatalkan.`,
                       'Hapus & Muat Simulasi'
                     );
                     if (!ok) return;
@@ -783,7 +783,7 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
             onPress={async () => {
               const ok = await confirmAction(
                 'Hapus semua data?',
-                'Semua menu, bahan, stok, dan transaksi akan dihapus. Nama usaha tetap. Tindakan ini tidak bisa dibatalkan.',
+                'Semua produk, bahan, stok, dan transaksi akan dihapus. Nama usaha tetap. Tindakan ini tidak bisa dibatalkan.',
                 'Hapus Semua'
               );
               if (!ok) return;

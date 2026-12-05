@@ -1,5 +1,6 @@
 import { PrinterSettings, SaleTransaction } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from './formatters';
+import { discountRowLabel } from './promo';
 
 /** Tanggal ambil pesanan di struk: tanggal tetap, bukan "besok", karena struk dibaca belakangan. */
 function dueLabel(sale: { dueAt?: string; dueTime?: string }): string {
@@ -87,7 +88,7 @@ export function buildPlainReceiptText(
   lines.push(sep);
   if (sale.discountAmount > 0) {
     lines.push(padLeftRight('Subtotal', `Rp${formatAngka(sale.subtotal)}`, width));
-    lines.push(padLeftRight(sale.discountLabel ? `Diskon ${sale.discountLabel}` : 'Diskon', `-Rp${formatAngka(sale.discountAmount)}`, width));
+    lines.push(padLeftRight(discountRowLabel(sale.discountLabel), `-Rp${formatAngka(sale.discountAmount)}`, width));
   }
   lines.push(padLeftRight('TOTAL', `Rp${formatAngka(sale.totalAmount)}`, width));
   lines.push(padLeftRight('Metode', labelMetodeBayar(sale.paymentMethod), width));
@@ -243,7 +244,7 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
   out.push('');
   if (sale.discountAmount > 0) {
     out.push(`Subtotal: ${rp(sale.subtotal)}`);
-    out.push(`${sale.discountLabel ? `Diskon ${sale.discountLabel}` : 'Diskon'}: ${rp(sale.discountAmount)}`);
+    out.push(`${discountRowLabel(sale.discountLabel)}: ${rp(sale.discountAmount)}`);
   }
   out.push(`*Total: ${rp(sale.totalAmount)}*`);
   out.push(`Dibayar dengan ${labelMetodeBayar(sale.paymentMethod)}: ${rp(sale.amountPaid)}`);

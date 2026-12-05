@@ -4,7 +4,7 @@ import { Modal, ScrollView, View } from 'react-native';
 import { A11yButton, A11ySheetBackdrop, A11yText, useAccessibleTheme } from './A11yPrimitives';
 
 /**
- * Penjelasan modal penuh satu menu ("Kenapa rugi?"). Satu kalimat per baris, dibaca TalkBack
+ * Penjelasan modal penuh satu produk ("Kenapa rugi?"). Satu kalimat per baris, dibaca TalkBack
  * berurutan dari atas, sama dengan urutan cara menghitungnya.
  */
 export const CostExplainSheet: React.FC<{

@@ -11,7 +11,7 @@ import { isIntermediateMaterial } from './bom';
  * Produksi hanya memindahkan nilai persediaan: bahan berkurang, hasil produksi bertambah dengan
  * modal yang sama. Tidak ada laba atau rugi sampai barangnya terjual atau terbuang.
  *
- * Saat menu per gelas terjual, stok racikan dipakai dulu. Kekurangannya dianggap diracik di
+ * Saat produk per gelas terjual, stok racikan dipakai dulu. Kekurangannya dianggap diracik di
  * tempat, jadi dipotong dari bahan dasarnya.
  */
 
@@ -249,7 +249,7 @@ export function applyProduction(
 /**
  * Modal resep di nota disamakan dengan nilai bahan yang benar-benar terpotong, supaya laba dan
  * nilai persediaan selalu cocok (misalnya bila racikan diambil dari stok produksi kemarin).
- * Dibagi ke baris menu racikan sebanding taksiran modalnya; sisa pembulatan ke baris terakhir.
+ * Dibagi ke baris produk racikan sebanding taksiran modalnya; sisa pembulatan ke baris terakhir.
  */
 export function allocateRecipeHpp<T extends Pick<SaleLineRecord, 'catalogItemId' | 'quantity' | 'totalHpp' | 'effectiveUnitHpp' | 'hppKnown'>>(
   lines: T[],

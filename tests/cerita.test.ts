@@ -95,7 +95,7 @@ class Usaha {
     const id = this.makeId('cat');
     this.commit(
       (s) => applySaveMenuItem(s, { unitId: 'unit-utama', unitLabel: 'porsi', finishedStock: 0, manualHpp: 0, ...d }, id, this.ctx()),
-      'Stok diubah lewat Ubah Menu'
+      'Stok diubah lewat Ubah Produk'
     );
     return id;
   }

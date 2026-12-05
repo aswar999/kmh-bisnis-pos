@@ -84,8 +84,8 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
 
             {targets.length === 0 ? (
               <A11yText style={{ marginBottom: 12 }}>
-                Belum ada yang bisa diproduksi. Buat dulu bahan olahan di menu Stok, misalnya Susu Cream dari susu UHT dan
-                creamer. Atau isi bahan per satu botol di menu barang jadi buatan sendiri.
+                Belum ada yang bisa diproduksi. Buat dulu bahan olahan di tab Stok, misalnya Susu Cream dari susu UHT dan
+                creamer. Atau isi bahan per satu botol di produk berjenis barang jadi buatan sendiri.
               </A11yText>
             ) : (
               <A11yChoice<string>

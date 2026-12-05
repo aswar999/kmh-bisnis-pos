@@ -1,5 +1,20 @@
 # Catatan Rilis PeKa
 
+## Versi 1.5.1
+
+Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak lagi tertutup keyboard.
+
+### Kasir
+
+- Diskon bisa diberikan untuk satu produk saja, dalam rupiah per barang atau persen. Buka Pilihan pada produk di keranjang, lalu pilih Beri diskon produk ini. Diskon nota atau promo tetap bisa dipakai bersamaan, dan dihitung dari harga setelah diskon produk.
+- Diskon rupiah yang diketik dengan titik, misalnya 5.000, kini dibaca lima ribu rupiah.
+- Jendela Buka Shift, Tutup Shift, dan pengaturan produk di keranjang bisa digulir, jadi kolom paling atas tetap terlihat saat keyboard muncul atau huruf diperbesar.
+- Bilah tab di bawah disembunyikan saat keyboard muncul, supaya tidak menutupi kolom yang sedang diisi.
+
+### Istilah
+
+- Tab Menu kini bernama Produk, karena PeKa dipakai untuk berbagai usaha, bukan hanya makanan dan minuman.
+
 ## Versi 1.5.0
 
 Diskon dan promo, pengingat di HP, dan pencatatan yang lebih luwes untuk kejadian yang tidak berurutan.

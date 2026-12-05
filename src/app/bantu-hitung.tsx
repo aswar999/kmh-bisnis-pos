@@ -26,7 +26,7 @@ const TOOLS: { href: Href; title: string; description: string; Icon: LucideIcon 
   {
     href: '/biaya-lain',
     title: 'Biaya Lain dan Modal Penuh',
-    description: 'Sewa, listrik, dan gaji dibagi ke tiap menu, ditambah titik impas usaha',
+    description: 'Sewa, listrik, dan gaji dibagi ke tiap produk, ditambah titik impas usaha',
     Icon: Calculator,
   },
 ];

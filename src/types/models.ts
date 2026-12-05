@@ -191,6 +191,13 @@ export interface CartLine {
   listPrice?: number;
   /** Jatah gratis karyawan: bukan penjualan; modalnya dicatat sebagai biaya karyawan. */
   staffFree?: boolean;
+  /** Diskon khusus produk ini, diatur kasir lewat Pilihan di keranjang. Rupiah berarti per satu barang. */
+  itemDiscount?: ItemDiscount;
+}
+
+export interface ItemDiscount {
+  kind: 'rupiah' | 'persen';
+  value: number;
 }
 
 export interface SaleLineRecord extends CartLine {

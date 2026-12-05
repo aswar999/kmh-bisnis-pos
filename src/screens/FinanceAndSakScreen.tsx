@@ -539,7 +539,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
             {report.hasEstimatedOrUnsetHpp ? (
               <A11yText variant="caption" color={palette.warnText} style={{ marginTop: 4 }}>
-                Catatan: sebagian barang yang terjual belum punya modal (tercatat Rp 0). Isi resep atau modal per barang di tab Menu supaya laba lebih tepat.
+                Catatan: sebagian barang yang terjual belum punya modal (tercatat Rp 0). Isi resep atau modal per barang di tab Produk supaya laba lebih tepat.
               </A11yText>
             ) : null}
           </A11yCard>
@@ -1226,7 +1226,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 />
                 {oneOff ? (
                   <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: -8, marginBottom: 12 }}>
-                    Tetap mengurangi laba bulan ini, tapi tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain, jadi modal penuh menu tidak ikut naik.
+                    Tetap mengurangi laba bulan ini, tapi tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain, jadi modal penuh produk tidak ikut naik.
                   </A11yText>
                 ) : null}
               </>

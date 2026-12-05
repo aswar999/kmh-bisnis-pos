@@ -204,13 +204,13 @@ const PromoForm: React.FC<{ promo: Promo | null; onClose: () => void; onSave: (p
               value={scope}
               onChange={setScope}
               options={[
-                { value: 'semua', label: 'Semua menu' },
-                { value: 'pilih', label: 'Menu tertentu' },
+                { value: 'semua', label: 'Semua produk' },
+                { value: 'pilih', label: 'Produk tertentu' },
               ]}
             />
             {scope === 'pilih' ? (
               <View style={{ marginBottom: 12 }}>
-                {items.length === 0 ? <A11yText>Belum ada menu. Tambahkan menu dulu di tab Menu.</A11yText> : null}
+                {items.length === 0 ? <A11yText>Belum ada produk. Tambahkan produk dulu di tab Produk.</A11yText> : null}
                 {items.map((c) => (
                   <A11ySwitchRow
                     key={c.id}

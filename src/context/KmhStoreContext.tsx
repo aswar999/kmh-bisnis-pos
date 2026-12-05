@@ -128,7 +128,7 @@ interface KmhContextValue {
   recordStockOpnameAdjustment: (rawMaterialId: string, actualBasecampQty: number, actualBoothQty: number, reason: string) => void;
   addRawMaterial: (mat: Omit<RawMaterial, 'id'>) => string;
   addSupplier: (sup: Omit<Supplier, 'id'>) => void;
-  // Resep & Katalog Menu (HPP Fleksibel)
+  // Resep & Katalog Produk (HPP Fleksibel)
   addOrUpdateRecipe: (recipe: RecipeSop) => void;
   updateCatalogItemPricing: (
     itemId: string,
@@ -185,7 +185,7 @@ interface KmhContextValue {
   recordEventPayout: (eventName: string, walletId: string, rows: { name: string; amount: number }[], recordedBy: string) => void;
   addBusinessUnit: (name: string, type: BusinessUnitType) => string;
   renameBusinessUnit: (unitId: string, name: string) => void;
-  // Menu + komposisi bahan (resep sederhana) dalam satu langkah
+  // Produk + komposisi bahan (resep sederhana) dalam satu langkah
   saveMenuItem: (draft: MenuItemDraft) => string;
   deleteMenuItem: (itemId: string) => void;
 }
@@ -490,7 +490,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       commitState(
         (prev) => applyCatalogPricing(prev, itemId, sellingPrice, hppMode, manualHpp, finishedStock),
         true,
-        'Stok diubah lewat Ubah Menu'
+        'Stok diubah lewat Ubah Produk'
       );
     },
     [commitState]
@@ -783,12 +783,12 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
-  /** Menyimpan menu jual beserta komposisi bahannya sekaligus (lihat applySaveMenuItem). */
+  /** Menyimpan produk jual beserta komposisi bahannya sekaligus (lihat applySaveMenuItem). */
   const saveMenuItem = useCallback(
     (draft: MenuItemDraft): string => {
       const itemId = draft.id || makeUid('cat');
       const ctx = { nowIso: new Date().toISOString(), makeId: makeUid };
-      commitState((prev) => applySaveMenuItem(prev, draft, itemId, ctx), true, 'Stok diubah lewat Ubah Menu');
+      commitState((prev) => applySaveMenuItem(prev, draft, itemId, ctx), true, 'Stok diubah lewat Ubah Produk');
       return itemId;
     },
     [commitState]

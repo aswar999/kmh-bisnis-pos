@@ -91,8 +91,8 @@ export const BusinessSetupScreen: React.FC = () => {
               Ingin mencoba dulu?
             </A11yText>
             <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 10 }}>
-              Pilih simulasi yang paling mirip usaha Anda. Isinya menu, stok, dan transaksi beberapa
-              hari terakhir. Bisa dikosongkan kapan saja dari menu Pengaturan.
+              Pilih simulasi yang paling mirip usaha Anda. Isinya produk, stok, dan transaksi beberapa
+              hari terakhir. Bisa dikosongkan kapan saja dari tab Pengaturan.
             </A11yText>
             {DEMO_GROUPS.map((group) => (
               <View key={group} style={{ marginBottom: 6 }}>
