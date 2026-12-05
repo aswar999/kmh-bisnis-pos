@@ -176,6 +176,13 @@ export interface CatalogMenuItem {
   minQty?: number;
   /** Harga jual per kemasan untuk barang jadi, mis. air mineral per dus isi 24 seharga Rp85.000. */
   sellPacks?: SellPack[];
+  /**
+   * Pilihan produk, mis. Permintaan: kurang gula, tanpa es. Untuk sekarang hanya pilihan tanpa harga
+   * dan tanpa bahan (catatan cepat); bentuknya sudah siap untuk ukuran, tambahan, dan durasi.
+   */
+  optionGroups?: OptionGroup[];
+  /** Biaya lain, mis. ongkos jalan atau ongkos kirim: jasa tanpa stok, tampil lewat Tambah Biaya Lain, bukan di daftar produk. */
+  feeItem?: boolean;
   /** Harga tetap untuk karyawan. Kosong = tidak ada harga karyawan. */
   staffPrice?: number;
   /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */
@@ -212,6 +219,31 @@ export interface CartLine {
   /** Dijual per kemasan: quantity dihitung dalam kemasan, stok berkurang quantity x packContains. */
   packName?: string;
   packContains?: number;
+  /** Pilihan produk yang dipilih kasir, mis. kurang gula. */
+  options?: ChosenOption[];
+}
+
+export interface ProductOption {
+  id: string;
+  name: string;
+  /** Perubahan harga per satuan. Untuk sekarang selalu 0 (catatan cepat). */
+  priceDelta: number;
+}
+
+export interface OptionGroup {
+  id: string;
+  name: string;
+  /** Boleh memilih beberapa (permintaan, tambahan) atau hanya satu (ukuran, durasi). */
+  multi: boolean;
+  required: boolean;
+  options: ProductOption[];
+}
+
+/** Pilihan yang dipilih untuk satu baris nota. Disimpan apa adanya, supaya nota lama tetap benar bila menu diubah. */
+export interface ChosenOption {
+  group: string;
+  name: string;
+  priceDelta: number;
 }
 
 export interface SellPack {
@@ -585,4 +617,9 @@ export interface OverheadSettings {
 /** Jumlah dalam satuan barang: baris per kemasan dikali isinya. */
 export function lineBaseQty(l: Pick<CartLine, 'quantity' | 'packContains'>): number {
   return l.quantity * (l.packContains && l.packContains > 0 ? l.packContains : 1);
+}
+
+/** Pilihan baris nota sebagai teks, mis. "kurang gula, tanpa es". Kosong bila tidak ada. */
+export function lineOptionsText(l: Pick<CartLine, 'options'>): string {
+  return (l.options || []).map((o) => o.name).join(', ');
 }

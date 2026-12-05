@@ -1,4 +1,4 @@
-import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, RecipeSop, SellPack, StockMutation } from '../../types/models';
+import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, OptionGroup, RecipeSop, SellPack, StockMutation } from '../../types/models';
 import { actorName } from '../../utils/defaults';
 import { resolveMenuItemHppAndRecommendation } from '../../utils/formatters';
 import { OpCtx } from './types';
@@ -19,6 +19,8 @@ export interface MenuItemDraft {
   durationMinutes?: number; // lama pengerjaan jasa, untuk membagi biaya lain
   minQty?: number; // jumlah paling sedikit yang ditagih, mis. laundry minimal 3 kg
   sellPacks?: SellPack[]; // harga jual per kemasan, khusus barang jadi
+  optionGroups?: OptionGroup[]; // pilihan produk, mis. permintaan kurang gula
+  feeItem?: boolean; // biaya lain, mis. ongkos jalan
   staffPrice?: number; // harga tetap untuk karyawan
   staffFreePerShift?: number; // jatah gratis karyawan per shift
 }
@@ -124,6 +126,11 @@ export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemI
     active: draft.active ?? existing?.active ?? true,
     durationMinutes: draft.kind === 'jasa_layanan' && (draft.durationMinutes || 0) > 0 ? Math.round(draft.durationMinutes as number) : undefined,
     minQty: (draft.minQty || 0) > 0 ? Math.round((draft.minQty as number) * 100) / 100 : undefined,
+    // Pilihan tanpa nama dibuang; kelompok tanpa pilihan juga. Harga dan bahan pilihan belum dipakai.
+    optionGroups: (draft.optionGroups ?? existing?.optionGroups ?? [])
+      .map((g) => ({ ...g, name: g.name.trim(), options: g.options.filter((o) => o.name.trim()).map((o) => ({ ...o, name: o.name.trim(), priceDelta: 0 })) }))
+      .filter((g) => g.name && g.options.length > 0),
+    feeItem: draft.feeItem ?? existing?.feeItem ?? undefined,
     sellPacks:
       draft.kind === 'barang_jadi'
         ? (draft.sellPacks || []).filter((p) => p.name.trim() && p.contains > 0 && p.price > 0).map((p) => ({ ...p, name: p.name.trim() }))

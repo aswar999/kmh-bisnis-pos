@@ -210,6 +210,8 @@ interface KmhContextValue {
   renameBusinessUnit: (unitId: string, name: string) => void;
   // Produk + komposisi bahan (resep sederhana) dalam satu langkah
   saveMenuItem: (draft: MenuItemDraft) => string;
+  /** Produk terbaru dari data yang sudah tersimpan, juga yang baru dibuat sebelum layar digambar ulang. */
+  peekCatalogItem: (id: string) => CatalogMenuItem | undefined;
   deleteMenuItem: (itemId: string) => void;
 }
 
@@ -900,6 +902,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   /** Menyimpan produk jual beserta komposisi bahannya sekaligus (lihat applySaveMenuItem). */
+  const peekCatalogItem = useCallback((id: string) => stateRef.current.catalog.find((c) => c.id === id), []);
+
   const saveMenuItem = useCallback(
     (draft: MenuItemDraft): string => {
       const itemId = draft.id || makeUid('cat');
@@ -979,6 +983,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addBusinessUnit,
       renameBusinessUnit,
       saveMenuItem,
+      peekCatalogItem,
       deleteMenuItem,
     }),
     [
@@ -1042,6 +1047,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addBusinessUnit,
       renameBusinessUnit,
       saveMenuItem,
+      peekCatalogItem,
       deleteMenuItem,
     ]
   );

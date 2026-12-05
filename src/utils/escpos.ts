@@ -1,4 +1,4 @@
-import { PrinterSettings, SaleTransaction } from '../types/models';
+import { lineOptionsText, PrinterSettings, SaleTransaction } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from './formatters';
 import { discountRowLabel } from './promo';
 
@@ -95,6 +95,9 @@ export function buildPlainReceiptText(
     if (staffLineTag(item)) lines.push(`  ${staffLineTag(item)}`.slice(0, width));
     if (showWorker(item)) {
       lines.push(`  Dikerjakan: ${item.operatorName}`.slice(0, width));
+    }
+    if (lineOptionsText(item)) {
+      lines.push(`  ${lineOptionsText(item)}`.slice(0, width));
     }
     if (item.note) {
       lines.push(`  Catatan: ${item.note}`.slice(0, width));
@@ -255,6 +258,7 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
     let line = `${i + 1}. ${l.name}, ${formatAngka(l.quantity)} ${l.unitLabel} kali ${rp(l.unitPrice)}, jumlah ${rp(l.subtotal)}`;
     if (staffLineTag(l)) line += `, ${staffLineTag(l).toLowerCase()}`;
     if (showWorker(l)) line += `, dikerjakan oleh ${l.operatorName}`;
+    if (lineOptionsText(l)) line += `, ${lineOptionsText(l)}`;
     if (l.note) line += `, catatan: ${l.note}`;
     out.push(line);
   });

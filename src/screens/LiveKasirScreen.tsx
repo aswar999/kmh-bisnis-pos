@@ -19,7 +19,7 @@ import {
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
 import { eventRunningToday, listPlaces, parseDayInput, placeKind } from '../utils/eventShare';
 import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
-import { CartLine, CatalogMenuItem, lineBaseQty, PaymentMethod, SaleLineRecord, SaleTransaction } from '../types/models';
+import { CartLine, CatalogMenuItem, ChosenOption, lineBaseQty, lineOptionsText, PaymentMethod, SaleLineRecord, SaleTransaction } from '../types/models';
 import {
   formatAngka,
   formatRp,
@@ -28,6 +28,7 @@ import {
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
 import { formatQty, isMeasureUnit } from '../utils/units';
+import { FeeSheet } from '../components/FeeSheet';
 import { estimatePortions, newShortages, PortionEstimate } from '../utils/ledgerOps';
 
 import { combineDiscounts, computeDiscount, describePromo, DiscountSpec, itemDiscountAmount, specFromPromo } from '../utils/promo';
@@ -62,6 +63,7 @@ export const LiveKasirScreen: React.FC = () => {
     openNewShift,
     closeActiveShift,
     addPlannedEvent,
+    peekCatalogItem,
   } = useKmhStore();
   const router = useRouter();
   // Mode pesanan dari tombol Buat Pesanan di layar Pesanan: setiap nota dicatat sebagai pesanan.
@@ -81,6 +83,7 @@ export const LiveKasirScreen: React.FC = () => {
   // Modal pengaturan item di keranjang (pilih terapis/barista & catatan pesanan)
   const [editingCartItemId, setEditingCartItemId] = useState<string | null>(null);
   const [itemNoteDraft, setItemNoteDraft] = useState<string>('');
+  const [itemOptsDraft, setItemOptsDraft] = useState<ChosenOption[]>([]);
   const [itemOperatorIdDraft, setItemOperatorIdDraft] = useState<string>('');
   // Diskon khusus produk ini: tanpa diskon, rupiah per barang, atau persen
   const [itemDiscKindDraft, setItemDiscKindDraft] = useState<'none' | 'rupiah' | 'persen'>('none');
@@ -91,6 +94,7 @@ export const LiveKasirScreen: React.FC = () => {
   /** Penjualan yang lupa dicatat: hari ini, kemarin, atau tanggal lain. */
   const [saleDay, setSaleDay] = useState<'0' | '1' | 'lain'>('0');
   const [saleDateText, setSaleDateText] = useState('');
+  const [feeOpen, setFeeOpen] = useState(false);
   const [itemDiscValueDraft, setItemDiscValueDraft] = useState<string>('');
   const [itemDiscErr, setItemDiscErr] = useState('');
 
@@ -156,7 +160,8 @@ export const LiveKasirScreen: React.FC = () => {
   const filteredMenu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return state.catalog.filter((item) => {
-      if (!item.active) return false;
+      // Biaya lain ditambahkan lewat Tambah Biaya Lain di jendela bayar, bukan dari daftar produk.
+      if (!item.active || item.feeItem) return false;
       if (unitFilter !== 'all' && item.unitId !== unitFilter) return false;
       if (!q) return true;
       return (
@@ -329,6 +334,7 @@ export const LiveKasirScreen: React.FC = () => {
     setEditingCartItemId(line.catalogItemId);
     setItemQtyDraft(askQty ? '' : String(line.quantity).replace('.', ','));
     setItemPackDraft(line.packName || '');
+    setItemOptsDraft(line.options || []);
     setItemQtyErr('');
     setItemNoteDraft(line.note || '');
     setItemOperatorIdDraft(line.operatorId || '');
@@ -388,6 +394,8 @@ export const LiveKasirScreen: React.FC = () => {
           : {
               ...l,
               quantity: billedQty,
+              // Permintaan cepat: tanpa harga dan tanpa bahan, jadi harga, stok, dan modal tidak berubah.
+              options: itemOptsDraft.length ? itemOptsDraft.map((o) => ({ ...o, priceDelta: 0 })) : undefined,
               // Per kemasan: harga dan modal per kemasan; stok berkurang sebanyak isinya.
               ...(catItem && !l.staffFree && !l.listPrice
                 ? pack
@@ -657,7 +665,8 @@ export const LiveKasirScreen: React.FC = () => {
 
   const lastRecordedSale = state.sales[0] || null;
   /** Jasa dengan bagi hasil perlu tahu siapa yang mengerjakan. */
-  const needsWorker = (item: CatalogMenuItem) => item.kind === 'jasa_layanan' || item.operatorSharePercent > 0;
+  const needsWorker = (item: CatalogMenuItem) =>
+    item.feeItem ? item.operatorSharePercent > 0 : item.kind === 'jasa_layanan' || item.operatorSharePercent > 0;
   /** Tindakan untuk barang di keranjang: dipakai tombol Pilihan dan jalan pintas, supaya selalu sama. */
   const lineActions = (item: CatalogMenuItem, inCart: CartLine | undefined): ItemAction[] =>
     inCart
@@ -667,7 +676,11 @@ export const LiveKasirScreen: React.FC = () => {
           { key: 'diskon', label: inCart.itemDiscount ? 'Ubah diskon produk ini' : 'Beri diskon produk ini', onPress: () => openLineDetailModal(inCart) },
           {
             key: 'petugas',
-            label: needsWorker(item) ? 'Atur petugas dan catatan' : 'Tulis catatan',
+            label: needsWorker(item)
+              ? 'Atur petugas dan catatan'
+              : item.optionGroups?.some((g) => g.options.length > 0)
+              ? 'Pilih permintaan dan catatan'
+              : 'Tulis catatan',
             onPress: () => openLineDetailModal(inCart),
           },
           { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
@@ -882,7 +895,7 @@ export const LiveKasirScreen: React.FC = () => {
                 accessibilityRole="button"
                 accessibilityLabel={`${item.name}, harga ${formatRpLisan(item.sellingPrice)}${
                   stockText(item, true)
-                }${qty > 0 ? `, di keranjang ${formatAngka(qty)} ${item.unitLabel}` : ''}${
+                }${qty > 0 ? `, di keranjang ${formatAngka(qty)} ${item.unitLabel}` : ''}${inCart && lineOptionsText(inCart) ? `, ${lineOptionsText(inCart)}` : ''}${
                   inCart && needsWorker(item) && inCart.operatorName ? `, dikerjakan ${inCart.operatorName}` : ''
                 }${inCart?.itemDiscount ? `, diskon ${formatRpLisan(itemDiscountAmount(inCart))}` : ''}`}
                 accessibilityHint={
@@ -1040,6 +1053,17 @@ export const LiveKasirScreen: React.FC = () => {
         </View>
       </View>
 
+      <FeeSheet
+        visible={feeOpen}
+        onClose={() => setFeeOpen(false)}
+        onAdd={(id) => {
+          // Biaya yang baru dibuat sudah tersimpan, walau layar belum digambar ulang.
+          const fee = peekCatalogItem(id);
+          setFeeOpen(false);
+          if (fee) handleAddOne(fee);
+        }}
+      />
+
       {/* MODAL PILIH PETUGAS (BARISTA / TERAPIS) & CATATAN PESANAN */}
       <Modal
         visible={Boolean(editingCartItemId)}
@@ -1139,6 +1163,38 @@ export const LiveKasirScreen: React.FC = () => {
               ))}
             </View>
 
+            {(editingItem?.optionGroups || []).map((g) => (
+              <View key={g.id} style={{ marginBottom: 12 }}>
+                <A11yText variant="body" bold style={{ marginBottom: 6 }}>
+                  {g.name}
+                </A11yText>
+                <View style={styles.wrapRow}>
+                  {g.options.map((o) => {
+                    const on = itemOptsDraft.some((x) => x.group === g.name && x.name === o.name);
+                    return (
+                      <A11yButton
+                        key={o.id}
+                        compact
+                        variant="secondary"
+                        role={g.multi ? 'checkbox' : 'radio'}
+                        selected={on}
+                        label={o.name}
+                        onPress={() =>
+                          setItemOptsDraft((prev) => {
+                            const others = g.multi ? prev : prev.filter((x) => x.group !== g.name);
+                            return on
+                              ? prev.filter((x) => !(x.group === g.name && x.name === o.name))
+                              : [...others, { group: g.name, name: o.name, priceDelta: 0 }];
+                          })
+                        }
+                        style={{ marginRight: 8, marginBottom: 8 }}
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
+
             <A11yField
               label="Catatan Khusus Pelanggan (Opsional)"
               placeholder="Contoh: Less sugar, es sedikit, fokus pundak..."
@@ -1233,6 +1289,14 @@ export const LiveKasirScreen: React.FC = () => {
               ) : null}
             </View>
           ) : null}
+
+          <A11yButton
+            variant="secondary"
+            label="Tambah Biaya Lain"
+            accessibilityHint="Ongkos jalan, ongkos kirim, atau biaya bungkus, sebagai baris sendiri di struk"
+            onPress={() => setFeeOpen(true)}
+            style={{ marginBottom: 12 }}
+          />
 
           <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
             1. Pilih Metode Pembayaran

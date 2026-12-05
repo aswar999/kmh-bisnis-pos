@@ -858,3 +858,38 @@ test('perkiraan porsi data contoh kedai kopi memakai bahan dasar espresso', () =
   assert.ok(e.count > 0, `espresso kosong dipecah ke biji kopi, dapat ${e.count}`);
   assert.ok(e.limiting.length > 0);
 });
+
+// Pilihan Produk dan Biaya Lain: tidak boleh mengubah harga, stok, modal, atau neraca secara diam-diam.
+test('permintaan cepat tidak mengubah harga, stok bahan, dan modal', () => {
+  const u = new Usaha('Uji permintaan');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
+  const gula = u.bahan({ name: 'Gula', purchaseUnit: 'kg', recipeUnit: 'gram', conversionFactor: 1000, packPrice: 15_000 });
+  u.commit((s) => applyRestockMaterial(s, { rawMaterialId: gula, packCount: 1, pricePerPack: 15_000, destination: 'booth', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Toko', recordedBy: 'Uji' }, u.ctx()));
+  const teh = u.menu({
+    name: 'Es teh', kind: 'racikan_resep', sellingPrice: 5_000, operatorSharePercent: 0, ingredients: [{ rawMaterialId: gula, amount: 20 }],
+    optionGroups: [{ id: 'permintaan', name: 'Permintaan', multi: true, required: false, options: [{ id: 'o1', name: 'Kurang gula', priceDelta: 999 }, { id: 'o2', name: ' ', priceDelta: 0 }] }],
+  });
+  const item = u.s.catalog.find((c) => c.id === teh)!;
+  assert.deepEqual(item.optionGroups![0].options.map((o) => [o.name, o.priceDelta]), [['Kurang gula', 0]], 'harga pilihan dipaksa 0, pilihan kosong dibuang');
+  const polos = u.jual([u.baris(teh, 2)], { paymentMethod: 'tunai' });
+  const stokPolos = u.stok(gula);
+  const pakai = u.jual([{ ...u.baris(teh, 2), options: [{ group: 'Permintaan', name: 'Kurang gula', priceDelta: 0 }] }], { paymentMethod: 'tunai' });
+  assert.equal(pakai.totalAmount, polos.totalAmount);
+  assert.equal(pakai.totalHpp, polos.totalHpp);
+  assert.equal(stokPolos - u.stok(gula), 40, 'bahan terpotong sama seperti tanpa permintaan');
+  assert.equal(pakai.lines[0].options![0].name, 'Kurang gula', 'tersimpan di nota');
+  neracaCocok(u);
+});
+
+test('biaya lain tercatat sebagai pendapatan jasa tanpa stok dan tanpa modal, bagi hasil sesuai pilihan', () => {
+  const u = new Usaha('Uji ongkos');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
+  const ongkos = u.menu({ name: 'Ongkos jalan', kind: 'jasa_layanan', unitLabel: 'kali', sellingPrice: 10_000, operatorSharePercent: 100, ingredients: [], feeItem: true });
+  assert.equal(u.s.catalog.find((c) => c.id === ongkos)!.feeItem, true);
+  const sale = u.jual([u.baris(ongkos, 1)], { paymentMethod: 'tunai' });
+  assert.equal(sale.totalAmount, 10_000);
+  assert.equal(sale.totalHpp, 0);
+  assert.equal(sale.lines[0].operatorShareAmount, 10_000, 'ongkos jalan untuk terapis');
+  assert.equal(u.s.stockMutations.filter((m) => m.referenceId === sale.id).length, 0, 'tidak ada mutasi stok');
+  neracaCocok(u);
+});

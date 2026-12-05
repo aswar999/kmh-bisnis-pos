@@ -44,6 +44,11 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
 - Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
+### Biaya lain dan permintaan cepat
+
+- Jendela bayar punya tombol Tambah Biaya Lain, untuk ongkos jalan, ongkos kirim, atau biaya bungkus. Biaya baru cukup diisi nama, harga, dan apakah uangnya untuk usaha atau dibagi ke petugas, lalu lain kali tinggal dipilih. Biaya lain tercatat sebagai baris sendiri di struk dan laporan, tanpa stok dan tanpa modal, dan tidak muncul di daftar produk Kasir.
+- Ubah Produk punya Permintaan cepat, misalnya kurang gula, kurang es, atau tanpa es. Di keranjang, kasir tinggal memilihnya lewat Pilihan, tanpa mengetik. Permintaan tercetak di struk dan tampil di Riwayat Nota dan Pesanan. Harga, stok, dan modal tidak berubah.
+
 ### Jumlah yang bisa diketik di Kasir
 
 - Jumlah produk di keranjang bisa diketik lewat Pilihan, Ketik jumlah. Tidak perlu lagi mengetuk tambah 24 kali untuk 25 porsi.

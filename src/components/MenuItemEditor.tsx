@@ -24,6 +24,9 @@ import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from
 import { baseUnitName, convertQtyText, formatQty, isMeasureUnit, toBaseQty } from '../utils/units';
 import { UnitQtyField } from './UnitQtyField';
 
+/** Kelompok pilihan untuk permintaan cepat (kurang gula, tanpa es). */
+const REQUEST_GROUP_ID = 'permintaan';
+
 /** Jumlah bahan dalam satuan dasar, dari angka dan satuan yang diketik. */
 const rowAmount = (mat: RawMaterial, r: { amountText: string; unit?: string }) =>
   toBaseQty(mat, parseDecimalInput(r.amountText), r.unit || baseUnitName(mat));
@@ -96,6 +99,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [durationText, setDurationText] = useState('');
   const [minQtyText, setMinQtyText] = useState('');
   const [packRows, setPackRows] = useState<{ key: string; name: string; contains: string; price: string }[]>([]);
+  /** Permintaan cepat, mis. kurang gula: dipilih kasir tanpa mengetik, tanpa mengubah harga. */
+  const [requestRows, setRequestRows] = useState<{ key: string; name: string }[]>([]);
   const [kind, setKind] = useState<CatalogItemKind>('racikan_resep');
   const [unitId, setUnitId] = useState('');
   const [unitLabel, setUnitLabel] = useState('porsi');
@@ -147,6 +152,9 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
     setMinQtyText(item?.minQty ? String(item.minQty).replace('.', ',') : '');
     setPackRows((item?.sellPacks || []).map((p) => ({ key: makeUid('pk'), name: p.name, contains: String(p.contains), price: String(p.price) })));
+    setRequestRows(
+      (item?.optionGroups?.find((g) => g.id === REQUEST_GROUP_ID)?.options || []).map((o) => ({ key: o.id, name: o.name }))
+    );
     setStaffPriceText(item?.staffPrice ? String(item.staffPrice) : '');
     setStaffFreeText(item?.staffFreePerShift ? String(item.staffFreePerShift) : '');
     setActive(item?.active ?? true);
@@ -337,6 +345,17 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       active,
       durationMinutes: kind === 'jasa_layanan' ? parseDecimalInput(durationText) || undefined : undefined,
       minQty: parseDecimalInput(minQtyText) || undefined,
+      // Kelompok lain (nanti: ukuran, tambahan, durasi) tetap dipertahankan.
+      optionGroups: [
+        ...(item?.optionGroups || []).filter((g) => g.id !== REQUEST_GROUP_ID),
+        {
+          id: REQUEST_GROUP_ID,
+          name: 'Permintaan',
+          multi: true,
+          required: false,
+          options: requestRows.filter((r) => r.name.trim()).map((r) => ({ id: r.key, name: r.name.trim(), priceDelta: 0 })),
+        },
+      ],
       sellPacks: packRows.map((r) => ({ name: r.name, contains: parseDecimalInput(r.contains), price: parseInt(r.price.replace(/\D/g, '') || '0', 10) })),
       staffPrice: parseDecimalInput(staffPriceText) || undefined,
       staffFreePerShift: parseDecimalInput(staffFreeText) || undefined,
@@ -471,6 +490,37 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               onChangeText={setStockText}
             />
           ) : null}
+
+          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
+              Permintaan cepat (opsional)
+            </A11yText>
+            <A11yText variant="caption" style={{ marginBottom: 8 }}>
+              Permintaan yang sering, misalnya kurang gula, kurang es, atau tanpa es. Di Kasir tinggal dipilih tanpa mengetik, dan tercetak di struk.
+              Harganya tidak berubah.
+            </A11yText>
+            {requestRows.map((r, i) => (
+              <View key={r.key} style={{ marginBottom: 8 }}>
+                <A11yField
+                  label={`Permintaan ${i + 1}`}
+                  placeholder="Misal: Kurang gula"
+                  value={r.name}
+                  onChangeText={(v) => setRequestRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, name: v } : x)))}
+                />
+                <A11yButton
+                  compact
+                  variant="outline"
+                  label={`Hapus ${r.name.trim() || `Permintaan ${i + 1}`}`}
+                  onPress={() => setRequestRows((prev) => prev.filter((x) => x.key !== r.key))}
+                />
+              </View>
+            ))}
+            <A11yButton
+              variant="secondary"
+              label="Tambah Permintaan"
+              onPress={() => setRequestRows((prev) => [...prev, { key: makeUid('opt'), name: '' }])}
+            />
+          </A11yCard>
 
           {kind === 'barang_jadi' ? (
             <A11yCard style={{ backgroundColor: palette.bgElevated }}>

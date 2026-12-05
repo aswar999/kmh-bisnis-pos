@@ -210,7 +210,8 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   const perUnitFlat = unitsMonthly > 0 ? totalMonthly / unitsMonthly : 0;
 
   const items: ItemCost[] = catalog
-    .filter((c) => c.active)
+    // Biaya lain (ongkos jalan, ongkos kirim) bukan produk: tidak perlu saran harga dan biaya umum.
+    .filter((c) => c.active && !c.feeItem)
     .map((c) => {
       const hpp = resolveMenuItemHppAndRecommendation(c, state.recipes, state.materials);
       let basis: ItemCost['basis'] = 'harga';

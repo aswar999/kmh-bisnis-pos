@@ -8,7 +8,7 @@ import {
   A11yField,
   A11yText,
   useAccessibleTheme, A11yGroup } from './A11yPrimitives';
-import { SaleTransaction } from '../types/models';
+import { lineOptionsText, SaleTransaction } from '../types/models';
 import { formatAngka, formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
 import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden } from './actions';
 import { notify, confirmAction } from '../services/a11yFeedback';
@@ -49,7 +49,7 @@ export const SalesHistorySheet: React.FC<{
     .reduce((acc, s) => acc + s.totalAmount, 0);
 
   const describeItems = (sale: SaleTransaction) =>
-    sale.lines.map((l) => `${formatAngka(l.quantity)} ${l.shortSpokenName || l.name}`).join(', ');
+    sale.lines.map((l) => `${formatAngka(l.quantity)} ${l.shortSpokenName || l.name}${lineOptionsText(l) ? ` (${lineOptionsText(l)})` : ''}`).join(', ');
 
   const handleConfirmVoid = async (sale: SaleTransaction) => {
     if (!reason.trim()) {
