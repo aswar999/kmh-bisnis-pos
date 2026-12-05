@@ -222,6 +222,27 @@ export function onStorageMigration(cb: ((busy: boolean) => void) | null): void {
   migrationListener = cb;
 }
 
+/**
+ * Membaca data usaha tanpa mengubah apa pun: tidak mengganti catatan penyimpan aplikasi, tidak
+ * memindahkan baris rusak, dan tidak menulis. Dipakai tugas latar (pengingat), yang bisa berjalan
+ * saat aplikasi terbuka; kalau memakai loadKmhState, simpanan aplikasi berikutnya menulis ulang
+ * ribuan baris.
+ */
+export async function peekKmhState(): Promise<KmhAppState | null> {
+  try {
+    const db = await getNativeSqlite();
+    if (db) {
+      const loaded = await loadStateRows(toRowDb(db));
+      if (loaded) return migrateKmhState(loaded.state);
+    }
+    const raw = await readRawKey(KEY_APP_STATE);
+    return raw ? migrateKmhState(JSON.parse(raw) as Partial<KmhAppState>) : null;
+  } catch (e) {
+    recordError(e, false);
+    return null;
+  }
+}
+
 export async function loadKmhState(): Promise<KmhAppState | null> {
   const db = await getNativeSqlite();
   if (db) {

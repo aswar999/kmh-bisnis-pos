@@ -2,7 +2,7 @@ import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
 import { checkForAppUpdates } from './inAppUpdater';
-import { loadKmhState } from './localSqliteStore';
+import { peekKmhState } from './localSqliteStore';
 import { getNotificationSettings, updateNotificationSettings } from './notificationSettings';
 import { notifyNow, syncReminders, UPDATE_CHANNEL } from './notifications';
 
@@ -20,7 +20,8 @@ TaskManager.defineTask(DAILY_TASK, async () => {
   try {
     const settings = await getNotificationSettings();
     if (!settings.enabled) return BackgroundTask.BackgroundTaskResult.Success;
-    const state = await loadKmhState();
+    // Hanya membaca: tugas latar bisa berjalan saat aplikasi terbuka, dan tidak boleh mengganggu penyimpannya.
+    const state = await peekKmhState();
     if (state) await syncReminders(state, settings);
     if (settings.pembaruan) {
       const info = await checkForAppUpdates();

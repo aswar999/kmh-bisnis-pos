@@ -27,6 +27,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Kiriman cadangan otomatis diantre satu per satu, jadi dua kiriman berdekatan tidak lagi saling menimpa.
 - Kirim otomatis ke Spreadsheet tidak lagi berjalan setiap transaksi. Transaksi dalam semenit digabung jadi satu kiriman, dan yang masih menunggu langsung dikirim saat PeKa ditinggalkan. Kasir lebih ringan dan kuota internet lebih hemat.
 - Laporan di tab Keuangan tidak dihitung ulang saat tab itu tidak sedang dibuka.
+- Tugas latar pengingat hanya membaca data, jadi simpanan berikutnya tidak lagi menulis ulang ribuan catatan.
+- Penyimpanan data dan kirim ke Spreadsheet berjalan sekali per perubahan, tidak bisa terulang dua kali oleh React.
 - Tarik Data Terbaru memeriksa cadangan utuh sebelum mengganti data di HP, lalu meminta konfirmasi dengan ringkasan isinya: jumlah nota dan waktu catatan terakhir.
 - Bila ada catatan yang rusak di HP, PeKa melewatinya dan tetap memuat catatan lainnya, lalu memberi tahu. Dulu satu catatan rusak membuat PeKa tampil seperti baru dipasang.
 - Bila data gagal disimpan, misalnya karena memori HP penuh, PeKa menampilkan pesan yang tetap terlihat dan mencoba menyimpan lagi otomatis.

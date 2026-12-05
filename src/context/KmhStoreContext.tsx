@@ -236,6 +236,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [preparingData, setPreparingData] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [state, setState] = useState<KmhAppState>(() => createCleanProductionState());
+  // Sumber data terbaru yang bisa dibaca sinkron (mis. dua ketukan "Bayar" beruntun). Setiap
+  // perubahan data menulis ke sini lebih dulu, lalu ke state React, supaya tidak pernah tertinggal.
+  const stateRef = useRef(state);
+  const replaceState = useCallback((next: KmhAppState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
   const [printer, setPrinter] = useState<PrinterSettings>(DEFAULT_PRINTER_SETTINGS);
   const [a11y, setA11y] = useState<AccessibilitySettings>(DEFAULT_A11Y_SETTINGS);
 
@@ -269,7 +276,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           makeId: makeUid,
         });
         if (reconciled !== loadedState) saveKmhState(reconciled);
-        setState(reconciled);
+        replaceState(reconciled);
       } else {
         setNeedsSetup(true);
       }
@@ -283,13 +290,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       onStorageMigration(null);
       onStorageProblem(null);
     };
-  }, []);
+  }, [replaceState]);
 
-  // Salinan state terbaru yang bisa dibaca sinkron (mis. dua ketukan "Bayar" beruntun).
-  const stateRef = useRef(state);
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
 
   // Kirim cadangan otomatis ke Google Sheets. Setiap transaksi hanya menandai "perlu dikirim";
   // pengiriman berjalan sekali setelah jeda, dengan data terbaru, atau saat aplikasi ditinggalkan.
@@ -359,7 +361,10 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const commitState = useCallback(
     (updater: (prev: KmhAppState) => KmhAppState, triggerBgSync = false, stockNote?: string) => {
-      setState((prev) => {
+      // Dihitung dari data terbaru di stateRef, di luar pembaru state React: React boleh menjalankan
+      // pembaru dua kali, sedangkan menyimpan dan mengirim tidak boleh terjadi dua kali.
+      {
+        const prev = stateRef.current;
         // Stok yang berubah tanpa catatan mutasi dicatat sebagai penyesuaian, supaya jumlah
         // stok selalu bisa dihitung ulang dari mutasi (lihat utils/stockLedger.ts).
         const raw = updater(prev);
@@ -373,14 +378,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           console.warn('Stok berubah tanpa catatan mutasi:', unexpected.join(', '));
         }
         // Langsung terbaca oleh aksi berikutnya (mis. ketukan "Bayar" beruntun)
-        stateRef.current = next;
+        replaceState(next);
         saveKmhState(next);
-        return next;
-      });
+      }
       // Kirim ke Google dijeda dan digabung: paling cepat semenit sekali, bukan setiap transaksi.
       if (triggerBgSync) scheduleAutoPush();
     },
-    [scheduleAutoPush]
+    [scheduleAutoPush, replaceState]
   );
 
   const updatePrinter = useCallback((patch: Partial<PrinterSettings>) => {
@@ -658,7 +662,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (confirm && !(await confirm(describePulledBackup(pulled, stateRef.current)))) {
         return { ok: false, cancelled: true, message: 'Tarik data dibatalkan. Data di HP tidak diubah.' };
       }
-      setState(pulled);
+      replaceState(pulled);
       await saveKmhState(pulled);
       updateSheetsConfig({
         pendingSyncCount: 0,
@@ -672,7 +676,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     }
     return { ok: res.ok, message: res.message };
-  }, [sheetsConfig, updateSheetsConfig]);
+  }, [sheetsConfig, updateSheetsConfig, replaceState]);
 
   /** Judul struk ikut nama usaha, kecuali pemilik mengisinya sendiri. */
   const followBusinessName = useCallback((oldName: string, newName: string) => {
@@ -691,11 +695,10 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       mode === 'demo'
         ? createDemoState(scenario)
         : createCleanProductionState(oldName || 'Usaha Saya');
-    stateRef.current = fresh;
+    replaceState(fresh);
     saveKmhState(fresh);
-    setState(fresh);
     followBusinessName(oldName, fresh.businessName);
-  }, [followBusinessName]);
+  }, [followBusinessName, replaceState]);
 
   const completeBusinessSetup = useCallback(
     (businessName: string, mode: 'demo' | 'clean', scenario: DemoScenario = 'produk') => {
@@ -703,12 +706,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Data contoh tanpa nama usaha tetap memakai nama contohnya.
       const name = businessName.trim() || demo?.businessName || 'Usaha Saya';
       const fresh = demo ? { ...demo, businessName: name } : createCleanProductionState(name);
-      setState(fresh);
+      const oldName = stateRef.current.businessName || '';
+      replaceState(fresh);
       saveKmhState(fresh);
-      followBusinessName(stateRef.current.businessName || '', name);
+      followBusinessName(oldName, name);
       setNeedsSetup(false);
     },
-    [followBusinessName]
+    [followBusinessName, replaceState]
   );
 
   const updateBusinessName = useCallback(
