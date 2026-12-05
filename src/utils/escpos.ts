@@ -89,7 +89,7 @@ export function buildPlainReceiptText(
 
   for (const item of sale.lines) {
     lines.push(item.name.slice(0, width));
-    const qtyPrice = `  ${item.quantity} x ${formatAngka(item.unitPrice)}`;
+    const qtyPrice = `  ${formatAngka(item.quantity)} x ${formatAngka(item.unitPrice)}`;
     const sub = `Rp${formatAngka(item.subtotal)}`;
     lines.push(padLeftRight(qtyPrice, sub, width));
     if (staffLineTag(item)) lines.push(`  ${staffLineTag(item)}`.slice(0, width));

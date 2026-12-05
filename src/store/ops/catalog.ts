@@ -17,6 +17,7 @@ export interface MenuItemDraft {
   ingredients: { rawMaterialId: string; amount: number }[];
   active?: boolean; // tampil di kasir
   durationMinutes?: number; // lama pengerjaan jasa, untuk membagi biaya lain
+  minQty?: number; // jumlah paling sedikit yang ditagih, mis. laundry minimal 3 kg
   staffPrice?: number; // harga tetap untuk karyawan
   staffFreePerShift?: number; // jatah gratis karyawan per shift
 }
@@ -114,12 +115,14 @@ export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemI
     manualHpp,
     recipeId,
     autoDeductBom: usesComposition && !producedGood,
-    finishedStock: draft.kind === 'barang_jadi' ? Math.max(0, Math.round(draft.finishedStock || 0)) : 0,
+    // Stok barang jadi boleh pecahan untuk barang yang dijual per ukuran, mis. 12,5 kg beras.
+    finishedStock: draft.kind === 'barang_jadi' ? Math.max(0, Math.round((draft.finishedStock || 0) * 100) / 100) : 0,
     minFinishedStock: existing?.minFinishedStock ?? 0,
     unitLabel: draft.unitLabel.trim() || 'pcs',
     operatorSharePercent: Math.min(100, Math.max(0, draft.operatorSharePercent || 0)),
     active: draft.active ?? existing?.active ?? true,
     durationMinutes: draft.kind === 'jasa_layanan' && (draft.durationMinutes || 0) > 0 ? Math.round(draft.durationMinutes as number) : undefined,
+    minQty: (draft.minQty || 0) > 0 ? Math.round((draft.minQty as number) * 100) / 100 : undefined,
     staffPrice: (draft.staffPrice || 0) > 0 ? Math.round(draft.staffPrice as number) : undefined,
     staffFreePerShift: (draft.staffFreePerShift || 0) > 0 ? Math.round(draft.staffFreePerShift as number) : undefined,
   };

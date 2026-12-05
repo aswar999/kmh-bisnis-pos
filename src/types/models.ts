@@ -172,6 +172,8 @@ export interface CatalogMenuItem {
   active: boolean;
   /** Lama pengerjaan jasa dalam menit, untuk membagi biaya lain sesuai waktu kerja. */
   durationMinutes?: number;
+  /** Jumlah paling sedikit yang ditagih, mis. laundry minimal 3 kg. Kosong = tanpa minimal. */
+  minQty?: number;
   /** Harga tetap untuk karyawan. Kosong = tidak ada harga karyawan. */
   staffPrice?: number;
   /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */

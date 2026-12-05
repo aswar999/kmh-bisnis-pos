@@ -64,3 +64,13 @@ test('konversi satuan baku tidak perlu diisi, dan angka ikut diubah saat satuan 
   assert.equal(convertQtyText(gula, '2500', 'gram', 'kg', parseDecimalInput), '2,5');
   assert.equal(convertQtyText(air, '2', 'dus', 'botol', parseDecimalInput), '48');
 });
+
+import { isMeasureUnit } from '../src/utils/units';
+
+test('satuan ukur boleh pecahan di Kasir, satuan hitungan tidak', () => {
+  assert.equal(isMeasureUnit('kg'), true);
+  assert.equal(isMeasureUnit('jam'), true);
+  assert.equal(isMeasureUnit('meter'), true);
+  assert.equal(isMeasureUnit('porsi'), false);
+  assert.equal(isMeasureUnit('botol'), false);
+});

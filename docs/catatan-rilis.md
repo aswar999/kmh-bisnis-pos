@@ -40,6 +40,13 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
 - Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
+### Jumlah yang bisa diketik di Kasir
+
+- Jumlah produk di keranjang bisa diketik lewat Pilihan, Ketik jumlah. Tidak perlu lagi mengetuk tambah 24 kali untuk 25 porsi.
+- Produk dengan satuan ukur, misalnya kg, meter, atau jam, boleh pecahan, misalnya laundry 2,5 kg. Saat pertama dimasukkan ke keranjang, PeKa langsung meminta jumlahnya.
+- Ubah Produk punya isian Paling sedikit ditagih, misalnya laundry minimal 3 kg. Bila kurang, Kasir menagih jumlah minimal dan mencatat jumlah sebenarnya di catatan nota.
+- Bahan resep ikut dikali jumlahnya, misalnya deterjen 30 ml per kg untuk cucian 2,5 kg.
+
 ### Satuan bertingkat, tahap pertama
 
 - Satuan baku dikenali otomatis: gram, ons, kilogram, mililiter, dan liter. Bahan bersatuan gram bisa dibelanjakan dalam kilogram tanpa mengisi konversi.

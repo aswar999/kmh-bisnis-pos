@@ -21,7 +21,7 @@ import { computeOverhead, estimateOverheadForItem } from '../utils/overhead';
 import { useRouter } from 'expo-router';
 import { announceShort, notify, confirmAction } from '../services/a11yFeedback';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
-import { baseUnitName, convertQtyText, formatQty, toBaseQty } from '../utils/units';
+import { baseUnitName, convertQtyText, formatQty, isMeasureUnit, toBaseQty } from '../utils/units';
 import { UnitQtyField } from './UnitQtyField';
 
 /** Jumlah bahan dalam satuan dasar, dari angka dan satuan yang diketik. */
@@ -94,6 +94,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [fieldErr, setFieldErr] = useState<{ name?: string; newMat?: string }>({});
   const [priceText, setPriceText] = useState('');
   const [durationText, setDurationText] = useState('');
+  const [minQtyText, setMinQtyText] = useState('');
   const [kind, setKind] = useState<CatalogItemKind>('racikan_resep');
   const [unitId, setUnitId] = useState('');
   const [unitLabel, setUnitLabel] = useState('porsi');
@@ -143,6 +144,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setShortName(item?.shortSpokenName || '');
     setShareText(String(item?.operatorSharePercent ?? 0));
     setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
+    setMinQtyText(item?.minQty ? String(item.minQty).replace('.', ',') : '');
     setStaffPriceText(item?.staffPrice ? String(item.staffPrice) : '');
     setStaffFreeText(item?.staffFreePerShift ? String(item.staffFreePerShift) : '');
     setActive(item?.active ?? true);
@@ -332,6 +334,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
         : [],
       active,
       durationMinutes: kind === 'jasa_layanan' ? parseDecimalInput(durationText) || undefined : undefined,
+      minQty: parseDecimalInput(minQtyText) || undefined,
       staffPrice: parseDecimalInput(staffPriceText) || undefined,
       staffFreePerShift: parseDecimalInput(staffFreeText) || undefined,
     });
@@ -473,6 +476,16 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               keyboardType="number-pad"
               value={durationText}
               onChangeText={setDurationText}
+            />
+          ) : null}
+
+          {isMeasureUnit(unitLabel) ? (
+            <A11yField
+              label={`Paling sedikit ditagih (${unitLabel}, opsional)`}
+              helperText={`Misal laundry minimal 3 kg. Bila kurang, Kasir menagih jumlah ini dan mencatat jumlah sebenarnya.`}
+              keyboardType="decimal-pad"
+              value={minQtyText}
+              onChangeText={setMinQtyText}
             />
           ) : null}
 

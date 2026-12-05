@@ -2,7 +2,7 @@ import { KmhAppState, SaleTransaction } from '../types/models';
 import { isActiveSale } from './accounting';
 import { isDelivered } from './ledgerOps';
 import { consumeMaterials, isProducedGood } from './production';
-import { formatRp } from './formatters';
+import { formatAngka, formatRp } from './formatters';
 
 /**
  * PESANAN: barang atau jasa yang diserahkan nanti, mis. dimsum pesanan, kue ulang tahun,
@@ -124,7 +124,7 @@ export function groupOpenOrders(state: Pick<KmhAppState, 'sales'>, now = Date.no
 
 /** Ringkasan isi pesanan: "50 Dimsum Ayam, 30 Dimsum Udang". */
 export function orderItemsText(sale: Pick<SaleTransaction, 'lines'>): string {
-  return sale.lines.map((l) => `${l.quantity} ${l.shortSpokenName || l.name}`).join(', ');
+  return sale.lines.map((l) => `${formatAngka(l.quantity)} ${l.shortSpokenName || l.name}`).join(', ');
 }
 
 /** Satu kalimat lengkap untuk satu pesanan, dipakai di layar dan pembaca layar. */

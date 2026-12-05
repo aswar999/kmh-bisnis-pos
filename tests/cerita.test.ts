@@ -740,3 +740,18 @@ test('belanja dalam kemasan baru menambah stok sesuai isi, dan modal per satuan 
   assert.equal(m.lastPurchasePackPrice, 2_500, 'harga beli terakhir tetap per satuan beli lama (botol)');
   assert.match(u.s.cashLedger[0].description, /Belanja 2 dus Air mineral/);
 });
+
+// Satuan jual: laundry per kg dengan jumlah pecahan memotong deterjen sesuai berat.
+test('laundry 2,5 kg memotong deterjen 30 ml per kg, dan bagi hasil ikut jumlahnya', () => {
+  const u = new Usaha('Uji laundry');
+  const deterjen = u.bahan({ name: 'Deterjen', purchaseUnit: 'liter', recipeUnit: 'ml', conversionFactor: 1000, packPrice: 20_000 });
+  u.commit((s) =>
+    applyRestockMaterial(s, { rawMaterialId: deterjen, packCount: 2, pricePerPack: 20_000, destination: 'booth', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Toko', recordedBy: 'Uji' }, u.ctx())
+  );
+  const cuci = u.menu({ name: 'Cuci setrika', kind: 'jasa_layanan', unitLabel: 'kg', sellingPrice: 7_000, operatorSharePercent: 20, ingredients: [{ rawMaterialId: deterjen, amount: 30 }] });
+  u.commit((s) => applyOpenShift(s, { cashierName: 'Uji', eventName: 'Toko', openingCash: 0, stockSource: 'booth' }, u.ctx()));
+  const sale = u.jual([u.baris(cuci, 2.5)], { paymentMethod: 'tunai' });
+  assert.equal(sale.totalAmount, 17_500);
+  assert.equal(u.stok(deterjen), 2000 - 75, '30 ml x 2,5 kg');
+  assert.equal(sale.lines[0].operatorShareAmount, 3_500);
+});

@@ -206,3 +206,9 @@ export function standardFactor(from: string, to: string): number | null {
   const b = findStd(to);
   return a && b && a.family === b.family ? a.unit.factor / b.unit.factor : null;
 }
+
+/** Satuan ukur yang wajar ditulis pecahan di Kasir, mis. 2,5 kg laundry, 1,5 jam sewa, 3,2 meter kain. */
+export function isMeasureUnit(label: string): boolean {
+  const n = cleanUnitName(label).toLowerCase();
+  return !!findStd(n) || ['meter', 'm', 'cm', 'm2', 'meter persegi', 'jam', 'menit', 'hari'].includes(n);
+}
