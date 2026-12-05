@@ -56,3 +56,24 @@ export function mergeTwin(cart: CartLine[], editedKey: string): CartLine[] {
     .filter((l) => keyOf(l) !== editedKey)
     .map((l) => (keyOf(l) === keyOf(twin) ? { ...l, quantity: Math.round((l.quantity + edited.quantity) * 100) / 100 } : l));
 }
+
+/**
+ * Simpan perubahan satu baris. Bila perubahan hanya untuk sebagian (mis. kurang gula untuk 6 dari
+ * 10 gelas), sisanya tetap memakai pengaturan lama sebagai baris sendiri. Baris kembar digabung.
+ */
+export function applyLineEdit(cart: CartLine[], key: string, edited: CartLine, applyQty: number, partKey: string): CartLine[] {
+  const old = cart.find((l) => keyOf(l) === key);
+  if (!old) return cart;
+  const total = edited.quantity;
+  const n = Math.min(total, Math.max(0, applyQty));
+  if (n <= 0 || n >= total) {
+    return mergeTwin(
+      cart.map((l) => (keyOf(l) === key ? { ...edited, lineKey: key } : l)),
+      key
+    );
+  }
+  const rest: CartLine = { ...old, lineKey: key, quantity: Math.round((total - n) * 100) / 100 };
+  const part: CartLine = { ...edited, lineKey: partKey, quantity: n };
+  const split = cart.flatMap((l) => (keyOf(l) === key ? [rest, part] : [l]));
+  return mergeTwin(mergeTwin(split, partKey), key);
+}

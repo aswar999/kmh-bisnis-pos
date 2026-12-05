@@ -55,7 +55,7 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
 
 ### Permintaan untuk sebagian gelas, pengganti Pisahkan 1
 
-Usulan Aswar, disepakati 5 Desember 2026. Dikerjakan sebelum Pilihan Produk tahap berikutnya.
+Usulan Aswar, disepakati 5 Desember 2026. Selesai 5 Desember 2026 (1.5.1), belum dicoba di HP.
 
 - Tindakan "Pisahkan 1" di Pilihan keranjang dihapus. Kasir tidak perlu memahami konsep memisahkan baris.
 - Saat memilih permintaan (Pilih permintaan dan catatan) pada baris berisi lebih dari 1, muncul kolom "Untuk berapa gelas?" dengan isian awal semua. Bila diganti, mis. 6 dari 10, PeKa memisahkan barisnya sendiri: 6 kurang gula dan 4 biasa.

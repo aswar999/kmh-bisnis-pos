@@ -29,7 +29,8 @@ import {
 } from '../utils/formatters';
 import { formatQty, isMeasureUnit } from '../utils/units';
 import { FeeSheet } from '../components/FeeSheet';
-import { addOneToCart, isPlainLine, keyOf, mergeTwin, newLineKey, removeOneFromCart, splitOneFromCart } from '../utils/cartLines';
+import { addOneToCart, applyLineEdit, isPlainLine, keyOf, newLineKey, removeOneFromCart } from '../utils/cartLines';
+import { QtyStepper } from '../components/QtyStepper';
 import { estimatePortions, newShortages, PortionEstimate } from '../utils/ledgerOps';
 
 import { combineDiscounts, computeDiscount, describePromo, DiscountSpec, itemDiscountAmount, specFromPromo } from '../utils/promo';
@@ -49,6 +50,9 @@ import { MenuItemEditor } from '../components/MenuItemEditor';
 import { WasteSheet } from '../components/WasteSheet';
 import { SalesHistorySheet } from '../components/SalesHistorySheet';
 import { DEFAULT_PLACE, walletIdOfType } from '../utils/defaults';
+
+/** Kunci isi permintaan, untuk tahu apakah permintaan diubah. */
+const optsKey = (opts?: ChosenOption[]) => (opts || []).map((o) => `${o.group}:${o.name}`).sort().join('|');
 
 /** Daftar nama pendek untuk pesan: paling banyak tiga, sisanya disebut jumlahnya. */
 const listNames = (names: string[]) =>
@@ -86,6 +90,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [editingLineKey, setEditingLineKey] = useState<string | null>(null);
   const [itemNoteDraft, setItemNoteDraft] = useState<string>('');
   const [itemOptsDraft, setItemOptsDraft] = useState<ChosenOption[]>([]);
+  /** Permintaan berlaku untuk berapa dari isi baris; sisanya tetap memakai pengaturan lama. */
+  const [itemApplyQtyDraft, setItemApplyQtyDraft] = useState('');
   const [itemOperatorIdDraft, setItemOperatorIdDraft] = useState<string>('');
   // Diskon khusus produk ini: tanpa diskon, rupiah per barang, atau persen
   const [itemDiscKindDraft, setItemDiscKindDraft] = useState<'none' | 'rupiah' | 'persen'>('none');
@@ -318,21 +324,12 @@ export const LiveKasirScreen: React.FC = () => {
     setCart((prev) => removeOneFromCart(prev, item.id));
   };
 
-  /** Pisahkan 1 dari baris ini menjadi baris sendiri, lalu langsung buka pengaturannya. */
-  const handleSplitOne = (line: CartLine) => {
-    if (line.quantity <= 1) return;
-    const newKey = newLineKey(line.catalogItemId);
-    const { piece } = splitOneFromCart(cart, line, newKey);
-    setCart((prev) => splitOneFromCart(prev, line, newKey).cart);
-    announceShort(`1 ${line.shortSpokenName} dipisahkan`);
-    openLineDetailModal(piece);
-  };
-
   const openLineDetailModal = (line: CartLine, askQty = false) => {
     setEditingLineKey(keyOf(line));
     setItemQtyDraft(askQty ? '' : String(line.quantity).replace('.', ','));
     setItemPackDraft(line.packName || '');
     setItemOptsDraft(line.options || []);
+    setItemApplyQtyDraft(String(line.quantity).replace('.', ','));
     setItemQtyErr('');
     setItemNoteDraft(line.note || '');
     setItemOperatorIdDraft(line.operatorId || '');
@@ -385,6 +382,9 @@ export const LiveKasirScreen: React.FC = () => {
       itemDiscount = { kind: itemDiscKindDraft, value };
     }
     const chosenOp = state.operators.find((o) => o.id === itemOperatorIdDraft);
+    const optionsChanged = optsKey(itemOptsDraft) !== optsKey(editingLine?.options);
+    const applyQty = optionsChanged ? Math.round(parseDecimalInput(itemApplyQtyDraft) || 0) || billedQty : billedQty;
+    const partKey = newLineKey(editingLine?.catalogItemId || 'baris');
     setCart((prev) => {
       const updated = prev.map((l) =>
         keyOf(l) !== editingLineKey
@@ -418,8 +418,10 @@ export const LiveKasirScreen: React.FC = () => {
               itemDiscount,
             }
       );
-      // Bila sekarang sama persis dengan baris lain, keduanya digabung.
-      return mergeTwin(updated, editingLineKey);
+      // Permintaan untuk sebagian: sisanya jadi baris sendiri dengan pengaturan lama. Baris kembar digabung.
+      const edited = updated.find((l) => keyOf(l) === editingLineKey);
+      if (!edited) return prev;
+      return applyLineEdit(prev, editingLineKey, edited, applyQty, partKey);
     });
     setEditingLineKey(null);
     notify(
@@ -684,7 +686,6 @@ export const LiveKasirScreen: React.FC = () => {
   /** Keterangan satu baris keranjang, mis. "1 gelas, kurang gula". */
   const describeLine = (l: CartLine) =>
     [`${formatAngka(l.quantity)} ${l.unitLabel}`, lineOptionsText(l), l.note ? `catatan ${l.note}` : ''].filter(Boolean).join(', ');
-  const canSplit = (item: CatalogMenuItem, l: CartLine) => l.quantity > 1 && !isMeasureUnit(item.unitLabel) && !l.staffFree;
   const hasRequests = (item: CatalogMenuItem) => Boolean(item.optionGroups?.some((g) => g.options.length > 0));
   const settingsLabel = (item: CatalogMenuItem) =>
     needsWorker(item) ? 'Atur petugas dan catatan' : hasRequests(item) ? 'Pilih permintaan dan catatan' : 'Tulis catatan';
@@ -703,9 +704,6 @@ export const LiveKasirScreen: React.FC = () => {
       const l = lines[0];
       return [
         { key: 'jumlah', label: 'Ketik jumlah', onPress: () => openLineDetailModal(l) },
-        ...(canSplit(item, l)
-          ? [{ key: 'pisah', label: `Pisahkan 1 ${l.unitLabel} untuk permintaan berbeda`, onPress: () => handleSplitOne(l) }]
-          : []),
         { key: 'diskon', label: l.itemDiscount ? 'Ubah diskon produk ini' : 'Beri diskon produk ini', onPress: () => openLineDetailModal(l) },
         { key: 'petugas', label: settingsLabel(item), onPress: () => openLineDetailModal(l) },
         ...common,
@@ -714,7 +712,6 @@ export const LiveKasirScreen: React.FC = () => {
     return [
       ...lines.flatMap((l, i): ItemAction[] => [
         { key: `atur-${i}`, label: `Atur ${describeLine(l)}`, onPress: () => openLineDetailModal(l) },
-        ...(canSplit(item, l) ? [{ key: `pisah-${i}`, label: `Pisahkan 1 dari ${describeLine(l)}`, onPress: () => handleSplitOne(l) }] : []),
       ]),
       ...common,
     ];
@@ -1142,7 +1139,10 @@ export const LiveKasirScreen: React.FC = () => {
                 ]}
               />
             ) : null}
-            <A11yField
+            <QtyStepper
+              unit={itemPackDraft || editingItem?.unitLabel || 'pcs'}
+              decimal={Boolean(editingItem && isMeasureUnit(editingItem.unitLabel))}
+              min={editingItem && isMeasureUnit(editingItem.unitLabel) ? 0.1 : 1}
               label={`Jumlah (${itemPackDraft || editingItem?.unitLabel || 'pcs'})`}
               helperText={
                 editingItem?.minQty
@@ -1151,7 +1151,6 @@ export const LiveKasirScreen: React.FC = () => {
                   ? 'Boleh pecahan, misalnya 2,5.'
                   : undefined
               }
-              keyboardType={editingItem && isMeasureUnit(editingItem.unitLabel) ? 'decimal-pad' : 'number-pad'}
               value={itemQtyDraft}
               error={itemQtyErr}
               onChangeText={(v) => {
@@ -1237,6 +1236,18 @@ export const LiveKasirScreen: React.FC = () => {
                 </View>
               </View>
             ))}
+
+            {editingCartLine && editingCartLine.quantity > 1 && Number.isInteger(editingCartLine.quantity) && optsKey(itemOptsDraft) !== optsKey(editingCartLine.options) ? (
+              <QtyStepper
+                label={`Untuk berapa ${editingCartLine.unitLabel}?`}
+                helperText={`Dari ${formatAngka(parseDecimalInput(itemQtyDraft) || editingCartLine.quantity)} ${editingCartLine.unitLabel}. Sisanya tetap seperti sebelumnya.`}
+                unit={editingCartLine.unitLabel}
+                min={1}
+                max={parseDecimalInput(itemQtyDraft) || editingCartLine.quantity}
+                value={itemApplyQtyDraft}
+                onChangeText={setItemApplyQtyDraft}
+              />
+            ) : null}
 
             <A11yField
               label="Catatan Khusus Pelanggan (Opsional)"

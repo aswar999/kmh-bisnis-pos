@@ -50,7 +50,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 
 - Jendela bayar punya tombol Tambah Biaya Lain, untuk ongkos jalan, ongkos kirim, atau biaya bungkus. Biaya baru cukup diisi nama, harga, dan apakah uangnya untuk usaha atau dibagi ke petugas, lalu lain kali tinggal dipilih. Biaya lain tercatat sebagai baris sendiri di struk dan laporan, tanpa stok dan tanpa modal, dan tidak muncul di daftar produk Kasir.
 - Ubah Produk punya Permintaan cepat, misalnya kurang gula, kurang es, atau tanpa es. Di keranjang, kasir tinggal memilihnya lewat Pilihan, tanpa mengetik. Permintaan tercetak di struk dan tampil di Riwayat Nota dan Pesanan. Harga, stok, dan modal tidak berubah.
-- Satu produk bisa punya beberapa baris di keranjang, misalnya 1 Kopsuren kurang gula dan 1 biasa. Buka Pilihan, Pisahkan 1, lalu atur permintaannya. Mengetuk kartu produk tetap menambah ke baris biasa. Baris yang menjadi sama persis digabung lagi. Kartu produk dan TalkBack menyebut isi setiap baris.
+- Satu produk bisa punya beberapa baris di keranjang, misalnya 6 Kopsuren kurang gula dan 4 biasa. Buka Pilihan, Pilih permintaan, pilih kurang gula, lalu isi Untuk berapa gelas. Sisanya tetap seperti sebelumnya. Mengetuk kartu produk tetap menambah ke baris biasa.
+- Kolom jumlah di pengaturan produk keranjang punya tombol Kurangi dan Tambah, jadi tidak harus mengetik. Baris yang menjadi sama persis digabung lagi. Kartu produk dan TalkBack menyebut isi setiap baris.
 - Jatah gratis karyawan tidak terpakai dua kali bila produknya ada di dua baris.
 
 ### Jumlah yang bisa diketik di Kasir
