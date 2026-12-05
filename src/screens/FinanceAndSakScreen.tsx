@@ -20,11 +20,13 @@ import { dueDateFromToday } from '../utils/orders';
 import { checkEquity } from '../utils/openingBalances';
 import type { ReportLineKey } from '../utils/report';
 import { computeSakReportFor, isExpenseCategory } from '../utils/report';
+import { productSales, ProductSort } from '../utils/productSales';
 import { ReportDetailSheet } from '../components/ReportDetailSheet';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
 import { addPhoto, PhotoViewer, ReceiptPhotosField } from '../components/ReceiptPhotos';
 import { getThemePalette } from '../theme/themeTokens';
 import {
+  formatAngka,
   formatRp,
   formatRpLisan,
   formatWaktuSingkat,
@@ -164,6 +166,8 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [periodKey, setPeriodKey] = useState<PeriodKey>('bulan_ini');
   const period = useMemo(() => resolvePeriod(periodKey), [periodKey]);
   const periodLabel = PERIOD_OPTIONS.find((p) => p.id === periodKey)?.label || '';
+  const [productSort, setProductSort] = useState<ProductSort>('penjualan');
+  const [showAllProducts, setShowAllProducts] = useState(false);
   const partialDays = partialMonthDays(periodKey);
 
   // Modal Catat Uang Masuk / Keluar
@@ -194,6 +198,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [cashCreditor, setCashCreditor] = useState('');
   const eventNames = useMemo(() => listPlaces(state).slice(0, 8).map((p) => p.name), [state]);
   const byPlace = useMemo(() => profitByPlace(state, period), [state, period]);
+  const soldProducts = useMemo(() => productSales(state, period, unitFilter, productSort), [state, period, unitFilter, productSort]);
   const isOneOff = cashModalDir === 'out' && oneOff && MAYBE_ONE_OFF.includes(cashCategory);
   const [interestInput, setInterestInput] = useState<string>('');
 
@@ -753,6 +758,57 @@ export const FinanceAndSakScreen: React.FC = () => {
                   Biaya umum yang tidak ditandai untuk satu tempat: {formatRp(byPlace.untaggedCosts)}. Biaya ini ditanggung
                   bersama semua tempat dan sudah masuk Untung Rugi di atas.
                 </A11yText>
+              ) : null}
+            </A11yCard>
+          ) : null}
+
+          {/* Produk terlaris dan pilihan terjual, dengan periode dan unit yang sama seperti Untung Rugi. */}
+          {soldProducts.products.length > 0 ? (
+            <A11yCard>
+              <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+                Produk Terlaris
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+                {periodLabel}. Laba kotor adalah penjualan bersih dikurangi modal dan bagi hasil, sebelum biaya umum.
+              </A11yText>
+              <A11yChoice<ProductSort>
+                label="Urutkan menurut"
+                horizontal
+                value={productSort}
+                onChange={setProductSort}
+                options={[
+                  { value: 'penjualan', label: 'Penjualan' },
+                  { value: 'jumlah', label: 'Jumlah terjual' },
+                  { value: 'laba', label: 'Laba kotor' },
+                ]}
+              />
+              {(showAllProducts ? soldProducts.products : soldProducts.products.slice(0, 10)).map((r, i) => (
+                <A11yText key={r.itemId} style={{ marginBottom: 6 }}>
+                  {i + 1}. {r.name}: {formatAngka(r.quantity)} {r.unitLabel}, penjualan {formatRp(r.netSales)}, laba kotor{' '}
+                  {formatRp(r.grossProfit)}
+                  {r.freeQuantity > 0 ? `, ditambah ${formatAngka(r.freeQuantity)} jatah gratis karyawan` : ''}.
+                </A11yText>
+              ))}
+              {soldProducts.products.length > 10 ? (
+                <A11yButton
+                  compact
+                  variant="outline"
+                  label={showAllProducts ? 'Tampilkan 10 Teratas Saja' : `Tampilkan Semua ${soldProducts.products.length} Produk`}
+                  onPress={() => setShowAllProducts((v) => !v)}
+                />
+              ) : null}
+              {soldProducts.options.length > 0 ? (
+                <>
+                  <A11yText variant="subheading" isHeader style={{ marginTop: 12, marginBottom: 6 }}>
+                    Pilihan yang Terjual
+                  </A11yText>
+                  {soldProducts.options.slice(0, 15).map((o) => (
+                    <A11yText key={`${o.itemName}|${o.group}|${o.name}`} style={{ marginBottom: 4 }}>
+                      {o.itemName}, {o.group} {o.name}: {formatAngka(o.quantity)} kali
+                      {o.extraSales ? `, tambahan penjualan ${formatRp(o.extraSales)}` : ''}.
+                    </A11yText>
+                  ))}
+                </>
               ) : null}
             </A11yCard>
           ) : null}

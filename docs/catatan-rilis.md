@@ -48,6 +48,11 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
 - Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
+### Produk terlaris
+
+- Tab Keuangan, Untung Rugi, punya Produk Terlaris untuk periode dan unit yang dipilih: jumlah terjual, penjualan bersih, dan laba kotor setiap produk, bisa diurutkan menurut penjualan, jumlah, atau laba. Jatah gratis karyawan disebut terpisah.
+- Di bawahnya, Pilihan yang Terjual, misalnya berapa kali ukuran Besar atau extra shot dipilih, dan tambahan penjualannya.
+
 ### Pilihan produk
 
 - Ubah Produk punya Pilihan produk: kelompok seperti Ukuran (wajib pilih satu) atau Tambahan (boleh beberapa). Setiap pilihan boleh menambah atau mengurangi harga, dan menambah atau mengurangi bahan per satuan, misalnya Besar +Rp5.000 dengan susu 50 ml lebih banyak, Extra shot +Rp5.000 dengan 18 gram biji kopi, atau Susu oat +Rp7.000 yang mengganti susu UHT.
