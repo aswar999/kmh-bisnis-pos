@@ -19,6 +19,7 @@ import {
   applySavePromo,
   applySettleOpeningReceivable,
   applySettlePayable,
+  applyUseOpeningDeposit,
   applyLeftoverWaste,
   applyVoidSale,
   buildCheckoutSale,
@@ -350,7 +351,7 @@ function ceritaBuRatna() {
   const wisuda = u.menu({ name: 'Rias wisuda', kind: 'jasa_layanan', sellingPrice: 150_000, operatorSharePercent: 40, ingredients: [] });
 
   // Hari 1: buku catatan dan promo. Uang muka pengantin Rp2.000.000 sudah ada di rekening,
-  // tetapi Saldo Awal belum punya isian titipan pelanggan, jadi hanya bisa ikut sebagai uang.
+  // dan dicatat sebagai uang muka pelanggan di Saldo Awal.
   const opening: OpeningPayload = {
     date: u.now,
     wallets: { [u.wallet('tunai')]: 800_000, [u.wallet('bank')]: 3_000_000 },
@@ -360,6 +361,7 @@ function ceritaBuRatna() {
     receivables: [],
     payables: [{ name: 'Toko kosmetik', amount: 1_250_000 }],
     loan: 0,
+    deposits: [{ name: 'Pengantin Sari', amount: 2_000_000 }],
   };
   u.commit((s) => applyOpeningBalances(s, opening, u.now, u.makeId), 'Saldo awal');
   u.commit((s) => applySavePromo(s, { name: 'Gratis Member', kind: 'persen', value: 100, itemIds: [cb], active: true }, u.ctx()));
@@ -475,12 +477,29 @@ test('Bu Ratna: laba Rp379.000 dan neraca seimbang', () => {
   assert.ok(!eq || Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
 });
 
-test('Bu Ratna: uang muka pengantin dari sebelum memakai PeKa tercatat sebagai titipan pelanggan', { todo: 'Temuan: Saldo Awal belum punya isian titipan pelanggan' }, () => {
+test('Bu Ratna: uang muka pengantin dari sebelum memakai PeKa tercatat sebagai titipan pelanggan', () => {
   // Kunci: titipan pelanggan Rp2.300.000 (pengantin Rp2.000.000 + uang muka wisuda Rp300.000).
   const { u } = ceritaBuRatna();
-  const r = u.laporan() as unknown as Record<string, number>;
-  const titipan = r.customerDeposits ?? r.unearnedRevenue ?? r.preorderDeposits;
-  assert.equal(titipan, 2_300_000, 'titipan pelanggan di laporan');
+  assert.equal(u.laporan().customerDeposits, 2_300_000, 'titipan pelanggan di laporan');
+});
+
+test('Bu Ratna: rias pengantin dilunasi dari uang muka lama tanpa uang masuk baru', () => {
+  const { u } = ceritaBuRatna();
+  const pengantin = u.menu({ name: 'Rias pengantin', kind: 'jasa_layanan', sellingPrice: 3_000_000, operatorSharePercent: 0, ingredients: [] });
+  u.hari(8);
+  const before = u.saldo()[u.wallet('bank')];
+  const sale = u.jual([u.baris(pengantin, 1)], { paymentMethod: 'piutang_po', amountPaid: 1_000_000, customerName: 'Pengantin Sari' });
+  const dep = u.s.openingDeposits![0];
+  u.commit((s) => applyUseOpeningDeposit(s, dep.id, sale.id, u.ctx()));
+  const after = u.s.sales.find((x) => x.id === sale.id)!;
+  assert.equal(after.remainingDebt, 0, 'nota lunas');
+  assert.equal(u.s.openingDeposits![0].usedAmount, 2_000_000);
+  assert.equal(u.saldo()[u.wallet('bank')] - before, 1_000_000, 'hanya pelunasan Rp1 juta yang masuk');
+  const r = u.laporan();
+  assert.equal(r.customerDeposits, 300_000, 'tinggal uang muka wisuda');
+  assert.equal(r.totalReceivablesPo, 0, 'tidak ada piutang tersisa');
+  const eq = checkEquity(u.s, u.saldo(), u.now)!;
+  assert.ok(Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
 });
 
 test('utang biaya hanya untuk biaya usaha; bagi hasil petugas tidak menjadi utang tanpa biaya', () => {
@@ -506,9 +525,29 @@ test('utang biaya hanya untuk biaya usaha; bagi hasil petugas tidak menjadi utan
   assert.equal(u.s.cashLedger.length, 1, 'dicatat sebagai uang keluar biasa');
 });
 
+/** Saldo awal kosong, supaya rumus modal bisa diperiksa. */
+const kosong = (u: Usaha): OpeningPayload => ({
+  date: u.now,
+  wallets: { [u.wallet('bank')]: 1_000_000 },
+  materials: [],
+  goods: [],
+  assets: [],
+  receivables: [],
+  payables: [],
+  loan: 0,
+});
+
+/** Rumus modal harus bisa diperiksa dan cocok. */
+const neracaCocok = (u: Usaha, tol = 2) => {
+  const eq = checkEquity(u.s, u.saldo(), u.now);
+  assert.ok(eq, 'saldo awal belum diisi');
+  assert.ok(Math.abs(eq.difference) < tol, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
+};
+
 // Temuan Dimas: barang jadi yang tumpah harus mengurangi laba sebesar modalnya.
 function usahaKopiLiteran() {
   const u = new Usaha('Kopi Literan Dimas');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
   const kopi = u.menu({ name: 'Kopi susu literan', kind: 'barang_jadi', sellingPrice: 45_000, operatorSharePercent: 0, ingredients: [] });
   u.commit((s) =>
     applyRestockGood(
@@ -531,8 +570,7 @@ test('Dimas: stok barang jadi dikurangi lewat Ubah Produk dihitung sebagai kerug
   const r = u.laporan();
   assert.equal(r.wasteMaterialCost, 31_250, 'satu liter tumpah = modal Rp31.250');
   assert.equal(r.netProfit, -31_250);
-  const eq = checkEquity(u.s, u.saldo(), u.now);
-  assert.ok(!eq || Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
+  neracaCocok(u);
 });
 
 test('Dimas: barang jadi tumpah dicatat lewat Catat rusak, hasilnya sama', () => {
@@ -546,8 +584,7 @@ test('Dimas: barang jadi tumpah dicatat lewat Catat rusak, hasilnya sama', () =>
   assert.equal(res.ok, true, res.message);
   assert.equal(u.s.catalog.find((c) => c.id === kopi)!.finishedStock, 7);
   assert.equal(u.laporan().wasteMaterialCost, 31_250);
-  const eq = checkEquity(u.s, u.saldo(), u.now);
-  assert.ok(!eq || Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
+  neracaCocok(u);
 });
 
 test('pesanan dibayar tunai dengan kembalian: uang muka sama dengan uang yang masuk', () => {
@@ -556,6 +593,100 @@ test('pesanan dibayar tunai dengan kembalian: uang muka sama dengan uang yang ma
   u.jual([u.baris(kopi, 2)], { paymentMethod: 'tunai', amountPaid: 100_000, isPreorder: true, dueAt: u.now });
   const r = u.laporan();
   assert.equal(r.customerDeposits, 90_000, 'uang muka 2 x Rp45.000, tanpa kembalian Rp10.000');
-  const eq = checkEquity(u.s, u.saldo(), u.now);
-  assert.ok(!eq || Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
+  neracaCocok(u);
+});
+
+// Temuan C4: jalan lain yang membuat rumus modal tidak cocok.
+test('saldo awal dengan modal barang dan harga bahan dikosongkan memakai modal yang sudah tercatat', () => {
+  const u = new Usaha('Uji modal kosong');
+  const tepung = u.bahan({ name: 'Tepung', purchaseUnit: 'kg', recipeUnit: 'gram', conversionFactor: 1000, packPrice: 12_000 });
+  const air = u.menu({ name: 'Air mineral', kind: 'barang_jadi', sellingPrice: 4_000, operatorSharePercent: 0, ingredients: [], manualHpp: 2_500 });
+  const p = { ...kosong(u), materials: [{ id: tepung, qty: 5000, packPrice: 0 }], goods: [{ id: air, qty: 10, unitCost: 0 }] };
+  u.commit((s) => applyOpeningBalances(s, p, u.now, u.makeId), 'Saldo awal');
+  assert.equal(u.s.openingBalances!.equity, 1_000_000 + 60_000 + 25_000, 'modal awal ikut menghitung stok');
+  neracaCocok(u);
+});
+
+test('belanja barang jadi saat stok minus: rumus modal tetap cocok', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.hari(2);
+  u.jual([u.baris(kopi, 10)], { paymentMethod: 'tunai' });
+  assert.equal(u.s.catalog.find((c) => c.id === kopi)!.finishedStock, -2, 'terjual lebih dulu dari stok');
+  u.commit((s) =>
+    applyRestockGood(
+      s,
+      { itemId: kopi, quantity: 20, pricePerUnit: 35_000, paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: '', recordedBy: 'Uji' },
+      u.now,
+      u.makeId
+    )
+  );
+  // Modal per barang disimpan dalam rupiah bulat, jadi boleh selisih beberapa rupiah karena pembulatan.
+  // Sebelum diperbaiki selisihnya Rp7.500.
+  neracaCocok(u, 20);
+});
+
+test('belanja bahan saat stok minus: rumus modal tetap cocok', () => {
+  const u = new Usaha('Uji bahan minus');
+  const gula = u.bahan({ name: 'Gula', purchaseUnit: 'kg', recipeUnit: 'gram', conversionFactor: 1000, packPrice: 15_000 });
+  const teh = u.menu({ name: 'Es teh', kind: 'racikan_resep', sellingPrice: 5_000, operatorSharePercent: 0, ingredients: [{ rawMaterialId: gula, amount: 50 }] });
+  u.commit((s) => applyOpeningBalances(s, { ...kosong(u), materials: [{ id: gula, qty: 500, packPrice: 15_000 }] }, u.now, u.makeId), 'Saldo awal');
+  u.hari(2);
+  u.jual([u.baris(teh, 15)], { paymentMethod: 'tunai' });
+  assert.ok(u.stok(gula) < 0, 'gula minus');
+  u.commit((s) =>
+    applyRestockMaterial(
+      s,
+      { rawMaterialId: gula, packCount: 2, pricePerPack: 18_000, destination: 'basecamp', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Toko', recordedBy: 'Uji' },
+      u.ctx()
+    )
+  );
+  neracaCocok(u);
+});
+
+// Temuan ringan C8.
+test('biaya belum dibayar untuk 12 bulan dibebankan rata, utangnya tetap penuh', () => {
+  const u = new Usaha('Uji sewa utang');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
+  u.commit((s) =>
+    applyManualCashEntry(
+      s,
+      {
+        direction: 'out',
+        activity: 'operasi',
+        category: 'sewa_dan_bazar',
+        unitId: 'all',
+        walletId: u.wallet('bank'),
+        amount: 12_000_000,
+        description: 'Sewa ruko setahun',
+        recordedBy: 'Uji',
+        coversMonths: 12,
+        unpaid: { creditorName: 'Pemilik ruko' },
+      },
+      u.ctx()
+    )
+  );
+  u.hari(31);
+  const r = u.laporan();
+  assert.ok(r.operatingExpenses > 900_000 && r.operatingExpenses < 1_100_000, `beban sekitar Rp1 juta, dapat ${r.operatingExpenses}`);
+  assert.equal(r.totalPayablesSupplier, 12_000_000, 'utang tetap penuh');
+  neracaCocok(u);
+});
+
+test('laba acara tidak membedakan huruf besar kecil dan spasi pada nama acara', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.commit((s) => applyPlannedEvent(s, { name: 'Bazar Ramadan', kind: 'acara' }, u.ctx()));
+  u.commit((s) => applyOpenShift(s, { cashierName: 'Dimas', eventName: 'bazar  ramadan', openingCash: 0, stockSource: 'basecamp' }, u.ctx()));
+  u.hari(2);
+  u.jual([u.baris(kopi, 2)], { paymentMethod: 'tunai' });
+  assert.equal(computeEventProfit(u.s, 'Bazar Ramadan').salesCount, 1);
+});
+
+test('uang yang dikembalikan karena nota batal dipisah dari belanja di arus kas', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.hari(2);
+  const sale = u.jual([u.baris(kopi, 1)], { paymentMethod: 'tunai' });
+  u.commit((s) => applyVoidSale(s, sale.id, 'Salah catat', 'Uji', u.ctx()));
+  const r = u.laporan();
+  assert.equal(r.customerRefunds, 45_000);
+  assert.equal(r.cashOutOperating - r.customerRefunds, 250_000, 'belanja 8 liter saja');
 });

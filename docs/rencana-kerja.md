@@ -86,6 +86,10 @@ PeKa masih beta karena tampilan dan cara pakainya belum dirancang menyeluruh. Fi
 - Pelanggan dan member: daftar pelanggan, kartu member digital, dan paket bayar di muka.
 - Outlet dan stan bazar buka bersamaan, dengan dua HP yang datanya tersambung. Satu HP hanya bisa membuka satu shift.
 - Keputusan akhir soal pemakaian tanpa internet. Arahnya: catatan disimpan dulu di HP, lalu dikirim saat internet kembali.
+- **Dibahas bersama peran: membatalkan nota dari bulan yang sudah lewat** (temuan C5 di ringkasan uji). Sekarang nota yang dibatalkan hilang dari semua periode, jadi laba bulan lalu ikut berubah walau laporannya mungkin sudah dibagikan. Uang kembalinya tercatat hari ini. Yang perlu diputuskan:
+  - Apakah bulan yang sudah lewat dikunci, dan siapa yang boleh membukanya.
+  - Siapa yang boleh membatalkan nota dari periode yang sudah ditutup. Arah yang sudah ada: kasir hanya shift sendiri yang masih buka, selebihnya pengelola.
+  - Cara mencatatnya: nota tetap dihitung di bulan asalnya, dan pembatalan dicatat sebagai pengurang penjualan di tanggal pembatalan.
 
 ## Bug yang belum bisa dipastikan
 

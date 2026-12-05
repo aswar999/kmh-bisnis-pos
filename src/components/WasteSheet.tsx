@@ -6,6 +6,7 @@ import { useKmhStore } from '../context/KmhStoreContext';
 import { notify } from '../services/a11yFeedback';
 import { formatRp, parseDecimalInput } from '../utils/formatters';
 import { actorName } from '../utils/defaults';
+import { samePlace } from '../utils/eventShare';
 
 const REASONS = ['Rusak', 'Basi atau kedaluwarsa', 'Dibuang atau hilang'];
 
@@ -53,7 +54,7 @@ export const WasteSheet: React.FC<{
   const recorded = useMemo(
     () =>
       eventName
-        ? state.stockMutations.filter((m) => m.eventName === eventName && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0)
+        ? state.stockMutations.filter((m) => samePlace(m.eventName, eventName) && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0)
         : [],
     [state.stockMutations, eventName]
   );

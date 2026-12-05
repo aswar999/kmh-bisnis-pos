@@ -392,6 +392,8 @@ export interface PayableRecord {
     eventName?: string;
     oneOff?: boolean;
     attachments?: string[];
+    /** Biaya untuk beberapa bulan sekaligus, dibebankan rata seperti biaya yang dibayar di muka. */
+    coversMonths?: number;
   };
   recordedBy?: string;
   /** Kapan catatan ini benar-benar dibuat, bila tanggal kejadiannya diisi mundur. */
@@ -407,6 +409,19 @@ export interface OpeningReceivable {
   totalAmount: number;
   paidAmount: number;
   status: 'belum_lunas' | 'lunas';
+}
+
+/**
+ * Uang muka pelanggan yang diterima sebelum memakai PeKa, untuk barang atau layanan yang belum
+ * diserahkan. Selama belum dipakai, uang ini utang ke pelanggan. Dipakai dengan memotong sisa
+ * tagihan nota pelanggan itu, tanpa uang masuk lagi.
+ */
+export interface OpeningDeposit {
+  id: string;
+  createdAt: string;
+  customerName: string;
+  totalAmount: number;
+  usedAmount: number;
 }
 
 /** Saldo awal usaha yang sudah berjalan sebelum memakai PeKa. */
@@ -475,6 +490,7 @@ export interface KmhAppState {
   /** Saldo awal usaha yang sudah berjalan (uang, stok, alat, piutang, utang, pinjaman). */
   openingBalances?: OpeningBalances;
   openingReceivables?: OpeningReceivable[];
+  openingDeposits?: OpeningDeposit[];
   /** Provinsi dan daerah usaha, dipakai Hitung Gaji Karyawan. */
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
   /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */

@@ -120,6 +120,8 @@ function resolvePeriod(key: PeriodKey): ReportPeriod | undefined {
   }
 }
 
+const sameName = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 export const FinanceAndSakScreen: React.FC = () => {
   const {
     state,
@@ -129,6 +131,7 @@ export const FinanceAndSakScreen: React.FC = () => {
     transferBetweenWallets,
     settleCustomerReceivable,
     settleOpeningReceivable,
+    spendOpeningDeposit,
     setEntryAttachments,
     settleSupplierPayable,
     markSaleDelivered,
@@ -198,6 +201,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   );
   const openingDebts = useMemo(() => (state.openingReceivables || []).filter((r) => r.totalAmount > r.paidAmount), [state.openingReceivables]);
   const equity = useMemo(() => checkEquity(state, walletBalances), [state, walletBalances]);
+  const openingDeposits = useMemo(() => (state.openingDeposits || []).filter((d) => d.totalAmount > d.usedAmount), [state.openingDeposits]);
   const openOrders = useMemo(() => state.sales.filter((s) => !s.voidedAt && !isDelivered(s)), [state.sales]);
 
   const unpaidPayables = useMemo(
@@ -365,6 +369,27 @@ export const FinanceAndSakScreen: React.FC = () => {
         notify('Piutang dicatat lunas ke rekening bank usaha', 'success', 'paid');
       },
     },
+    // Uang muka dari sebelum memakai PeKa: yang namanya sama dengan pelanggan nota ini didahulukan.
+    ...[...openingDeposits]
+      .sort((a, b) => Number(sameName(b.customerName, sale.customerName)) - Number(sameName(a.customerName, sale.customerName)))
+      .map((d): ItemAction => {
+        const use = Math.min(sale.remainingDebt, d.totalAmount - d.usedAmount);
+        return {
+          key: `titipan-${d.id}`,
+          label: `Potong dari uang muka lama ${d.customerName}`,
+          confirm: `Potong ${formatRp(use)} dari uang muka ${d.customerName} yang diterima sebelum memakai PeKa? Tidak ada uang masuk baru.`,
+          onPress: () => {
+            spendOpeningDeposit(d.id, sale.id);
+            notify(
+              use >= sale.remainingDebt
+                ? `Nota ${sale.invoiceNumber} lunas dari uang muka ${d.customerName}`
+                : `${formatRpLisan(use)} dipotong dari uang muka ${d.customerName}. Sisa tagihan ${formatRpLisan(sale.remainingDebt - use)}`,
+              'success',
+              'paid'
+            );
+          },
+        };
+      }),
   ];
 
   /** Lunasi utang dari dompet mana pun: satu tindakan per dompet. */
@@ -799,8 +824,14 @@ export const FinanceAndSakScreen: React.FC = () => {
             />
             <LedgerRow
               label="Kas Keluar Aktivitas Operasi (Belanja Bahan & Biaya)"
-              value={`- ${formatRp(report.cashOutOperating)}`}
+              value={`- ${formatRp(report.cashOutOperating - report.customerRefunds)}`}
             />
+            {report.customerRefunds > 0 ? (
+              <LedgerRow
+                label="Uang Dikembalikan ke Pelanggan (Nota atau Pesanan Batal)"
+                value={`- ${formatRp(report.customerRefunds)}`}
+              />
+            ) : null}
             <LedgerRow
               label="Arus Kas Bersih Aktivitas Operasi"
               value={formatRp(report.netCashOperating)}
@@ -1022,6 +1053,27 @@ export const FinanceAndSakScreen: React.FC = () => {
               </A11yCard>
             );
           })}
+
+          {openingDeposits.length > 0 ? (
+            <>
+              <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
+                Uang Muka Lama dari Pelanggan ({openingDeposits.length})
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+                Uang muka yang diterima sebelum memakai PeKa. Saat barang atau layanannya diserahkan, catat notanya di
+                Kasir dengan Bayar Nanti, lalu buka Pilihan pada nota itu dan pilih potong dari uang muka lama.
+              </A11yText>
+              {openingDeposits.map((d) => (
+                <A11yCard key={d.id}>
+                  <A11yText bold>{d.customerName}</A11yText>
+                  <A11yText>
+                    Sisa uang muka {formatRp(d.totalAmount - d.usedAmount)}
+                    {d.usedAmount > 0 ? ` dari ${formatRp(d.totalAmount)}` : ''}
+                  </A11yText>
+                </A11yCard>
+              ))}
+            </>
+          ) : null}
 
           <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
             Utang Belum Dibayar ({unpaidPayables.length})

@@ -26,6 +26,13 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Angka bertitik dibaca sama di semua kolom: 5.000 adalah lima ribu, 1.500.000 adalah satu setengah juta. Koma tetap desimal, misalnya 2,5.
 - Pesanan yang dibayar tunai dengan kembalian kini mencatat uang muka sebesar uang yang benar-benar masuk.
 - Laba per Tempat hanya tampil bila usaha punya lebih dari satu tempat, dan disebut laba tempat sebelum biaya umum.
+- Saldo awal dengan harga bahan atau modal barang yang dikosongkan kini memakai modal yang sudah tercatat, jadi modal awal tidak lagi berselisih dengan neraca.
+- Belanja saat stok minus, karena barang terjual lebih dulu sebelum dicatat belanjanya, kini menghitung modal rata-rata dengan benar.
+- Saldo Awal punya isian uang muka dari pelanggan, untuk pesanan atau layanan yang dibayar sebelum memakai PeKa. Saat diserahkan, sisa tagihan notanya bisa dipotong dari uang muka itu lewat Pilihan di Keuangan, tanpa uang masuk lagi.
+- Biaya yang belum dibayar kini mengikuti pilihan Dibayar untuk berapa bulan, jadi sewa setahun yang dibayar belakangan dibebankan rata per bulan.
+- Belanja bahan dengan harga kosong kini ditanyakan dulu, apakah barangnya memang gratis. Jumlah yang kosong tidak lagi dianggap satu.
+- Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
+- Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
 ### Istilah
 

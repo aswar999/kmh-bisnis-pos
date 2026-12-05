@@ -92,6 +92,7 @@ import {
   applySettleReceivable,
   applyStockOpname,
   applyTransferStock,
+  applyUseOpeningDeposit,
   applyVoidSale,
   applyWalletTransfer,
   buildCheckoutSale,
@@ -169,6 +170,8 @@ interface KmhContextValue {
   saveOpeningBalances: (p: OpeningPayload) => void;
   /** Pelunasan piutang dari saldo awal. */
   settleOpeningReceivable: (id: string, amount: number, walletId: string) => void;
+  /** Potong sisa tagihan nota dengan uang muka pelanggan dari saldo awal. */
+  spendOpeningDeposit: (depositId: string, saleId: string) => void;
   /** Membuat acara sebelum hari H. Mengembalikan false bila nama sudah ada. */
   addPlannedEvent: (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }) => boolean;
   /** Sisa barang rusak, basi, atau dibuang: stok berkurang, modalnya jadi kerugian (dan beban acara bila ada). */
@@ -701,6 +704,14 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const spendOpeningDeposit = useCallback(
+    (depositId: string, saleId: string) => {
+      const ctx = { nowIso: new Date().toISOString(), makeId: makeUid };
+      commitState((prev) => applyUseOpeningDeposit(prev, depositId, saleId, ctx), true);
+    },
+    [commitState]
+  );
+
   const addPlannedEvent = useCallback(
     (name: string, opts?: { kind?: 'acara' | 'lokasi'; date?: string; endDate?: string }): boolean => {
       const clean = name.trim();
@@ -880,6 +891,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateBusinessLocation,
       saveOpeningBalances,
       settleOpeningReceivable,
+      spendOpeningDeposit,
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,
@@ -938,6 +950,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateBusinessLocation,
       saveOpeningBalances,
       settleOpeningReceivable,
+      spendOpeningDeposit,
       addPlannedEvent,
       recordLeftoverWaste,
       recordProduction,

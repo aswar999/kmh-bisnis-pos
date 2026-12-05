@@ -11,7 +11,7 @@ import {
 import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
-import { notify } from '../services/a11yFeedback';
+import { confirmAction, notify } from '../services/a11yFeedback';
 import { actorName, walletIdOfType } from '../utils/defaults';
 import { MUTATION_LABELS } from '../utils/stockLedger';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
@@ -106,10 +106,24 @@ export const SupplyChainScreen: React.FC = () => {
     setOpnameReasonInput('');
   };
 
-  const handleConfirmRestock = () => {
+  const handleConfirmRestock = async () => {
     if (!restockTarget) return;
-    const count = Math.max(0.1, parseDecimalInput(packCountInput) || 1);
+    const count = parseDecimalInput(packCountInput);
+    if (!(count > 0)) {
+      notify(`Isi berapa ${restockTarget.purchaseUnit} yang dibeli`, 'error');
+      return;
+    }
     const price = Math.max(0, parseInt(packPriceInput.replace(/\D/g, '') || '0', 10));
+    // Harga kosong membuat modal rata-rata turun dan laba terlihat lebih besar: tanya dulu.
+    if (price <= 0) {
+      const free = await confirmAction(
+        'Harga belum diisi',
+        `Catat ${restockTarget.name} sebagai barang gratis, tanpa modal? Bila dibeli, batalkan lalu isi harganya.`,
+        'Catat Gratis',
+        false
+      );
+      if (!free) return;
+    }
     const sup = state.suppliers.find((s) => s.id === restockTarget.supplierId);
     restockRawMaterial({
       rawMaterialId: restockTarget.id,

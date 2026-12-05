@@ -63,6 +63,7 @@ export function applyManualCashEntry(prev: KmhAppState, params: ManualCashPayloa
             eventName: params.eventName,
             oneOff: params.oneOff,
             attachments: params.attachments,
+            coversMonths: params.coversMonths,
           },
           recordedBy: params.recordedBy,
           recordedAt: backdated ? recordedNow : undefined,
@@ -264,6 +265,38 @@ export function applySettleOpeningReceivable(prev: KmhAppState, id: string, amou
       },
       ...prev.cashLedger,
     ],
+  };
+}
+
+/**
+ * Pakai uang muka pelanggan dari saldo awal untuk memotong sisa tagihan satu nota. Uangnya sudah
+ * masuk sebelum memakai PeKa, jadi tidak ada uang masuk baru: utang ke pelanggan berkurang dan
+ * sisa tagihan nota berkurang sebesar yang sama.
+ */
+export function applyUseOpeningDeposit(prev: KmhAppState, depositId: string, saleId: string, ctx: OpCtx): KmhAppState {
+  const dep = (prev.openingDeposits || []).find((d) => d.id === depositId);
+  const sale = prev.sales.find((s) => s.id === saleId);
+  if (!dep || !sale || sale.voidedAt || sale.remainingDebt <= 0) return prev;
+  const use = Math.min(sale.remainingDebt, Math.max(0, dep.totalAmount - dep.usedAmount));
+  if (use <= 0) return prev;
+  const nextRemaining = sale.remainingDebt - use;
+  return {
+    ...prev,
+    openingDeposits: (prev.openingDeposits || []).map((d) => (d.id !== depositId ? d : { ...d, usedAmount: d.usedAmount + use })),
+    sales: prev.sales.map((s) =>
+      s.id !== saleId
+        ? s
+        : {
+            ...s,
+            amountPaid: s.amountPaid + use,
+            remainingDebt: nextRemaining,
+            paymentStatus: nextRemaining === 0 ? 'lunas' : 'belum_lunas',
+            installments: [
+              ...s.installments,
+              { id: ctx.makeId('inst'), paidAt: ctx.nowIso, amount: use, walletId: '', note: `Dari uang muka ${dep.customerName} sebelum memakai PeKa` },
+            ],
+          }
+    ),
   };
 }
 

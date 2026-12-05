@@ -75,7 +75,7 @@ test('isian promo diperiksa', () => {
 
 test('laporan merinci potongan per promo dan per unit memakai bagian baris', () => {
   const s = createDemoState('campuran');
-  const base = s.sales.find((x) => !x.voidedAt && !x.fulfillment && x.lines.length >= 1 && x.discountAmount === 0)!;
+  const base = s.sales.find((x) => !x.voidedAt && !x.fulfillment && x.lines.length >= 1 && x.discountAmount === 0 && !x.lines[0].staffFree && x.lines[0].subtotal > 0)!;
   assert.ok(base, 'ada nota contoh');
   const line = base.lines[0];
   const promo: Promo = { id: 'promo-uji', name: 'Promo Uji', kind: 'persen', value: 10, active: true, createdAt: base.createdAt };

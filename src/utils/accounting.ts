@@ -22,6 +22,7 @@ export function accruedExpenseEntries(state: Pick<KmhAppState, 'payables'>): Cas
       oneOff: p.expense!.oneOff,
       eventName: p.expense!.eventName,
       attachments: p.expense!.attachments,
+      coversMonths: p.expense!.coversMonths,
     }));
 }
 

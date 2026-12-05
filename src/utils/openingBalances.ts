@@ -1,5 +1,6 @@
 import { KmhAppState } from '../types/models';
 import { isIntermediateMaterial } from './bom';
+import { resolveMenuItemHppAndRecommendation } from './formatters';
 import { computeSakReportFor } from './report';
 
 /**
@@ -23,6 +24,8 @@ export interface OpeningPayload {
   receivables: { id?: string; name: string; amount: number; paid?: number }[];
   payables: { id?: string; name: string; amount: number; paid?: number }[];
   loan: number;
+  /** Uang muka pelanggan untuk barang atau layanan yang belum diserahkan. */
+  deposits?: { id?: string; name: string; amount: number; used?: number }[];
 }
 
 const clean = (v: number) => Math.max(0, Math.round(v || 0));
@@ -34,24 +37,45 @@ export interface OpeningTotals {
   receivables: number;
   payables: number;
   loan: number;
+  deposits: number;
   equity: number;
 }
 
 /** Ringkasan harta, utang, dan modal awal dari isian. */
-export function openingTotals(state: Pick<KmhAppState, 'materials' | 'catalog'>, p: OpeningPayload): OpeningTotals {
+export function openingTotals(state: Pick<KmhAppState, 'materials' | 'catalog' | 'recipes'>, p: OpeningPayload): OpeningTotals {
   const cash = Object.values(p.wallets).reduce((a, v) => a + clean(v), 0);
+  // Harga yang dikosongkan memakai modal yang sudah tercatat, sama seperti neraca,
+  // supaya modal awal dan nilai persediaan di neraca tidak berselisih.
   const matValue = p.materials.reduce((a, m) => {
     const mat = state.materials.find((x) => x.id === m.id);
     if (!mat || isIntermediateMaterial(mat) || mat.conversionFactor <= 0) return a;
-    return a + Math.round((Math.max(0, m.qty) * clean(m.packPrice)) / mat.conversionFactor);
+    const qty = Math.max(0, m.qty);
+    const packPrice = clean(m.packPrice);
+    return a + Math.round(packPrice ? (qty * packPrice) / mat.conversionFactor : qty * mat.costPerRecipeUnit);
   }, 0);
-  const goodsValue = p.goods.reduce((a, g) => a + Math.round(Math.max(0, g.qty) * clean(g.unitCost)), 0);
+  const goodsValue = p.goods.reduce((a, g) => {
+    const item = state.catalog.find((x) => x.id === g.id);
+    if (!item || item.kind !== 'barang_jadi') return a;
+    const qty = clean(g.qty);
+    const unitCost = clean(g.unitCost) || resolveMenuItemHppAndRecommendation(item, state.recipes, state.materials).effectiveHpp;
+    return a + Math.round(qty * unitCost);
+  }, 0);
   const assets = p.assets.reduce((a, x) => a + clean(x.value), 0);
   const receivables = p.receivables.reduce((a, r) => a + clean(r.amount) - clean(r.paid || 0), 0);
   const payables = p.payables.reduce((a, r) => a + clean(r.amount) - clean(r.paid || 0), 0);
   const loan = clean(p.loan);
+  const deposits = (p.deposits || []).reduce((a, d) => a + Math.max(0, clean(d.amount) - clean(d.used || 0)), 0);
   const inventory = matValue + goodsValue;
-  return { cash, inventory, assets, receivables, payables, loan, equity: cash + inventory + assets + receivables - payables - loan };
+  return {
+    cash,
+    inventory,
+    assets,
+    receivables,
+    payables,
+    loan,
+    deposits,
+    equity: cash + inventory + assets + receivables - payables - loan - deposits,
+  };
 }
 
 export function applyOpeningBalances(prev: KmhAppState, p: OpeningPayload, nowIso: string, makeId: (prefix: string) => string): KmhAppState {
@@ -132,6 +156,16 @@ export function applyOpeningBalances(prev: KmhAppState, p: OpeningPayload, nowIs
       };
     });
 
+  const openingDeposits = (p.deposits || [])
+    .filter((x) => x.name.trim() && clean(x.amount) > 0)
+    .map((x) => ({
+      id: x.id || makeId('dep'),
+      createdAt: date,
+      customerName: x.name.trim(),
+      totalAmount: clean(x.amount),
+      usedAmount: Math.min(clean(x.used || 0), clean(x.amount)),
+    }));
+
   return {
     ...prev,
     wallets,
@@ -140,6 +174,7 @@ export function applyOpeningBalances(prev: KmhAppState, p: OpeningPayload, nowIs
     fixedAssets,
     payables,
     openingReceivables,
+    openingDeposits,
     openingBalances: { date, loan: totals.loan, equity: totals.equity, savedAt: nowIso },
   };
 }

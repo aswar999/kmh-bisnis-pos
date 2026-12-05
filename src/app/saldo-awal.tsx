@@ -73,6 +73,9 @@ export default function SaldoAwalScreen() {
     state.payables.filter((p) => p.opening).map((p) => newRow({ id: p.id, name: p.creditorName, amount: String(p.totalAmount), paid: p.paidAmount }))
   );
   const [loan, setLoan] = useState(txt(ob?.loan));
+  const [deposits, setDeposits] = useState<Row[]>(() =>
+    (state.openingDeposits || []).map((d) => newRow({ id: d.id, name: d.customerName, amount: String(d.totalAmount), paid: d.usedAmount }))
+  );
 
   const payload = useMemo((): OpeningPayload => {
     const date = (dateText.trim() && parseDayInput(dateText)) || new Date().toISOString();
@@ -85,8 +88,9 @@ export default function SaldoAwalScreen() {
       receivables: receivables.map((r) => ({ id: r.id, name: r.name, amount: parseDecimalInput(r.amount), paid: r.paid })),
       payables: payables.map((r) => ({ id: r.id, name: r.name, amount: parseDecimalInput(r.amount), paid: r.paid })),
       loan: parseDecimalInput(loan),
+      deposits: deposits.map((r) => ({ id: r.id, name: r.name, amount: parseDecimalInput(r.amount), used: r.paid })),
     };
-  }, [dateText, wallets, mats, goods, assets, receivables, payables, loan]);
+  }, [dateText, wallets, mats, goods, assets, receivables, payables, loan, deposits]);
   const totals = openingTotals(state, payload);
 
   const go = (n: number) => setStep(Math.min(STEPS, Math.max(1, n)));
@@ -117,7 +121,7 @@ export default function SaldoAwalScreen() {
   const rowsEditor = (
     rows: Row[],
     setRows: (fn: (prev: Row[]) => Row[]) => void,
-    labels: { name: string; amount: string; extra?: string; extraHelp?: string; add: string; noun: string }
+    labels: { name: string; amount: string; extra?: string; extraHelp?: string; add: string; noun: string; paidNote?: string }
   ) => (
     <>
       {rows.map((r, i) => (
@@ -144,7 +148,7 @@ export default function SaldoAwalScreen() {
           ) : null}
           {r.paid ? (
             <A11yText variant="caption" color={palette.textSecondary}>
-              Sudah dibayar {formatRp(r.paid)} lewat PeKa.
+              {labels.paidNote || 'Sudah dibayar'} {formatRp(r.paid)} lewat PeKa.
             </A11yText>
           ) : null}
           <A11yButton
@@ -162,7 +166,7 @@ export default function SaldoAwalScreen() {
   const save = async () => {
     const ok = await confirmAction(
       'Simpan saldo awal?',
-      `Harta awal ${formatRp(totals.cash + totals.inventory + totals.assets + totals.receivables)}, utang awal ${formatRp(totals.payables + totals.loan)}, modal awal ${formatRp(totals.equity)}. Saldo awal bisa diubah lagi nanti dari Pengaturan.`,
+      `Harta awal ${formatRp(totals.cash + totals.inventory + totals.assets + totals.receivables)}, utang awal ${formatRp(totals.payables + totals.loan + totals.deposits)}, modal awal ${formatRp(totals.equity)}. Saldo awal bisa diubah lagi nanti dari Pengaturan.`,
       'Simpan',
       false
     );
@@ -198,7 +202,8 @@ export default function SaldoAwalScreen() {
                   tidak mengubah laba.
                 </A11yText>
                 <A11yText style={{ marginBottom: 12 }}>
-                  Sesudah ini ada enam langkah: uang, stok, alat, piutang pelanggan, utang dan pinjaman, lalu ringkasan.
+                  Sesudah ini ada enam langkah: uang, stok, alat, piutang pelanggan, utang dan uang muka pelanggan, lalu
+                  ringkasan.
                   Angka boleh perkiraan, dan bisa diubah lagi nanti. Langkah yang tidak ada isinya bisa dilewati.
                 </A11yText>
               </>
@@ -342,7 +347,7 @@ export default function SaldoAwalScreen() {
             <A11yText style={{ marginBottom: 12 }}>
               Utang ke pemasok yang belum dibayar, dan sisa pokok pinjaman seperti KUR atau koperasi.
             </A11yText>
-            {skip(payables.length === 0 && !parseDecimalInput(loan))}
+            {skip(payables.length === 0 && deposits.length === 0 && !parseDecimalInput(loan))}
             {rowsEditor(payables, setPayables, { name: 'Nama pemasok', amount: 'Sisa utang', add: 'Tambah Utang Pemasok', noun: 'utang' })}
             <A11yField
               label="Sisa pokok pinjaman (rupiah)"
@@ -351,6 +356,21 @@ export default function SaldoAwalScreen() {
               value={loan}
               onChangeText={setLoan}
             />
+            <A11yText variant="subheading" isHeader style={{ marginTop: 16, marginBottom: 8 }}>
+              Uang muka dari pelanggan
+            </A11yText>
+            <A11yText style={{ marginBottom: 12 }}>
+              Uang muka yang sudah diterima untuk pesanan atau layanan yang belum diberikan, misalnya uang muka rias
+              pengantin. Uangnya sudah ikut dihitung di langkah uang. Selama belum diberikan, uang ini masih milik
+              pelanggan.
+            </A11yText>
+            {rowsEditor(deposits, setDeposits, {
+              name: 'Nama pelanggan',
+              amount: 'Uang muka yang diterima',
+              add: 'Tambah Uang Muka Pelanggan',
+              noun: 'uang muka',
+              paidNote: 'Sudah dipakai',
+            })}
             {nav()}
           </>
         ) : null}
@@ -371,6 +391,7 @@ export default function SaldoAwalScreen() {
               </A11yText>
               <A11yText>Utang pemasok: {formatRp(totals.payables)}</A11yText>
               <A11yText>Sisa pinjaman: {formatRp(totals.loan)}</A11yText>
+              {totals.deposits > 0 ? <A11yText>Uang muka pelanggan: {formatRp(totals.deposits)}</A11yText> : null}
               <A11yText bold style={{ marginTop: 8 }}>
                 Modal awal: {formatRp(totals.equity)}
               </A11yText>

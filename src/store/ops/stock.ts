@@ -23,13 +23,18 @@ export function applyRestockMaterial(prev: KmhAppState, payload: RestockPayload,
 
   const addedRecipeQty = payload.packCount * mat.conversionFactor;
   const totalPurchaseCost = Math.round(payload.packCount * payload.pricePerPack);
-  const existingTotalQty = Math.max(0, mat.stockBasecamp + mat.stockBooth);
+  // Stok minus ikut dihitung: barang yang sudah terjual lebih dulu dengan modal lama
+  // ditebus oleh belanja ini, jadi nilai persediaan dan rumus modal tetap cocok.
+  const existingTotalQty = mat.stockBasecamp + mat.stockBooth;
+  const purchaseUnitCost = payload.pricePerPack / Math.max(1, mat.conversionFactor);
+  // Stok lama tanpa modal tercatat dianggap bermodal sama dengan harga beli sekarang.
+  const basis = mat.costPerRecipeUnit > 0 ? mat.costPerRecipeUnit : purchaseUnitCost;
   // Moving average disimpan dengan 4 desimal: Rp 15.000/kg = Rp 15/gram, garam
   // Rp 0,4/gram tidak boleh dibulatkan jadi Rp 0.
   const rawAvg =
     existingTotalQty + addedRecipeQty > 0
-      ? (existingTotalQty * mat.costPerRecipeUnit + totalPurchaseCost) / (existingTotalQty + addedRecipeQty)
-      : payload.pricePerPack / Math.max(1, mat.conversionFactor);
+      ? Math.max(0, (existingTotalQty * basis + totalPurchaseCost) / (existingTotalQty + addedRecipeQty))
+      : purchaseUnitCost;
   const newAvgUnitCost = Math.round(rawAvg * 10000) / 10000;
 
   const updatedMaterials = prev.materials.map((m) =>

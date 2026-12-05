@@ -29,7 +29,7 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
   const q = parseInt(qty.replace(/\D/g, '') || '0', 10);
   const p = parseInt(price.replace(/\D/g, '') || '0', 10);
   const oldCost = item.hppMode === 'manual' && item.manualHpp > 0 ? item.manualHpp : p;
-  const newAvg = q > 0 && p > 0 ? Math.round((item.finishedStock * oldCost + q * p) / (item.finishedStock + q)) : 0;
+  const newAvg = q > 0 && p > 0 && item.finishedStock + q > 0 ? Math.round((item.finishedStock * oldCost + q * p) / (item.finishedStock + q)) : 0;
 
   const save = () => {
     const next = {

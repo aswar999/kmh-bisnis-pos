@@ -55,7 +55,12 @@ export interface PlaceInfo {
   endDate?: string;
 }
 
-const norm = (v: string) => v.trim().toLowerCase();
+const norm = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Nama tempat atau acara yang sama, tanpa membedakan huruf besar kecil dan spasi berlebih. */
+export function samePlace(a: string | undefined, b: string | undefined): boolean {
+  return !!a && !!b && norm(a) === norm(b);
+}
 
 /** Jenis tempat: dari daftar tempat; nama lama tanpa daftar dianggap acara, kecuali "Toko". */
 export function placeKind(state: KmhAppState, name: string): PlaceKind {
@@ -141,7 +146,7 @@ export function computeEventProfit(state: KmhAppState, eventName: string, period
   let operatorShare = 0;
   let staffAllowance = 0;
   state.sales
-    .filter((s) => s.eventName === eventName && isActiveSale(s) && isDelivered(s) && inPeriod(recognitionDate(s), period))
+    .filter((s) => samePlace(s.eventName, eventName) && isActiveSale(s) && isDelivered(s) && inPeriod(recognitionDate(s), period))
     .forEach((s) => {
       salesCount += 1;
       netRevenue += s.totalAmount;
@@ -155,7 +160,7 @@ export function computeEventProfit(state: KmhAppState, eventName: string, period
   const byLabel = new Map<string, number>();
   let paidOut = 0;
   expenseLedger(state).forEach((c) => {
-    if (c.eventName !== eventName || c.isInternalTransfer || !inPeriod(c.createdAt, period)) return;
+    if (!samePlace(c.eventName, eventName) || c.isInternalTransfer || !inPeriod(c.createdAt, period)) return;
     if (c.category === 'bagi_hasil_acara') {
       // Pencairan keluar; pembatalan pencairan masuk kembali.
       paidOut += c.direction === 'out' ? c.amount : -c.amount;
@@ -170,7 +175,7 @@ export function computeEventProfit(state: KmhAppState, eventName: string, period
   const costTotal = costs.reduce((a, c) => a + c.amount, 0);
   const wasteCost = state.stockMutations
     .filter(
-      (m) => m.eventName === eventName && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0 && inPeriod(m.createdAt, period)
+      (m) => samePlace(m.eventName, eventName) && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0 && inPeriod(m.createdAt, period)
     )
     .reduce((a, m) => a + m.totalCostImpact, 0);
   const profit = netRevenue - goodsCost - operatorShare - staffAllowance - costTotal - wasteCost;
@@ -203,7 +208,7 @@ export function listPayouts(state: KmhAppState, eventName: string): PayoutRecord
       .map((c) => c.referenceId as string)
   );
   return state.cashLedger
-    .filter((c) => c.category === 'bagi_hasil_acara' && c.direction === 'out' && c.eventName === eventName)
+    .filter((c) => c.category === 'bagi_hasil_acara' && c.direction === 'out' && samePlace(c.eventName, eventName))
     .map((c) => ({
       id: c.id,
       createdAt: c.createdAt,
@@ -349,7 +354,7 @@ export function recommendShares(
 export function dailySales(state: KmhAppState, eventName: string): { day: string; total: number; count: number }[] {
   const map = new Map<string, { total: number; count: number }>();
   state.sales
-    .filter((s) => s.eventName === eventName && isActiveSale(s) && isDelivered(s))
+    .filter((s) => samePlace(s.eventName, eventName) && isActiveSale(s) && isDelivered(s))
     .forEach((s) => {
       const d = new Date(recognitionDate(s));
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

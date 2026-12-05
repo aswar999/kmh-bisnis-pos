@@ -4,6 +4,11 @@ import { resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 import { saleLineDiscounts } from './promo';
 
+/** Sisa uang muka pelanggan dari saldo awal yang belum dipakai: masih utang ke pelanggan. */
+export function openingDepositRemaining(state: Pick<KmhAppState, 'openingDeposits'>): number {
+  return (state.openingDeposits || []).reduce((acc, d) => acc + Math.max(0, d.totalAmount - d.usedAmount), 0);
+}
+
 /** Rentang waktu laporan. `from`/`to` ISO; kosong = tanpa batas. */
 export interface ReportPeriod {
   from?: string;
@@ -69,6 +74,8 @@ export interface SakReportSummary {
   // Arus Kas 3 Aktivitas
   cashInOperating: number;
   cashOutOperating: number;
+  /** Bagian dari kas keluar operasi: uang yang dikembalikan ke pelanggan karena nota atau pesanan dibatalkan. */
+  customerRefunds: number;
   netCashOperating: number;
   cashOutInvesting: number;
   cashInFinancing: number;
@@ -260,6 +267,10 @@ export function computeSakReportFor(
   const cashInOperating = sumCash('in', 'operasi');
   const cashOutOperating = sumCash('out', 'operasi');
   const netCashOperating = cashInOperating - cashOutOperating;
+  // Uang keluar berkategori penjualan atau pelunasan hanya muncul dari pembatalan nota (refund).
+  const customerRefunds = filteredCash
+    .filter((c) => c.direction === 'out' && c.activity === 'operasi' && (c.category === 'penjualan_kasir' || c.category === 'pelunasan_piutang'))
+    .reduce((acc, c) => acc + c.amount, 0);
   const cashOutInvesting = sumCash('out', 'investasi');
   const cashInFinancing = sumCash('in', 'pendanaan');
   const cashOutFinancing = sumCash('out', 'pendanaan');
@@ -274,7 +285,9 @@ export function computeSakReportFor(
   const customerDeposits = state.sales
     .filter((s) => isActiveSale(s) && !isDelivered(s))
     // Uang yang benar-benar masuk: bayar tunai dengan kembalian mencatat uang diterima, bukan uang muka.
-    .reduce((acc, s) => acc + Math.min(s.totalAmount, Math.max(0, s.amountPaid - (s.changeAmount || 0))), 0);
+    .reduce((acc, s) => acc + Math.min(s.totalAmount, Math.max(0, s.amountPaid - (s.changeAmount || 0))), 0) +
+    // Uang muka dari saldo awal yang belum dipakai
+    openingDepositRemaining(state);
   const equipmentAssetValue =
     state.equipmentAssetValue + fixedAssets.reduce((acc, a) => acc + bookValue(a, nowIso), 0);
   // Racikan hasil produksi ikut dihitung, dengan modal rata-rata produksinya.
@@ -294,7 +307,8 @@ export function computeSakReportFor(
       return acc + c.finishedStock * hpp;
     }, 0);
   const totalInventoryValue = rawMaterialInventory + finishedGoodsInventory;
-  const prepaidExpenses = state.cashLedger
+  // Termasuk biaya beberapa bulan yang belum dibayar: utangnya penuh, bebannya bertahap.
+  const prepaidExpenses = expenseLedger(state)
     .filter((c) => c.direction === 'out' && (c.coversMonths || 0) > 1)
     .reduce((acc, c) => acc + prepaidRemaining(c, nowIso), 0);
   // Bagi hasil petugas yang sudah diakui sebagai beban tapi belum dicairkan = utang.
@@ -355,6 +369,7 @@ export function computeSakReportFor(
     netProfit,
     cashInOperating,
     cashOutOperating,
+    customerRefunds,
     netCashOperating,
     cashOutInvesting,
     cashInFinancing,

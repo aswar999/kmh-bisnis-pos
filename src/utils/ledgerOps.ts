@@ -34,11 +34,13 @@ export function applyRestockGood(
   const price = Math.max(0, Math.round(p.pricePerUnit));
   if (!item || item.kind !== 'barang_jadi' || qty <= 0 || price <= 0) return prev;
   const total = qty * price;
-  const oldStock = Math.max(0, item.finishedStock);
-  const oldCost = item.hppMode === 'manual' ? item.manualHpp : 0;
+  // Stok minus ikut dihitung: barang yang sudah terjual lebih dulu dengan modal lama ditebus
+  // oleh belanja ini, jadi nilai persediaan dan rumus modal tetap cocok.
+  const oldStock = item.finishedStock;
+  const oldCost = resolveMenuItemHppAndRecommendation(item, prev.recipes, prev.materials).effectiveHpp;
   // Stok lama tanpa modal tercatat dianggap bermodal sama dengan harga beli sekarang.
   const basis = oldCost > 0 ? oldCost : price;
-  const avg = Math.round((oldStock * basis + total) / (oldStock + qty));
+  const avg = oldStock + qty > 0 ? Math.max(0, Math.round((oldStock * basis + total) / (oldStock + qty))) : price;
 
   const catalog = prev.catalog.map((c) =>
     c.id !== item.id ? c : { ...c, finishedStock: c.finishedStock + qty, hppMode: 'manual' as const, manualHpp: avg }
