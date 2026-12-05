@@ -6,8 +6,18 @@ import { A11yButton, A11yText, useAccessibleTheme } from './A11yPrimitives';
 export const PAGE_SIZE = 50;
 
 /** Daftar panjang ditampilkan bertahap: 50 terbaru dulu, sisanya lewat tombol. */
-export function usePaged<T>(items: readonly T[], pageSize = PAGE_SIZE): { visible: readonly T[]; total: number; more: () => void } {
+export function usePaged<T>(
+  items: readonly T[],
+  pageSize = PAGE_SIZE,
+  /** Berganti (mis. filter Hari Ini ke Semua): daftar kembali ke 50 terbaru. */
+  resetKey?: string
+): { visible: readonly T[]; total: number; more: () => void } {
   const [count, setCount] = useState(pageSize);
+  const [lastKey, setLastKey] = useState(resetKey);
+  if (lastKey !== resetKey) {
+    setLastKey(resetKey);
+    setCount(pageSize);
+  }
   return { visible: items.slice(0, count), total: items.length, more: () => setCount((c) => c + pageSize) };
 }
 

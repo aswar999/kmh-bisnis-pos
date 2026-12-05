@@ -12,13 +12,27 @@ export interface NoticeMessage {
   sticky?: boolean;
 }
 
-let noticeListener: ((n: NoticeMessage) => void) | null = null;
+/** Kotak pesan yang terdaftar, paling atas terakhir. Lembar yang terbuka menutupi layar di bawahnya. */
+const noticeListeners: ((n: NoticeMessage) => void)[] = [];
 let webLiveListener: ((msg: string) => void) | null = null;
 let noticeSeq = 0;
 
-/** Kotak pesan di layar (NoticeHost) mendaftar di sini. */
-export function registerNoticeListener(fn: ((n: NoticeMessage) => void) | null): void {
-  noticeListener = fn;
+/**
+ * Kotak pesan di layar (NoticeHost) mendaftar di sini. Pesan dikirim ke kotak yang paling akhir
+ * mendaftar, yaitu yang ada di lembar paling atas, supaya pesan di dalam lembar terlihat.
+ * Mengembalikan fungsi untuk melepas pendaftaran.
+ */
+export function registerNoticeListener(fn: (n: NoticeMessage) => void): () => void {
+  noticeListeners.push(fn);
+  return () => {
+    const i = noticeListeners.lastIndexOf(fn);
+    if (i >= 0) noticeListeners.splice(i, 1);
+  };
+}
+
+/** Kirim ulang pesan ke kotak paling atas, mis. pesan gagal dari lembar yang baru ditutup. */
+export function redeliverNotice(n: NoticeMessage): void {
+  noticeListeners[noticeListeners.length - 1]?.(n);
 }
 
 /** Region aria-live tersembunyi untuk pembaca layar di web. */
@@ -55,7 +69,7 @@ export function notify(message: string, tone: NoticeTone = 'info', sound?: Cue |
   // Suara dulu, baru pengumuman, supaya ucapan TalkBack tidak terpotong.
   if (play) cue(play);
   announceShort(message);
-  noticeListener?.({ id: ++noticeSeq, message, tone, sticky: opts?.sticky });
+  noticeListeners[noticeListeners.length - 1]?.({ id: ++noticeSeq, message, tone, sticky: opts?.sticky });
 }
 
 export async function triggerHaptic(
@@ -84,8 +98,12 @@ export function confirmAction(
   title: string,
   message: string,
   confirmLabel = 'Ya, Lanjutkan',
-  destructive = true
+  destructive = true,
+  cancelLabel?: string
 ): Promise<boolean> {
+  // Di konfirmasi yang tindakannya membatalkan sesuatu (Batalkan Nota, Batalkan Pesanan), tombol
+  // "Batal" mudah dikira ikut membatalkan. Di sana dipakai "Tidak Jadi"; di tempat lain "Batal".
+  const cancelText = cancelLabel ?? (/batalkan/i.test(confirmLabel) ? 'Tidak Jadi' : 'Batal');
   if (Platform.OS === 'web') {
     const g = globalThis as { confirm?: (msg: string) => boolean };
     return Promise.resolve(g.confirm ? g.confirm(`${title}\n\n${message}`) : true);
@@ -95,7 +113,7 @@ export function confirmAction(
       title,
       message,
       [
-        { text: 'Batal', style: 'cancel', onPress: () => resolve(false) },
+        { text: cancelText, style: 'cancel', onPress: () => resolve(false) },
         {
           text: confirmLabel,
           style: destructive ? 'destructive' : 'default',
@@ -105,4 +123,19 @@ export function confirmAction(
       { cancelable: true, onDismiss: () => resolve(false) }
     );
   });
+}
+
+/**
+ * Uang keluar yang membuat saldo dompet minus: tanya dulu. Biasanya belanja memakai uang pribadi
+ * yang belum dicatat sebagai setoran modal. Mengembalikan true bila boleh lanjut.
+ */
+export async function confirmWalletShortfall(walletName: string, balance: number, amount: number): Promise<boolean> {
+  if (amount <= 0 || balance - amount >= 0) return true;
+  const rp = (n: number) => `Rp${Math.round(n).toLocaleString('id-ID')}`;
+  return confirmAction(
+    `Saldo ${walletName} tidak cukup`,
+    `Saldo ${walletName} ${rp(balance)}, uang keluar ${rp(amount)}, jadi saldonya minus ${rp(amount - balance)}. Bila dibayar dengan uang pribadi, catat dulu Setoran Modal Pemilik di Keuangan, Catat Uang Masuk.`,
+    'Tetap Simpan',
+    false
+  );
 }

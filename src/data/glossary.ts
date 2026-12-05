@@ -26,7 +26,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: 'Biaya lain',
     aka: 'Overhead, biaya tidak langsung',
     meaning:
-      'Biaya yang tidak menempel ke satu menu tapi tetap harus dibayar dari penjualan: sewa, listrik, air, internet, gaji, upah pemilik, dan penyusutan alat. PeKa menghitungnya dari catatan Anda di halaman Hitung Biaya Lain.',
+      'Biaya yang tidak menempel ke satu produk tapi tetap harus dibayar dari penjualan: sewa, listrik, air, internet, gaji, upah pemilik, dan penyusutan alat. PeKa menghitungnya dari catatan Anda di halaman Hitung Biaya Lain.',
     example: 'Sewa Rp1,5 juta, listrik Rp500 ribu, dan gaji Rp2,5 juta sebulan berarti biaya lain Rp4,5 juta.',
   },
   {
@@ -55,7 +55,7 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'Bahan olahan',
     meaning:
-      'Disebut juga racikan: bahan yang dibuat dari bahan lain, misalnya espresso dari biji kopi, atau susu cream dari susu UHT dan creamer. Racikan bisa dibuat di tempat saat ada pembeli, atau diproduksi lebih dulu dan disimpan. Saat menu terjual, stok racikan dipakai dulu; bila habis, bahan dasarnya yang dipotong.',
+      'Disebut juga racikan: bahan yang dibuat dari bahan lain, misalnya espresso dari biji kopi, atau susu cream dari susu UHT dan creamer. Racikan bisa dibuat di tempat saat ada pembeli, atau diproduksi lebih dulu dan disimpan. Saat produk terjual, stok racikan dipakai dulu; bila habis, bahan dasarnya yang dipotong.',
     example: 'Susu cream diproduksi pagi hari sebelum acara. Saat Kopi Susu terjual, stok susu cream yang berkurang. Bila susu cream habis, stok susu UHT dan creamer yang berkurang.',
   },
   {
@@ -126,7 +126,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: 'Modal barang terjual',
     aka: 'HPP (Harga Pokok Penjualan)',
     meaning:
-      'Biaya bahan atau barang untuk setiap menu yang terjual. Harga jual dikurangi modal ini adalah untung kotor.',
+      'Biaya bahan atau barang untuk setiap produk yang terjual. Harga jual dikurangi modal ini adalah untung kotor.',
     example: 'Kopi susu dijual Rp18.000, bahannya Rp6.000. Modalnya Rp6.000, untung kotornya Rp12.000.',
   },
   {
@@ -174,7 +174,7 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     term: 'Produksi',
     meaning:
-      'Membuat racikan atau barang lebih dulu, sebelum ada pembeli. Misalnya susu cream untuk acara, atau kopi botol untuk pesanan. Bahannya berkurang saat produksi dicatat, dan hasilnya punya stok sendiri. Produksi tidak mengubah laba; laba baru terjadi saat hasilnya terjual atau terbuang. Dicatat lewat tombol Catat Produksi di menu Stok.',
+      'Membuat racikan atau barang lebih dulu, sebelum ada pembeli. Misalnya susu cream untuk acara, atau kopi botol untuk pesanan. Bahannya berkurang saat produksi dicatat, dan hasilnya punya stok sendiri. Produksi tidak mengubah laba; laba baru terjadi saat hasilnya terjual atau terbuang. Dicatat lewat tombol Catat Produksi di tab Stok.',
   },
   {
     term: 'Piutang',

@@ -14,7 +14,7 @@ const STEPS = 6;
 
 /**
  * Hitung Harga Jual: panduan langkah demi langkah untuk yang belum pernah menghitung harga.
- * Satu pertanyaan per langkah, bahasa sehari-hari, hasilnya bisa langsung disimpan sebagai menu.
+ * Satu pertanyaan per langkah, bahasa sehari-hari, hasilnya bisa langsung disimpan sebagai produk.
  */
 export default function HitungHargaScreen() {
   const router = useRouter();
@@ -99,7 +99,7 @@ export default function HitungHargaScreen() {
       manualHpp: Math.round(result.materialPerUnit),
       ingredients: [],
     });
-    notify(`${name.trim()} disimpan ke Menu dengan harga ${formatRp(price)}`, 'success', 'saved');
+    notify(`${name.trim()} disimpan ke Produk dengan harga ${formatRp(price)}`, 'success', 'saved');
     router.back();
   };
 
@@ -328,9 +328,9 @@ export default function HitungHargaScreen() {
                     { value: 'safe', label: `Harga aman ${formatRp(result.safe)}` },
                   ]}
                 />
-                <A11yButton label="Simpan ke Menu" onPress={save} style={{ marginBottom: 8 }} />
+                <A11yButton label="Simpan ke Produk" onPress={save} style={{ marginBottom: 8 }} />
                 <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 12 }}>
-                  Modal bahan disimpan sebagai perkiraan. Bila nanti mengisi resep di halaman Menu, modal ikut berubah
+                  Modal bahan disimpan sebagai perkiraan. Bila nanti mengisi resep di halaman Produk, modal ikut berubah
                   otomatis saat harga bahan naik atau turun.
                 </A11yText>
               </>

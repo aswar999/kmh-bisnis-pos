@@ -1,4 +1,4 @@
-import { CashLedgerEntry, KmhAppState, PayableRecord, SaleLineRecord, SaleTransaction, StockMutation } from '../types/models';
+import { CashLedgerEntry, KmhAppState, PayableRecord, SaleLineRecord, SaleTransaction, StockMutation, lineBaseQty } from '../types/models';
 import { allocateRecipeHpp, consumeMaterials } from './production';
 import { resolveMenuItemHppAndRecommendation } from './formatters';
 
@@ -34,11 +34,13 @@ export function applyRestockGood(
   const price = Math.max(0, Math.round(p.pricePerUnit));
   if (!item || item.kind !== 'barang_jadi' || qty <= 0 || price <= 0) return prev;
   const total = qty * price;
-  const oldStock = Math.max(0, item.finishedStock);
-  const oldCost = item.hppMode === 'manual' ? item.manualHpp : 0;
+  // Stok minus ikut dihitung: barang yang sudah terjual lebih dulu dengan modal lama ditebus
+  // oleh belanja ini, jadi nilai persediaan dan rumus modal tetap cocok.
+  const oldStock = item.finishedStock;
+  const oldCost = resolveMenuItemHppAndRecommendation(item, prev.recipes, prev.materials).effectiveHpp;
   // Stok lama tanpa modal tercatat dianggap bermodal sama dengan harga beli sekarang.
   const basis = oldCost > 0 ? oldCost : price;
-  const avg = Math.round((oldStock * basis + total) / (oldStock + qty));
+  const avg = oldStock + qty > 0 ? Math.max(0, Math.round((oldStock * basis + total) / (oldStock + qty))) : price;
 
   const catalog = prev.catalog.map((c) =>
     c.id !== item.id ? c : { ...c, finishedStock: c.finishedStock + qty, hppMode: 'manual' as const, manualHpp: avg }
@@ -134,16 +136,17 @@ export function recognitionDate(sale: Pick<SaleTransaction, 'createdAt' | 'deliv
  */
 export function deductStockForSale(
   prev: KmhAppState,
-  lines: Pick<SaleLineRecord, 'catalogItemId' | 'quantity'>[],
+  lines: Pick<SaleLineRecord, 'catalogItemId' | 'quantity' | 'packContains' | 'options'>[],
   stockSource: 'booth' | 'basecamp',
   ref: { saleId: string; invoiceNumber: string; by: string },
   nowIso: string,
-  makeId: (prefix: string) => string
-): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> & { recipeCost: number } {
+  makeId: (prefix: string) => string,
+  opts: { strictSource?: boolean } = {}
+): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> & { recipeCost: number; optionCosts: number[] } {
   const newMutations: StockMutation[] = [];
   const catalog = prev.catalog.map((cat) => {
     if (cat.kind !== 'barang_jadi') return cat;
-    const qty = lines.filter((l) => l.catalogItemId === cat.id).reduce((a, l) => a + l.quantity, 0);
+    const qty = lines.filter((l) => l.catalogItemId === cat.id).reduce((a, l) => a + lineBaseQty(l), 0);
     if (qty <= 0) return cat;
     // Dicatat penuh walau stok tercatat kurang; stok minus menandakan perlu hitung ulang stok.
     newMutations.push({
@@ -167,17 +170,32 @@ export function deductStockForSale(
   // Bahan resep per bahan langsung (racikan belum dipecah): racikan yang sudah diproduksi
   // dipakai dulu dari stoknya, kekurangannya dipecah ke bahan dasar.
   const usage = new Map<string, number>();
-  lines.forEach((sl) => {
+  // Bahan tambahan dari pilihan (mis. extra shot) dipotong terpisah per baris, supaya modalnya masuk
+  // ke baris itu sendiri. Pilihan yang mengurangi bahan resep (mis. susu UHT diganti oat) mengurangi
+  // pemakaian resep di bawah.
+  const extraByLine: Map<string, number>[] = lines.map(() => new Map());
+  lines.forEach((sl, i) => {
+    (sl.options || []).forEach((o) =>
+      (o.materials || []).forEach((m) => {
+        const q = m.amount * lineBaseQty(sl);
+        const target = q > 0 ? extraByLine[i] : usage;
+        target.set(m.rawMaterialId, (target.get(m.rawMaterialId) || 0) + q);
+      })
+    );
     const cat = prev.catalog.find((c) => c.id === sl.catalogItemId);
     if (!cat || !cat.autoDeductBom || !cat.recipeId) return;
     const recipe = prev.recipes.find((r) => r.id === cat.recipeId);
     if (!recipe) return;
     const portions = Math.max(1, recipe.yieldPortions || 1);
     recipe.ingredients.forEach((ing) =>
-      usage.set(ing.rawMaterialId, (usage.get(ing.rawMaterialId) || 0) + (ing.amount * sl.quantity) / portions)
+      usage.set(ing.rawMaterialId, (usage.get(ing.rawMaterialId) || 0) + (ing.amount * lineBaseQty(sl)) / portions)
     );
   });
 
+  // Pilihan yang mengurangi bahan (mis. susu UHT diganti oat) tidak boleh membuat pemakaian minus.
+  usage.forEach((v, k) => {
+    if (v <= 1e-9) usage.delete(k);
+  });
   const used = consumeMaterials(prev.materials, usage, stockSource, {
     nowIso,
     by: ref.by,
@@ -185,11 +203,27 @@ export function deductStockForSale(
     mutationType: 'pakai_kasir_resep',
     note: `Pemakaian resep otomatis Nota ${ref.invoiceNumber}`,
     referenceId: ref.saleId,
+    strictSource: opts.strictSource,
   });
   newMutations.push(...used.mutations);
-  const materials = used.materials;
+  let materials = used.materials;
+  const optionCosts = extraByLine.map((extra) => {
+    if (extra.size === 0) return 0;
+    const res = consumeMaterials(materials, extra, stockSource, {
+      nowIso,
+      by: ref.by,
+      makeId,
+      mutationType: 'pakai_kasir_resep',
+      note: `Bahan pilihan Nota ${ref.invoiceNumber}`,
+      referenceId: ref.saleId,
+      strictSource: opts.strictSource,
+    });
+    newMutations.push(...res.mutations);
+    materials = res.materials;
+    return res.cost;
+  });
 
-  return { catalog, materials, stockMutations: [...newMutations, ...prev.stockMutations], recipeCost: used.cost };
+  return { catalog, materials, stockMutations: [...newMutations, ...prev.stockMutations], recipeCost: used.cost, optionCosts };
 }
 
 /**
@@ -205,15 +239,15 @@ export function applyMarkDelivered(
 ): KmhAppState {
   const sale = prev.sales.find((s) => s.id === saleId);
   if (!sale || sale.voidedAt || isDelivered(sale)) return prev;
-  const { recipeCost, ...stock } = deductStockForSale(prev, sale.lines, sale.stockSource, { saleId: sale.id, invoiceNumber: sale.invoiceNumber, by }, nowIso, makeId);
+  const { recipeCost, optionCosts, ...stock } = deductStockForSale(prev, sale.lines, sale.stockSource, { saleId: sale.id, invoiceNumber: sale.invoiceNumber, by }, nowIso, makeId);
   const estimated = sale.lines.map((l) => {
     const cat = prev.catalog.find((c) => c.id === l.catalogItemId);
     if (!cat) return l;
     const hpp = resolveMenuItemHppAndRecommendation(cat, prev.recipes, prev.materials);
-    return { ...l, effectiveUnitHpp: hpp.effectiveHpp, hppKnown: hpp.hppKnown, totalHpp: hpp.hppKnown ? hpp.effectiveHpp * l.quantity : 0 };
+    return { ...l, hppKnown: hpp.hppKnown, effectiveUnitHpp: hpp.effectiveHpp * (l.packContains || 1), totalHpp: hpp.hppKnown ? hpp.effectiveHpp * lineBaseQty(l) : 0 };
   });
-  // Modal resep = nilai bahan yang benar-benar terpotong saat diserahkan.
-  const lines = allocateRecipeHpp(estimated, prev.catalog, recipeCost);
+  // Modal resep = nilai bahan yang benar-benar terpotong saat diserahkan, ditambah bahan pilihan per baris.
+  const lines = addOptionCosts(allocateRecipeHpp(estimated, prev.catalog, recipeCost), optionCosts);
   return {
     ...prev,
     ...stock,
@@ -230,4 +264,76 @@ export function applyMarkDelivered(
           }
     ),
   };
+}
+
+/**
+ * Bahan dan barang jadi yang stoknya baru menjadi minus karena nota ini (sebelumnya belum minus).
+ * Dipakai Kasir untuk memberi tahu sekali per bahan, atau menolak penjualan bila pemilik memilihnya.
+ */
+export function newShortages(
+  prev: KmhAppState,
+  lines: Pick<SaleLineRecord, 'catalogItemId' | 'quantity' | 'packContains'>[],
+  stockSource: 'booth' | 'basecamp',
+  opts: { strictSource?: boolean } = {}
+): string[] {
+  const after = deductStockForSale(prev, lines, stockSource, { saleId: 'cek', invoiceNumber: 'cek', by: '' }, new Date(0).toISOString(), () => 'cek', opts);
+  // Saat acara hanya stok di stan yang dihitung; selain itu gudang dan toko dijumlah.
+  const level = (m: { stockBasecamp: number; stockBooth: number }) =>
+    opts.strictSource ? (stockSource === 'booth' ? m.stockBooth : m.stockBasecamp) : m.stockBasecamp + m.stockBooth;
+  const out: string[] = [];
+  after.materials.forEach((m) => {
+    const old = prev.materials.find((x) => x.id === m.id);
+    if (old && level(old) >= 0 && level(m) < -1e-6) out.push(m.name);
+  });
+  after.catalog.forEach((c) => {
+    const old = prev.catalog.find((x) => x.id === c.id);
+    if (c.kind === 'barang_jadi' && old && old.finishedStock >= 0 && c.finishedStock < -1e-6) out.push(c.name);
+  });
+  return out;
+}
+
+export interface PortionEstimate {
+  /** Perkiraan jumlah yang masih bisa dibuat dari stok bahan. */
+  count: number;
+  /** Bahan yang paling cepat habis. */
+  limiting: string[];
+}
+
+/**
+ * Perkiraan berapa porsi atau sesi produk berresep yang masih bisa dibuat, dengan cara pemotongan
+ * stok yang sama seperti Kasir (racikan yang kosong dipecah ke bahan dasarnya). Kosong bila produk
+ * tidak memotong bahan.
+ */
+export function estimatePortions(
+  prev: KmhAppState,
+  itemId: string,
+  stockSource: 'booth' | 'basecamp',
+  opts: { strictSource?: boolean } = {},
+  max = 9999
+): PortionEstimate | null {
+  const cat = prev.catalog.find((c) => c.id === itemId);
+  if (!cat || cat.kind === 'barang_jadi' || !cat.autoDeductBom || !cat.recipeId) return null;
+  const recipe = prev.recipes.find((r) => r.id === cat.recipeId);
+  if (!recipe || recipe.ingredients.length === 0) return null;
+  const short = (n: number) => newShortages(prev, [{ catalogItemId: itemId, quantity: n }], stockSource, opts);
+  // Bahan yang sudah minus tidak dihitung sebagai pembatas baru; jumlahnya dicari dengan pembagian dua.
+  let lo = 0;
+  let hi = max;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (short(mid).length === 0) lo = mid;
+    else hi = mid - 1;
+  }
+  return { count: lo, limiting: lo >= max ? [] : short(lo + 1) };
+}
+
+/** Modal bahan pilihan (mis. extra shot) ditambahkan ke baris masing-masing. */
+export function addOptionCosts<T extends Pick<SaleLineRecord, 'quantity' | 'totalHpp' | 'effectiveUnitHpp'>>(lines: T[], optionCosts: number[]): T[] {
+  if (!optionCosts.some((c) => c > 0)) return lines;
+  return lines.map((l, i) => {
+    const extra = optionCosts[i] || 0;
+    if (extra <= 0) return l;
+    const totalHpp = (l.totalHpp || 0) + extra;
+    return { ...l, totalHpp, effectiveUnitHpp: l.quantity > 0 ? totalHpp / l.quantity : l.effectiveUnitHpp };
+  });
 }

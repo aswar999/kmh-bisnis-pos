@@ -33,12 +33,17 @@ export function formatRpLisan(value: number): string {
   const sign = value < 0 ? 'minus ' : '';
   if (clean === 0) return 'nol rupiah';
 
-  const juta = Math.floor(clean / 1_000_000);
+  // Angka sangat besar: "1 miliar 250 juta", bukan "1250 juta".
+  const triliun = Math.floor(clean / 1_000_000_000_000);
+  const miliar = Math.floor((clean % 1_000_000_000_000) / 1_000_000_000);
+  const juta = Math.floor((clean % 1_000_000_000) / 1_000_000);
   const sisaJuta = clean % 1_000_000;
   const ribu = Math.floor(sisaJuta / 1_000);
   const ratus = sisaJuta % 1_000;
 
   const parts: string[] = [];
+  if (triliun > 0) parts.push(`${triliun} triliun`);
+  if (miliar > 0) parts.push(`${miliar} miliar`);
   if (juta > 0) parts.push(`${juta} juta`);
   if (ribu > 0) parts.push(`${ribu} ribu`);
   if (ratus > 0) parts.push(`${ratus}`);
@@ -58,14 +63,19 @@ export function formatWaktuSingkat(iso: string): string {
 }
 
 /**
- * Membaca angka desimal dari input pengguna Indonesia: "1,5" dan "1.5" sama-sama 1.5.
- * Titik dianggap pemisah ribuan bila ada koma (mis. "1.250,5" -> 1250.5).
+ * Membaca angka dari input pengguna Indonesia, sama di semua kolom:
+ * - Koma adalah desimal, titik pemisah ribuan: "1.250,5" menjadi 1250,5, dan "2,5" menjadi 2,5.
+ * - Tanpa koma, titik yang diikuti tepat tiga angka adalah pemisah ribuan: "5.000" menjadi 5000,
+ *   "1.500.000" menjadi 1500000. Titik lain tetap desimal: "1.5" menjadi 1,5.
+ * Dulu "5.000" dibaca 5, sehingga diskon, harga, atau stok bisa tercatat seribu kali lebih kecil.
  */
 export function parseDecimalInput(raw: string): number {
   const cleaned = (raw || '').replace(/[^\d.,-]/g, '');
   if (!cleaned) return 0;
   const normalized = cleaned.includes(',')
     ? cleaned.replace(/\./g, '').replace(',', '.')
+    : /^-?\d{1,3}(\.\d{3})+$/.test(cleaned)
+    ? cleaned.replace(/\./g, '')
     : cleaned;
   const n = parseFloat(normalized);
   return Number.isFinite(n) ? n : 0;
@@ -138,6 +148,7 @@ export function labelKategoriKas(cat: CashCategory): string {
     selisih_kas: 'Selisih Kas Laci',
     prive_pemilik: 'Ambil Uang untuk Pribadi (Prive)',
     kemasan_umum: 'Perlengkapan dan Kemasan Umum',
+    belanja_harian: 'Belanja Bahan Harian',
     perbaikan_alat: 'Perbaikan dan Perawatan Alat',
     pembelian_alat_aset: 'Pembelian Alat Usaha',
     modal_dan_hibah: 'Setoran Modal Pemilik',
@@ -251,7 +262,7 @@ export function resolveMenuItemHppAndRecommendation(
       advisoryNote:
         recipeCalc && recipeCalc > 0
           ? `Modal (HPP) belum diaktifkan, namun dari takaran resep terhitung sekitar ${formatRp(recipeCalc)}/porsi.`
-          : 'Modal (HPP) belum diisi (Rp 0). Menu tetap dapat dijual normal dengan harga perkiraan.',
+          : 'Modal (HPP) belum diisi (Rp 0). Produk tetap dapat dijual normal dengan harga perkiraan.',
     };
   }
 

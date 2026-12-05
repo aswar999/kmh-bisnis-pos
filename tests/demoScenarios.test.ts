@@ -72,8 +72,15 @@ test('simulasi produk memotong bahan dasar Kopsuren lewat espresso', () => {
     .flatMap((x) => x.lines)
     .filter((l) => l.catalogItemId === 'cat-kopsuren' || l.catalogItemId === 'cat-americano')
     .reduce((a, l) => a + l.quantity, 0);
+  // Pilihan Extra shot menambah 40 ml espresso lagi per gelas.
+  const shots = s.sales
+    .filter((x) => isDelivered(x))
+    .flatMap((x) => x.lines)
+    .filter((l) => l.options?.some((o) => o.name === 'Extra shot'))
+    .reduce((a, l) => a + l.quantity, 0);
   assert.ok(cups > 100, 'kopi terjual setiap hari');
-  assert.ok(Math.abs(kopiUsed - cups * 13) < 1, `kopi terpakai ${kopiUsed}, seharusnya ${cups * 13}`);
+  assert.ok(shots > 0, 'ada extra shot di data contoh');
+  assert.ok(Math.abs(kopiUsed - (cups + shots) * 13) < 1, `kopi terpakai ${kopiUsed}, seharusnya ${(cups + shots) * 13}`);
 });
 
 /** Hari-hari lampau, supaya laporan tidak terpotong tanggal hari ini. */

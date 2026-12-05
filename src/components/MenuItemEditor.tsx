@@ -21,24 +21,36 @@ import { computeOverhead, estimateOverheadForItem } from '../utils/overhead';
 import { useRouter } from 'expo-router';
 import { announceShort, notify, confirmAction } from '../services/a11yFeedback';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
+import { baseUnitName, convertQtyText, formatQty, isMeasureUnit, toBaseQty } from '../utils/units';
+import { UnitQtyField } from './UnitQtyField';
+import { GroupRow, groupsToRows, OptionGroupsEditor, rowsToGroups } from './OptionGroupsEditor';
+
+/** Kelompok pilihan untuk permintaan cepat (kurang gula, tanpa es). */
+const REQUEST_GROUP_ID = 'permintaan';
+
+/** Jumlah bahan dalam satuan dasar, dari angka dan satuan yang diketik. */
+const rowAmount = (mat: RawMaterial, r: { amountText: string; unit?: string }) =>
+  toBaseQty(mat, parseDecimalInput(r.amountText), r.unit || baseUnitName(mat));
 
 interface IngredientRow {
   key: string;
   rawMaterialId: string;
   amountText: string;
+  /** Satuan yang diketik, mis. kg; disimpan tetap dalam satuan dasar bahan. Kosong = satuan dasar. */
+  unit?: string;
 }
 
 const KIND_OPTIONS: { id: CatalogItemKind; label: string; hint: string; unit: string }[] = [
   {
     id: 'racikan_resep',
     label: 'Racikan / Olahan',
-    hint: 'Dibuat dari bahan, mis. minuman, makanan. Stok bahan terpotong otomatis.',
+    hint: 'Dibuat saat dipesan dari bahan, mis. kopi seduh, nasi goreng. Stok bahan terpotong saat terjual.',
     unit: 'porsi',
   },
   {
     id: 'barang_jadi',
     label: 'Produk Jadi',
-    hint: 'Dibeli/dibuat jadi lalu dijual per buah, mis. keripik kemasan, kaos.',
+    hint: 'Punya stok sendiri: dibeli jadi (keripik kemasan, kaos) atau dibuat lebih dulu lalu disimpan (kopi botol, kue). Yang dibuat lebih dulu dicatat lewat Catat Produksi.',
     unit: 'pcs',
   },
   {
@@ -57,16 +69,16 @@ export function describeComposition(recipe: RecipeSop | undefined, materials: Ra
   return recipe.ingredients
     .map((ing) => {
       const mat = materials.find((m) => m.id === ing.rawMaterialId);
-      return `${formatAngka(ing.amount)} ${mat?.recipeUnit || ing.recipeUnit} ${mat?.name || ing.rawMaterialName}`;
+      return `${mat ? formatQty(mat, ing.amount) : `${formatAngka(ing.amount)} ${ing.recipeUnit}`} ${mat?.name || ing.rawMaterialName}`;
     })
     .join(', ');
 }
 
 interface MenuItemEditorProps {
   visible: boolean;
-  /** Menu yang diubah; null/undefined = menu baru */
+  /** Produk yang diubah; null/undefined = produk baru */
   item?: CatalogMenuItem | null;
-  /** Prefill komposisi dari resep lama yang belum punya menu */
+  /** Prefill komposisi dari resep lama yang belum punya produk */
   fromRecipe?: RecipeSop | null;
   onClose: () => void;
 }
@@ -86,6 +98,13 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [fieldErr, setFieldErr] = useState<{ name?: string; newMat?: string }>({});
   const [priceText, setPriceText] = useState('');
   const [durationText, setDurationText] = useState('');
+  const [minQtyText, setMinQtyText] = useState('');
+  const [packRows, setPackRows] = useState<{ key: string; name: string; contains: string; price: string }[]>([]);
+  /** Permintaan cepat, mis. kurang gula: dipilih kasir tanpa mengetik, tanpa mengubah harga. */
+  const [requestRows, setRequestRows] = useState<{ key: string; name: string }[]>([]);
+  /** Harga grosir: mulai beli berapa, harga per satuan. */
+  const [groupRows, setGroupRows] = useState<GroupRow[]>([]);
+  const [tierRows, setTierRows] = useState<{ key: string; minQty: string; price: string }[]>([]);
   const [kind, setKind] = useState<CatalogItemKind>('racikan_resep');
   const [unitId, setUnitId] = useState('');
   const [unitLabel, setUnitLabel] = useState('porsi');
@@ -112,7 +131,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [newMatComponents, setNewMatComponents] = useState<{ rawMaterialId: string; amountText: string }[]>([]);
   const [newMatYield, setNewMatYield] = useState('');
 
-  // Isi ulang form setiap kali lembar dibuka untuk menu/resep yang berbeda
+  // Isi ulang form setiap kali lembar dibuka untuk produk/resep yang berbeda
   // (pola "sesuaikan state saat prop berubah" dari dokumentasi React).
   const openKey = visible ? `${item?.id ?? ''}|${fromRecipe?.id ?? ''}` : null;
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -135,6 +154,13 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setShortName(item?.shortSpokenName || '');
     setShareText(String(item?.operatorSharePercent ?? 0));
     setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
+    setMinQtyText(item?.minQty ? String(item.minQty).replace('.', ',') : '');
+    setPackRows((item?.sellPacks || []).map((p) => ({ key: makeUid('pk'), name: p.name, contains: String(p.contains), price: String(p.price) })));
+    setGroupRows(groupsToRows(item?.optionGroups, REQUEST_GROUP_ID));
+    setTierRows((item?.tierPrices || []).map((t) => ({ key: makeUid('tier'), minQty: String(t.minQty).replace('.', ','), price: String(t.price) })));
+    setRequestRows(
+      (item?.optionGroups?.find((g) => g.id === REQUEST_GROUP_ID)?.options || []).map((o) => ({ key: o.id, name: o.name }))
+    );
     setStaffPriceText(item?.staffPrice ? String(item.staffPrice) : '');
     setStaffFreeText(item?.staffFreePerShift ? String(item.staffFreePerShift) : '');
     setActive(item?.active ?? true);
@@ -156,7 +182,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     () =>
       filledRows.reduce((acc, r) => {
         const mat = state.materials.find((m) => m.id === r.rawMaterialId);
-        return acc + (mat ? parseDecimalInput(r.amountText) * unitCostOfMaterial(mat.id, state.materials) : 0);
+        return acc + (mat ? rowAmount(mat, r) * unitCostOfMaterial(mat.id, state.materials) : 0);
       }, 0),
     [filledRows, state.materials]
   );
@@ -301,8 +327,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
 
   const handleSave = () => {
     if (!name.trim()) {
-      setFieldErr((e) => ({ ...e, name: 'Nama menu wajib diisi' }));
-      notify('Nama menu wajib diisi', 'error');
+      setFieldErr((e) => ({ ...e, name: 'Nama produk wajib diisi' }));
+      notify('Nama produk wajib diisi', 'error');
       return;
     }
     saveMenuItem({
@@ -317,30 +343,44 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       operatorSharePercent: parseDecimalInput(shareText),
       manualHpp: usesComposition && filledRows.length > 0 ? 0 : parseDecimalInput(manualHppText),
       ingredients: usesComposition
-        ? filledRows.map((r) => ({
-            rawMaterialId: r.rawMaterialId,
-            amount: parseDecimalInput(r.amountText),
-          }))
+        ? filledRows.map((r) => {
+            const mat = state.materials.find((m) => m.id === r.rawMaterialId);
+            return { rawMaterialId: r.rawMaterialId, amount: mat ? rowAmount(mat, r) : parseDecimalInput(r.amountText) };
+          })
         : [],
       active,
       durationMinutes: kind === 'jasa_layanan' ? parseDecimalInput(durationText) || undefined : undefined,
+      minQty: parseDecimalInput(minQtyText) || undefined,
+      // Kelompok lain (nanti: ukuran, tambahan, durasi) tetap dipertahankan.
+      optionGroups: [
+        ...rowsToGroups(groupRows),
+        {
+          id: REQUEST_GROUP_ID,
+          name: 'Permintaan',
+          multi: true,
+          required: false,
+          options: requestRows.filter((r) => r.name.trim()).map((r) => ({ id: r.key, name: r.name.trim(), priceDelta: 0 })),
+        },
+      ],
+      tierPrices: tierRows.map((r) => ({ minQty: parseDecimalInput(r.minQty), price: parseInt(r.price.replace(/\D/g, '') || '0', 10) })),
+      sellPacks: packRows.map((r) => ({ name: r.name, contains: parseDecimalInput(r.contains), price: parseInt(r.price.replace(/\D/g, '') || '0', 10) })),
       staffPrice: parseDecimalInput(staffPriceText) || undefined,
       staffFreePerShift: parseDecimalInput(staffFreeText) || undefined,
     });
-    notify(item ? `Menu ${name.trim()} diperbarui` : `Menu ${name.trim()} ditambahkan ke kasir`, 'success');
+    notify(item ? `Produk ${name.trim()} diperbarui` : `Produk ${name.trim()} ditambahkan ke kasir`, 'success');
     onClose();
   };
 
   const handleDelete = async () => {
     if (!item) return;
     const ok = await confirmAction(
-      'Hapus menu?',
-      `"${item.name}" akan dihapus dari daftar menu dan kasir. Riwayat penjualan lama tetap tersimpan.`,
-      'Hapus Menu'
+      'Hapus produk?',
+      `"${item.name}" akan dihapus dari daftar produk dan kasir. Riwayat penjualan lama tetap tersimpan.`,
+      'Hapus Produk'
     );
     if (!ok) return;
     deleteMenuItem(item.id);
-    notify(`Menu ${item.name} dihapus`, 'success');
+    notify(`Produk ${item.name} dihapus`, 'success');
     onClose();
   };
 
@@ -354,13 +394,13 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
         >
           <View style={[styles.rowBetween, { marginBottom: 12 }]}>
             <A11yText variant="title" isHeader style={{ flex: 1, marginRight: 8 }}>
-              {item ? 'Ubah Menu' : 'Tambah Menu Baru'}
+              {item ? 'Ubah Produk' : 'Tambah Produk Baru'}
             </A11yText>
             <A11yButton compact variant="outline" label="Tutup" onPress={onClose} />
           </View>
 
           <A11yField
-            label="Nama menu"
+            label="Nama produk"
             placeholder="mis. Es Kopi Susu"
             value={name}
             error={fieldErr.name}
@@ -393,7 +433,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           <A11yText variant="body" bold style={{ marginBottom: 6 }}>
             Jenis
           </A11yText>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Jenis menu">
+          <View accessibilityRole="radiogroup" accessibilityLabel="Jenis produk">
             {KIND_OPTIONS.map((opt) => (
               <A11yButton
                 key={opt.id}
@@ -447,10 +487,129 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           {kind === 'barang_jadi' ? (
             <A11yField
               label="Stok saat ini"
+              helperText={
+                item
+                  ? 'Mengubah angka ini dicatat seperti hitung ulang stok: kekurangannya dihitung sebagai kerugian. Untuk barang rusak, tumpah, atau terbuang, lebih jelas lewat tombol Pilihan, Catat rusak, tumpah, atau terbuang.'
+                  : undefined
+              }
               keyboardType="number-pad"
               value={stockText}
               onChangeText={setStockText}
             />
+          ) : null}
+
+          <OptionGroupsEditor rows={groupRows} onChange={setGroupRows} materials={state.materials} unitLabel={unitLabel} isService={kind === 'jasa_layanan'} />
+
+          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
+              Permintaan cepat (opsional)
+            </A11yText>
+            <A11yText variant="caption" style={{ marginBottom: 8 }}>
+              Permintaan yang sering, misalnya kurang gula, kurang es, atau tanpa es. Di Kasir tinggal dipilih tanpa mengetik, dan tercetak di struk.
+              Harganya tidak berubah.
+            </A11yText>
+            {requestRows.map((r, i) => (
+              <View key={r.key} style={{ marginBottom: 8 }}>
+                <A11yField
+                  label={`Permintaan ${i + 1}`}
+                  placeholder="Misal: Kurang gula"
+                  value={r.name}
+                  onChangeText={(v) => setRequestRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, name: v } : x)))}
+                />
+                <A11yButton
+                  compact
+                  variant="outline"
+                  label={`Hapus ${r.name.trim() || `Permintaan ${i + 1}`}`}
+                  onPress={() => setRequestRows((prev) => prev.filter((x) => x.key !== r.key))}
+                />
+              </View>
+            ))}
+            <A11yButton
+              variant="secondary"
+              label="Tambah Permintaan"
+              onPress={() => setRequestRows((prev) => [...prev, { key: makeUid('opt'), name: '' }])}
+            />
+          </A11yCard>
+
+          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
+              Harga grosir (opsional)
+            </A11yText>
+            <A11yText variant="caption" style={{ marginBottom: 8 }}>
+              Harga per {unitLabel || 'pcs'} lebih murah bila beli banyak, misalnya mulai 10 {unitLabel || 'pcs'} jadi Rp3.500 per {unitLabel || 'pcs'}.
+              Kasir memakainya otomatis sesuai jumlah di keranjang.
+            </A11yText>
+            {tierRows.map((r, i) => (
+              <View key={r.key} style={{ marginBottom: 8 }}>
+                <A11yField
+                  label={`Mulai beli berapa ${unitLabel || 'pcs'} (harga grosir ${i + 1})`}
+                  keyboardType="decimal-pad"
+                  value={r.minQty}
+                  onChangeText={(v) => setTierRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, minQty: v } : x)))}
+                />
+                <A11yField
+                  label={`Harga per ${unitLabel || 'pcs'} (Rp)`}
+                  keyboardType="number-pad"
+                  value={r.price}
+                  onChangeText={(v) => setTierRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, price: v } : x)))}
+                />
+                <A11yButton
+                  compact
+                  variant="outline"
+                  label={`Hapus Harga Grosir ${i + 1}`}
+                  onPress={() => setTierRows((prev) => prev.filter((x) => x.key !== r.key))}
+                />
+              </View>
+            ))}
+            <A11yButton
+              variant="secondary"
+              label="Tambah Harga Grosir"
+              onPress={() => setTierRows((prev) => [...prev, { key: makeUid('tier'), minQty: '', price: '' }])}
+            />
+          </A11yCard>
+
+          {kind === 'barang_jadi' ? (
+            <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+              <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
+                Harga per kemasan (opsional)
+              </A11yText>
+              <A11yText variant="caption" style={{ marginBottom: 8 }}>
+                Untuk barang yang juga dijual per kemasan dengan harga sendiri, misalnya air mineral per dus isi 24. Di Kasir, pilih kemasannya lewat Pilihan, Ketik jumlah.
+              </A11yText>
+              {packRows.map((r, i) => (
+                <View key={r.key} style={{ marginBottom: 8 }}>
+                  <A11yField
+                    label={`Nama kemasan ${i + 1}`}
+                    placeholder="Misal: dus, pak, karung"
+                    value={r.name}
+                    onChangeText={(v) => setPackRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, name: v } : x)))}
+                  />
+                  <A11yField
+                    label={`Isi 1 ${r.name.trim() || 'kemasan'} (${unitLabel || 'pcs'})`}
+                    keyboardType="decimal-pad"
+                    value={r.contains}
+                    onChangeText={(v) => setPackRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, contains: v } : x)))}
+                  />
+                  <A11yField
+                    label={`Harga jual per ${r.name.trim() || 'kemasan'} (Rp)`}
+                    keyboardType="number-pad"
+                    value={r.price}
+                    onChangeText={(v) => setPackRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, price: v } : x)))}
+                  />
+                  <A11yButton
+                    compact
+                    variant="outline"
+                    label={`Hapus Kemasan ${r.name.trim() || i + 1}`}
+                    onPress={() => setPackRows((prev) => prev.filter((x) => x.key !== r.key))}
+                  />
+                </View>
+              ))}
+              <A11yButton
+                variant="secondary"
+                label="Tambah Harga Kemasan"
+                onPress={() => setPackRows((prev) => [...prev, { key: makeUid('pk'), name: '', contains: '', price: '' }])}
+              />
+            </A11yCard>
           ) : null}
 
           {kind === 'jasa_layanan' ? (
@@ -460,6 +619,16 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               keyboardType="number-pad"
               value={durationText}
               onChangeText={setDurationText}
+            />
+          ) : null}
+
+          {isMeasureUnit(unitLabel) ? (
+            <A11yField
+              label={`Paling sedikit ditagih (${unitLabel}, opsional)`}
+              helperText={`Misal laundry minimal 3 kg. Bila kurang, Kasir menagih jumlah ini dan mencatat jumlah sebenarnya.`}
+              keyboardType="decimal-pad"
+              value={minQtyText}
+              onChangeText={setMinQtyText}
             />
           ) : null}
 
@@ -486,13 +655,23 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                     </A11yText>
                     <View style={styles.rowBetween}>
                       <View style={{ flex: 1, marginRight: 8 }}>
-                        <A11yField
-                          label={`Jumlah ${mat.name} (${mat.recipeUnit})`}
-                          keyboardType="decimal-pad"
+                        <UnitQtyField
+                          material={mat}
+                          label={`Jumlah ${mat.name}`}
                           value={row.amountText}
                           onChangeText={(v) =>
                             setRows((prev) =>
                               prev.map((r) => (r.key === row.key ? { ...r, amountText: v } : r))
+                            )
+                          }
+                          unit={row.unit || baseUnitName(mat)}
+                          onUnitChange={(u) =>
+                            setRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key
+                                  ? { ...r, unit: u, amountText: convertQtyText(mat, r.amountText, r.unit || baseUnitName(mat), u, parseDecimalInput) }
+                                  : r
+                              )
                             )
                           }
                         />
@@ -568,7 +747,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               ) : (
                 <>
                   <A11yText variant="body" style={{ marginBottom: 8 }}>
-                    Tahukah Anda? Modal menu bukan hanya bahan. Ada juga bagian sewa, listrik, gaji, dan alat. Tanpa
+                    Tahukah Anda? Modal produk bukan hanya bahan. Ada juga bagian sewa, listrik, gaji, dan alat. Tanpa
                     itu, harga bisa terlihat untung padahal rugi.
                   </A11yText>
                   <A11yButton
@@ -645,7 +824,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
             />
             <A11yButton
               variant="primary"
-              label={item ? 'Simpan' : 'Tambahkan Menu'}
+              label={item ? 'Simpan' : 'Tambahkan Produk'}
               onPress={handleSave}
               style={{ flex: 1 }}
             />
@@ -653,7 +832,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           {item ? (
             <A11yButton
               variant="danger"
-              label="Hapus Menu Ini"
+              label="Hapus Produk Ini"
               onPress={handleDelete}
               style={{ marginTop: 16 }}
             />
@@ -747,7 +926,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                     </A11yText>
                     <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
                       Contoh Espresso: 13 gram Biji Kopi menghasilkan 40 ml. Stok yang terpotong saat
-                      menu terjual adalah bahan dasarnya.
+                      produk terjual adalah bahan dasarnya.
                     </A11yText>
                     <View style={styles.wrapRow}>
                       {state.materials

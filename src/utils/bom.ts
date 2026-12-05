@@ -5,7 +5,7 @@ import { RawMaterial } from '../types/models';
  * - Espresso 40 ml   = dibuat dari 13 g Biji Kopi
  * - Susu Creamer 1100 ml = dibuat dari 1000 ml Susu UHT + 100 g Creamer
  *
- * Bahan olahan tidak punya stok sendiri. Saat menu terjual, pemakaiannya "dipecah"
+ * Bahan olahan tidak punya stok sendiri. Saat produk terjual, pemakaiannya "dipecah"
  * ke bahan dasarnya secara proporsional, jadi stok yang terpotong adalah biji kopi,
  * susu UHT, dan creamer, dan modalnya ikut harga terbaru bahan dasar.
  */
@@ -66,4 +66,13 @@ export function describeIntermediate(mat: RawMaterial, materials: RawMaterial[])
     return `${amt} ${comp?.recipeUnit || ''} ${comp?.name || '?'}`.trim();
   });
   return `${parts.join(' + ')} → ${Math.round((mat.batchYield || 1) * 100) / 100} ${mat.recipeUnit}`;
+}
+
+/**
+ * Bahan yang perlu dibeli lagi: stok di bawah batas aman yang diisi sendiri, atau stok minus.
+ * Bahan tanpa batas aman tidak diperingatkan, supaya bahan baru tidak langsung ditandai menipis.
+ */
+export function isLowStock(m: Pick<RawMaterial, 'stockBasecamp' | 'stockBooth' | 'minStockAlert'>): boolean {
+  const qty = m.stockBasecamp + m.stockBooth;
+  return qty < 0 || (m.minStockAlert > 0 && qty <= m.minStockAlert);
 }

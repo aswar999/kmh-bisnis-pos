@@ -1,13 +1,13 @@
-import { CashCategory, CatalogMenuItem, KmhAppState, OverheadSettings } from '../types/models';
+import { CashCategory, CatalogMenuItem, KmhAppState, OverheadSettings, lineBaseQty } from '../types/models';
 import { depreciationInPeriod, expenseInPeriod, expenseLedger, isActiveSale } from './accounting';
 import { formatRp, labelKategoriKas, resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 import { placeKind } from './eventShare';
 
 /**
- * Biaya lain (overhead): biaya yang tidak menempel ke satu menu, misalnya sewa, listrik,
+ * Biaya lain (overhead): biaya yang tidak menempel ke satu produk, misalnya sewa, listrik,
  * gaji, dan penyusutan alat. PeKa menghitungnya dari catatan, bukan dari isian bebas,
- * lalu membaginya ke setiap menu untuk menentukan harga dan titik impas.
+ * lalu membaginya ke setiap produk untuk menentukan harga dan titik impas.
  *
  * Laporan untung rugi tidak memakai angka ini: biaya-biaya itu sudah tercatat sebagai
  * beban di sana, jadi memasukkannya lagi ke modal per porsi akan menghitungnya dua kali.
@@ -88,7 +88,19 @@ function round(v: number, step = 1): number {
 }
 
 function isDurationService(c: CatalogMenuItem): boolean {
-  return c.kind === 'jasa_layanan' && (c.durationMinutes || 0) > 0;
+  return (
+    c.kind === 'jasa_layanan' &&
+    ((c.durationMinutes || 0) > 0 || Boolean(c.optionGroups?.some((g) => g.options.some((o) => (o.durationMinutes || 0) > 0))))
+  );
+}
+
+/** Lama kerja satu satuan baris: dari pilihan (mis. pijat 90 menit) bila ada, selain itu dari produk. */
+export function lineMinutes(item: CatalogMenuItem | undefined, options: { group: string; name: string }[] | undefined): number {
+  for (const o of options || []) {
+    const opt = item?.optionGroups?.find((g) => g.name === o.group)?.options.find((x) => x.name === o.name);
+    if ((opt?.durationMinutes || 0) > 0) return opt!.durationMinutes as number;
+  }
+  return item?.durationMinutes || 0;
 }
 
 export function computeOverhead(state: KmhAppState, now = Date.now(), settings: OverheadSettings = state.overheadSettings || {}): OverheadResult {
@@ -181,6 +193,9 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
     : Math.max(1, Math.min(WINDOW_DAYS, Math.round((endT - Math.max(startT, from)) / DAY)));
   const scale = daysOfData ? WINDOW_DAYS / daysOfData : 0;
   const soldQty = new Map<string, number>();
+  // Untuk jasa berwaktu: menit kerja dan penjualan sungguhan per produk, termasuk pilihan durasi.
+  const soldMinutes = new Map<string, number>();
+  const soldRevenue = new Map<string, number>();
   let revenue = 0;
   let variableCost = 0;
   sales.forEach((s) => {
@@ -188,7 +203,12 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
     variableCost += s.totalHpp + s.totalOperatorShare;
     s.lines.forEach((l) => {
       // Jatah gratis karyawan bukan penjualan, jadi tidak ikut menanggung biaya lain.
-      if (!l.staffFree) soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + l.quantity);
+      if (!l.staffFree) {
+        soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + lineBaseQty(l));
+        const item = state.catalog.find((c) => c.id === l.catalogItemId);
+        soldMinutes.set(l.catalogItemId, (soldMinutes.get(l.catalogItemId) || 0) + lineBaseQty(l) * lineMinutes(item, l.options));
+        soldRevenue.set(l.catalogItemId, (soldRevenue.get(l.catalogItemId) || 0) + l.unitPrice * l.quantity);
+      }
     });
   });
   const units = Array.from(soldQty.values()).reduce((a, b) => a + b, 0);
@@ -196,21 +216,22 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   const unitsMonthly = round(units * scale);
   const overheadRate = revenueMonthly > 0 ? totalMonthly / revenueMonthly : 0;
 
-  // 5. Pembagian ke tiap menu
+  // 5. Pembagian ke tiap produk
   const method: AllocationMethod = settings.method || 'otomatis';
   const catalog = state.catalog;
   let perMinute = 0;
   if (method === 'otomatis') {
     const timed = catalog.filter(isDurationService);
-    const timedRevenue = timed.reduce((a, c) => a + (soldQty.get(c.id) || 0) * c.sellingPrice, 0) * scale;
-    const minutes = timed.reduce((a, c) => a + (soldQty.get(c.id) || 0) * (c.durationMinutes || 0), 0) * scale;
+    const timedRevenue = timed.reduce((a, c) => a + (soldRevenue.get(c.id) || 0), 0) * scale;
+    const minutes = timed.reduce((a, c) => a + (soldMinutes.get(c.id) || 0), 0) * scale;
     // Bagian biaya untuk jasa berwaktu sebanding omzetnya, lalu dibagi per menit kerja
     if (minutes > 0 && revenueMonthly > 0) perMinute = (totalMonthly * (timedRevenue / revenueMonthly)) / minutes;
   }
   const perUnitFlat = unitsMonthly > 0 ? totalMonthly / unitsMonthly : 0;
 
   const items: ItemCost[] = catalog
-    .filter((c) => c.active)
+    // Biaya lain (ongkos jalan, ongkos kirim) bukan produk: tidak perlu saran harga dan biaya umum.
+    .filter((c) => c.active && !c.feeItem)
     .map((c) => {
       const hpp = resolveMenuItemHppAndRecommendation(c, state.recipes, state.materials);
       let basis: ItemCost['basis'] = 'harga';
@@ -220,7 +241,10 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
         overheadPerUnit = perUnitFlat;
       } else if (method === 'otomatis' && isDurationService(c) && perMinute > 0) {
         basis = 'durasi';
-        overheadPerUnit = perMinute * (c.durationMinutes || 0);
+        // Rata-rata menit per satuan yang terjual (mis. campuran 60 dan 90 menit), atau lama kerja produk.
+        const sold = soldQty.get(c.id) || 0;
+        const avgMinutes = sold > 0 ? (soldMinutes.get(c.id) || 0) / sold : c.durationMinutes || lineMinutes(c, undefined);
+        overheadPerUnit = perMinute * avgMinutes;
       }
       overheadPerUnit = round(overheadPerUnit);
       const shareAmount = round((c.sellingPrice * c.operatorSharePercent) / 100);
@@ -253,7 +277,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
     breakEvenRevenueMonthly !== null && avgPrice > 0 ? Math.ceil(breakEvenRevenueMonthly / avgPrice / WINDOW_DAYS) : null;
 
   const warnings: string[] = [];
-  if (!sales.length) warnings.push('Belum ada penjualan 30 hari terakhir, jadi biaya belum bisa dibagi ke menu.');
+  if (!sales.length) warnings.push('Belum ada penjualan 30 hari terakhir, jadi biaya belum bisa dibagi ke produk.');
   else if (onlyToday)
     warnings.push('Penjualan baru tercatat hari ini, dan hari ini belum selesai. Hasil ini perkiraan kasar dan lebih tepat mulai besok.');
   else if (daysOfData < MIN_RELIABLE_DAYS)
@@ -265,7 +289,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   if (revenueMonthly > 0 && totalMonthly > revenueMonthly)
     warnings.push('Biaya lain lebih besar dari omzet sebulan. Periksa lagi jawaban Anda, atau usaha ini sedang rugi.');
   if (sales.some((s) => s.lines.some((l) => !l.hppKnown)))
-    warnings.push('Ada menu terjual yang modal bahannya belum diisi. Titik impas dan untung jadi terlihat lebih baik dari sebenarnya.');
+    warnings.push('Ada produk terjual yang modal bahannya belum diisi. Titik impas dan untung jadi terlihat lebih baik dari sebenarnya.');
   if (revenue > 0 && contribution <= 0)
     warnings.push('Modal bahan dan bagi hasil sudah menghabiskan seluruh penjualan, jadi tidak ada sisa untuk menutup biaya lain.');
 
@@ -289,7 +313,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
   };
 }
 
-/** Perkiraan biaya lain per porsi untuk menu yang sedang diubah (belum tersimpan). */
+/** Perkiraan biaya lain per porsi untuk produk yang sedang diubah (belum tersimpan). */
 export function estimateOverheadForItem(
   r: OverheadResult,
   item: { sellingPrice: number; kind: CatalogMenuItem['kind']; durationMinutes?: number }
@@ -309,7 +333,7 @@ export function checkMonthlyAnswer(value: number, label: string, revenueMonthly:
   return null;
 }
 
-/** Harga terendah supaya menu ini tidak rugi setelah bahan, bagi hasil, dan biaya lain. */
+/** Harga terendah supaya produk ini tidak rugi setelah bahan, bagi hasil, dan biaya lain. */
 export function breakEvenPrice(r: OverheadResult, c: ItemCost, sharePercent: number): number | null {
   if (c.materialCost === null) return null;
   const share = sharePercent / 100;
@@ -320,7 +344,7 @@ export function breakEvenPrice(r: OverheadResult, c: ItemCost, sharePercent: num
 }
 
 /**
- * Penjelasan modal penuh satu menu dalam kalimat pendek, untuk tindakan "Kenapa rugi?".
+ * Penjelasan modal penuh satu produk dalam kalimat pendek, untuk tindakan "Kenapa rugi?".
  * Urutan sama dengan cara menghitungnya, supaya pengguna bisa mengikuti dan memeriksa.
  */
 export function explainItemCost(
@@ -333,7 +357,7 @@ export function explainItemCost(
   out.push(`Harga jual ${formatRp(c.price)} per ${c.unitLabel}.`);
   const costLabel = item.kind === 'barang_jadi' ? 'Modal beli barang' : 'Modal bahan';
   if (c.materialCost === null) {
-    out.push(`${costLabel} belum diisi, jadi modal penuh belum bisa dihitung. Isi komposisi atau modal barang di menu ini.`);
+    out.push(`${costLabel} belum diisi, jadi modal penuh belum bisa dihitung. Isi komposisi atau modal barang di produk ini.`);
     return out;
   }
   out.push(`${costLabel} ${formatRp(c.materialCost)}.`);

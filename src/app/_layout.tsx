@@ -6,10 +6,11 @@ import {
   AtkinsonHyperlegibleNext_700Bold,
 } from '@expo-google-fonts/atkinson-hyperlegible-next';
 import { useFonts } from 'expo-font';
-import { Stack, usePathname } from 'expo-router';
+import { router, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ArrowLeft } from 'lucide-react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { A11yText, useAccessibleTheme } from '../components/A11yPrimitives';
@@ -70,6 +71,20 @@ function RootStack() {
           headerTintColor: palette.textPrimary,
           headerTitleStyle: { fontFamily: FONT.bold, fontSize: 22 },
           contentStyle: { backgroundColor: palette.bgPage },
+          // Tombol kembali bawaan Android dibacakan "Navigate up" dalam bahasa Inggris dan labelnya
+          // tidak bisa diganti, jadi dipakai tombol sendiri berlabel "Kembali".
+          headerLeft: ({ canGoBack, tintColor }) =>
+            canGoBack ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Kembali"
+                onPress={() => router.back()}
+                hitSlop={4}
+                style={styles.backButton}
+              >
+                <ArrowLeft size={24} color={tintColor ?? palette.textPrimary} strokeWidth={2} />
+              </Pressable>
+            ) : null,
         }}
       >
         <Stack.Protected guard={needsSetup}>
@@ -121,6 +136,7 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
+  backButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginLeft: -8, marginRight: 8 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   srOnly: { position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' },
 });

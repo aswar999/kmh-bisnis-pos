@@ -10,7 +10,7 @@ import { TAB_BAR_HEIGHT } from '../../theme/themeTokens';
 
 const TABS: { name: string; title: string; Icon: LucideIcon }[] = [
   { name: 'index', title: 'Kasir', Icon: ShoppingCart },
-  { name: 'menu', title: 'Menu', Icon: ClipboardList },
+  { name: 'menu', title: 'Produk', Icon: ClipboardList },
   { name: 'stok', title: 'Stok', Icon: Package },
   { name: 'keuangan', title: 'Keuangan', Icon: Wallet },
   { name: 'pengaturan', title: 'Pengaturan', Icon: Settings },
@@ -39,7 +39,8 @@ function TabHeader({ title }: { title: string }) {
 export default function TabsLayout() {
   const { palette, scale, fontSemibold } = useAccessibleTheme();
   const insets = useSafeAreaInsets();
-  const labelSize = Math.round(14 * Math.min(scale, 1.15));
+  // Tidak lebih kecil dari 15, juga saat mengecil supaya muat.
+  const labelSize = Math.round(15 * Math.min(scale, 1.15));
   return (
     <Tabs
       screenOptions={{
@@ -52,10 +53,12 @@ export default function TabsLayout() {
           paddingBottom: insets.bottom + 6,
           paddingTop: 6,
         },
+        // Saat keyboard muncul, bilah tab disembunyikan supaya tidak ikut naik dan menutupi kolom yang sedang diisi
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.textSecondary,
         tabBarActiveBackgroundColor: palette.bgAccentSoft,
-        tabBarLabelStyle: { fontFamily: fontSemibold, fontSize: Math.round(14 * Math.min(scale, 1.15)) },
+        tabBarLabelStyle: { fontFamily: fontSemibold, fontSize: labelSize },
         // Tanpa jarak samping supaya label terpanjang (Pengaturan) muat di HP sempit
         tabBarItemStyle: { paddingHorizontal: 0 },
         sceneStyle: { backgroundColor: palette.bgPage },
@@ -72,7 +75,7 @@ export default function TabsLayout() {
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.8}
+                minimumFontScale={15 / labelSize}
                 style={{ color, fontFamily: fontSemibold, fontSize: labelSize }}
               >
                 {title}

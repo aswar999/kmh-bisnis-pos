@@ -324,22 +324,41 @@ export async function saveStateRows(
  * Membaca satu daftar sebagai satu teks JSON yang dirangkai oleh SQLite, supaya
  * puluhan ribu baris tidak menyeberangi jembatan native satu per satu.
  */
+/** Baris yang tidak bisa dibaca: dilewati saat memuat, isinya disimpan apa adanya. */
+export interface BrokenRow {
+  coll: string;
+  seq: number;
+  v: string;
+}
+
+function tryParse(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+}
+
 async function readCollection(
   db: RowDb,
   coll: RowCollection
-): Promise<{ arr: unknown[]; byId: Map<string, { obj: unknown; seq: number }> }> {
+): Promise<{ arr: unknown[]; byId: Map<string, { obj: unknown; seq: number }>; broken: BrokenRow[] }> {
   const agg = await db.first<{ vs: string | null; seqs: string | null }>(
     `SELECT '[' || group_concat(v, ',') || ']' AS vs, '[' || group_concat(seq, ',') || ']' AS seqs
        FROM (SELECT v, seq FROM ${ROWS_TABLE} WHERE coll = ? ORDER BY seq ASC);`,
     [coll]
   );
-  const arr: unknown[] = agg?.vs ? JSON.parse(agg.vs) : [];
-  const seqs: number[] = agg?.seqs ? JSON.parse(agg.seqs) : [];
+  const parsedArr = agg?.vs ? tryParse(agg.vs) : { ok: true as const, value: [] };
+  const parsedSeqs = agg?.seqs ? tryParse(agg.seqs) : { ok: true as const, value: [] };
+  const arr: unknown[] = parsedArr.ok && Array.isArray(parsedArr.value) ? parsedArr.value : [];
+  const seqs: number[] = parsedSeqs.ok && Array.isArray(parsedSeqs.value) ? (parsedSeqs.value as number[]) : [];
   const byId = new Map<string, { obj: unknown; seq: number }>();
-  const ordered = seqs.length === arr.length && seqs.every((x, i) => i === 0 || x > seqs[i - 1]);
+  const broken: BrokenRow[] = [];
+  const ordered = parsedArr.ok && seqs.length === arr.length && seqs.every((x, i) => i === 0 || x > seqs[i - 1]);
   arr.forEach((obj, i) => byId.set(idOf(obj) as string, { obj, seq: seqs[i] }));
   if (!ordered || byId.size !== arr.length) {
-    // Urutan rangkaian tidak terjamin di semua versi SQLite: baca ulang per baris.
+    // Urutan rangkaian tidak terjamin di semua versi SQLite, atau ada baris yang rusak:
+    // baca ulang per baris, dan lewati baris yang tidak bisa dibaca supaya sisanya tetap termuat.
     const rows = await db.all<{ seq: number; v: string }>(
       `SELECT seq, v FROM ${ROWS_TABLE} WHERE coll = ? ORDER BY seq ASC;`,
       [coll]
@@ -347,32 +366,77 @@ async function readCollection(
     arr.length = 0;
     byId.clear();
     for (const r of rows) {
-      const obj = JSON.parse(r.v);
-      arr.push(obj);
-      byId.set(idOf(obj) as string, { obj, seq: r.seq });
+      const p = tryParse(r.v);
+      if (!p.ok || !p.value || typeof p.value !== 'object') {
+        broken.push({ coll, seq: r.seq, v: r.v });
+        continue;
+      }
+      arr.push(p.value);
+      byId.set(idOf(p.value) as string, { obj: p.value, seq: r.seq });
     }
   }
-  return { arr, byId };
+  return { arr, byId, broken };
 }
 
 /**
  * Membaca state berformat baris. Mengembalikan null bila belum ada (belum dimigrasi).
  * State yang dikembalikan masih mentah: belum dilengkapi nilai bawaan.
  */
-export async function loadStateRows(
-  db: RowDb
-): Promise<{ state: Partial<KmhAppState>; snapshot: PersistedSnapshot } | null> {
+export async function loadStateRows(db: RowDb): Promise<{
+  state: Partial<KmhAppState>;
+  snapshot: PersistedSnapshot;
+  /** Baris rusak yang dilewati. */
+  broken: BrokenRow[];
+  /** Info usaha (nama dan pengaturan) tidak bisa dibaca; daftar catatan tetap dimuat. */
+  metaBroken: boolean;
+} | null> {
   const metaRow = await db.first<{ v: string }>('SELECT v FROM kmh_kv_store WHERE k = ?;', [META_KEY]);
   if (!metaRow) return null;
-  const meta = JSON.parse(metaRow.v) as MetaRecord;
+  const parsedMeta = tryParse(metaRow.v);
+  const metaOk =
+    parsedMeta.ok && !!parsedMeta.value && Array.isArray((parsedMeta.value as MetaRecord).rowCollections);
+  let meta: MetaRecord;
+  if (metaOk) {
+    meta = parsedMeta.value as MetaRecord;
+  } else {
+    // Info usaha rusak: catatan tetap dimuat dari daftar yang ada di database.
+    const found = await db.all<{ coll: string }>(`SELECT DISTINCT coll FROM ${ROWS_TABLE};`);
+    meta = { fields: {}, rowCollections: found.map((r) => r.coll as RowCollection) };
+  }
   const state: Record<string, unknown> = { ...meta.fields };
   const colls = new Map<RowCollection, CollSnapshot>();
+  const broken: BrokenRow[] = [];
   for (const coll of meta.rowCollections) {
-    const { arr, byId } = await readCollection(db, coll);
-    state[coll] = arr;
-    colls.set(coll, { arr, byId, ...seqRange(byId) });
+    const read = await readCollection(db, coll);
+    state[coll] = read.arr;
+    colls.set(coll, { arr: read.arr, byId: read.byId, ...seqRange(read.byId) });
+    broken.push(...read.broken);
   }
-  return { state: state as Partial<KmhAppState>, snapshot: { meta: metaRow.v, colls } };
+  // Meta yang rusak tidak dipakai sebagai pembanding, jadi simpanan berikutnya menulis ulang info usaha.
+  return {
+    state: state as Partial<KmhAppState>,
+    snapshot: { meta: metaOk ? metaRow.v : '', colls },
+    broken,
+    metaBroken: !metaOk,
+  };
+}
+
+/**
+ * Memindahkan baris rusak keluar dari tabel catatan: isinya disalin dulu ke kunci cadangan,
+ * lalu barisnya dihapus, supaya tidak mengganggu pembukaan berikutnya.
+ */
+export async function quarantineBrokenRows(db: RowDb, broken: BrokenRow[], nowIso: string): Promise<void> {
+  if (!broken.length) return;
+  await db.transaction(async () => {
+    await db.run('INSERT OR REPLACE INTO kmh_kv_store (k, v, updated_at) VALUES (?, ?, ?);', [
+      `kmh_rows_rusak_${nowIso}`,
+      JSON.stringify(broken),
+      nowIso,
+    ]);
+    for (const b of broken) {
+      await db.run(`DELETE FROM ${ROWS_TABLE} WHERE coll = ? AND seq = ?;`, [b.coll, b.seq]);
+    }
+  });
 }
 
 /**
@@ -385,11 +449,16 @@ export class RowStateSaver {
   private pending: KmhAppState | null = null;
   private running: Promise<void> | null = null;
 
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryDelay = 0;
+
   constructor(
     private readonly getDb: () => Promise<RowDb>,
     snapshot: PersistedSnapshot = emptySnapshot(),
     private readonly onSaved?: (ms: number, stats: SaveStats) => void,
-    private readonly onError?: (e: unknown) => void
+    private readonly onError?: (e: unknown) => void,
+    /** Bila diisi, simpanan yang gagal dicoba lagi otomatis, mulai dari jeda ini sampai paling lama 1 menit. */
+    private readonly retryMs?: number
   ) {
     this.snapshot = snapshot;
   }
@@ -422,10 +491,19 @@ export class RowStateSaver {
         const db = await this.getDb();
         const res = await saveStateRows(db, state, this.snapshot);
         this.snapshot = res.snapshot;
+        this.retryDelay = 0;
         this.onSaved?.(Date.now() - started, res.stats);
       } catch (e) {
         // Snapshot tidak berubah, jadi simpanan berikutnya menulis ulang selisihnya.
         this.onError?.(e);
+        if (this.retryMs && !this.pending && !this.retryTimer) {
+          this.retryDelay = Math.min(60_000, this.retryDelay ? this.retryDelay * 2 : this.retryMs);
+          this.retryTimer = setTimeout(() => {
+            this.retryTimer = null;
+            // Bila sudah ada perubahan baru, simpanan itu ikut membawa perubahan yang gagal.
+            if (!this.running) this.save(state);
+          }, this.retryDelay);
+        }
       }
     }
   }

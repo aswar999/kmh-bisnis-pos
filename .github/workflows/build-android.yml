@@ -29,7 +29,8 @@ jobs:
   build-apk:
     name: Compile APK Android di Cloud GitHub
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Rilis dan Dev Client sekaligus bisa lebih dari 45 menit; 1.4.0 dan 1.5.0 sempat batal karenanya.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout Kode Sumber
@@ -116,8 +117,16 @@ jobs:
           KMH_KEY_PASSWORD: ${{ secrets.KMH_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk ../peka-release-v${{ steps.appver.outputs.version }}.apk
+          # Hanya prosesor HP (ARM). x86 dan x86_64 hanya untuk emulator dan komputer, dan membuat APK dua kali lebih besar.
+          # -PpekaAbiSplits: satu APK per jenis prosesor (sekitar 30 MB) ditambah APK universal (plugins/withAbiSplits.js).
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a -PpekaAbiSplits
+          OUT=app/build/outputs/apk/release
+          ls -la $OUT
+          V=${{ steps.appver.outputs.version }}
+          # APK universal memakai nama lama, supaya versi PeKa lama yang memeriksa pembaruan tetap mendapat APK yang cocok.
+          cp $OUT/app-universal-release.apk ../peka-release-v$V.apk
+          cp $OUT/app-arm64-v8a-release.apk ../peka-release-v$V-arm64-v8a.apk
+          cp $OUT/app-armeabi-v7a-release.apk ../peka-release-v$V-armeabi-v7a.apk
 
       - name: Compile APK Custom Expo Dev Client (Untuk Live Debugging Pengembang)
         if: ${{ github.event.inputs.build_target != 'release_only' }}
@@ -155,6 +164,10 @@ jobs:
           tag_name: ${{ steps.appver.outputs.tag }}
           name: PeKa — Pembukuan dan Kasir Usaha ${{ steps.appver.outputs.tag }} (Beta)
           body_path: release-notes.md
+          # Urutan penting: PeKa lama memilih APK pertama yang bukan dev-client, jadi APK universal diunggah lebih dulu.
           files: |
-            peka-*.apk
+            peka-release-v${{ steps.appver.outputs.version }}.apk
+            peka-release-v${{ steps.appver.outputs.version }}-arm64-v8a.apk
+            peka-release-v${{ steps.appver.outputs.version }}-armeabi-v7a.apk
+            peka-dev-client.apk
           prerelease: false

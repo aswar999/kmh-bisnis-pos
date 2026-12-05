@@ -6,6 +6,9 @@ import { useKmhStore } from '../context/KmhStoreContext';
 import { notify } from '../services/a11yFeedback';
 import { formatRp, parseDecimalInput } from '../utils/formatters';
 import { actorName } from '../utils/defaults';
+import { samePlace } from '../utils/eventShare';
+import { baseUnitName, convertQtyText, formatQty, toBaseQty } from '../utils/units';
+import { UnitQtyField } from './UnitQtyField';
 
 const REASONS = ['Rusak', 'Basi atau kedaluwarsa', 'Dibuang atau hilang'];
 
@@ -13,16 +16,25 @@ const REASONS = ['Rusak', 'Basi atau kedaluwarsa', 'Dibuang atau hilang'];
  * Mencatat sisa barang yang rusak, basi, atau dibuang. Stok berkurang dan modalnya menjadi kerugian.
  * Bila diisi nama acara, kerugian ikut mengurangi laba acara di Bagi Hasil Acara.
  */
-export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; eventName?: string }> = ({
-  visible,
-  onClose,
-  eventName,
-}) => {
+export const WasteSheet: React.FC<{
+  visible: boolean;
+  onClose: () => void;
+  eventName?: string;
+  /** Barang yang langsung terpilih, mis. 'item:<id>' dari tombol Pilihan di tab Produk. */
+  initialKey?: string;
+}> = ({ visible, onClose, eventName, initialKey }) => {
   const { state, recordLeftoverWaste } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const [search, setSearch] = useState('');
-  const [picked, setPicked] = useState('');
+  const [picked, setPicked] = useState(initialKey || '');
+  // Dibuka lagi untuk barang lain: pilihan ikut berganti (disesuaikan saat render, bukan efek).
+  const [lastInitial, setLastInitial] = useState(initialKey);
+  if (lastInitial !== initialKey) {
+    setLastInitial(initialKey);
+    setPicked(initialKey || '');
+  }
   const [qty, setQty] = useState('');
+  const [unit, setUnit] = useState('');
   const [reason, setReason] = useState(REASONS[0]);
 
   const candidates = useMemo(() => {
@@ -36,7 +48,7 @@ export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; event
       .map((m) => ({
         key: `material:${m.id}`,
         name: m.name,
-        label: `${m.name}, stok ${Math.round((m.stockBooth + m.stockBasecamp) * 100) / 100} ${m.recipeUnit}`,
+        label: `${m.name}, stok ${formatQty(m, m.stockBooth + m.stockBasecamp, { spoken: true })}`,
         unit: m.recipeUnit,
       }));
     return [...items, ...mats].filter((c) => !q || c.name.toLowerCase().includes(q));
@@ -45,11 +57,18 @@ export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; event
   const recorded = useMemo(
     () =>
       eventName
-        ? state.stockMutations.filter((m) => m.eventName === eventName && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0)
+        ? state.stockMutations.filter((m) => samePlace(m.eventName, eventName) && m.mutationType === 'stok_opname_waste' && m.quantityRecipeUnit < 0)
         : [],
     [state.stockMutations, eventName]
   );
   const chosen = candidates.find((c) => c.key === picked);
+  const chosenMat = chosen?.key.startsWith('material:') ? state.materials.find((m) => `material:${m.id}` === chosen.key) : undefined;
+  // Satuan ikut berganti saat barang lain dipilih; bawaannya satuan dasar.
+  const [unitFor, setUnitFor] = useState('');
+  if (chosenMat && unitFor !== chosenMat.id) {
+    setUnitFor(chosenMat.id);
+    setUnit(baseUnitName(chosenMat));
+  }
 
   const save = () => {
     if (!chosen) {
@@ -57,7 +76,8 @@ export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; event
       return;
     }
     const [kind, id] = chosen.key.split(':') as ['item' | 'material', string];
-    const res = recordLeftoverWaste({ kind, id, qty: parseDecimalInput(qty), reason, eventName, by: actorName(state) });
+    const amount = chosenMat ? toBaseQty(chosenMat, parseDecimalInput(qty), unit) : parseDecimalInput(qty);
+    const res = recordLeftoverWaste({ kind, id, qty: amount, reason, eventName, by: actorName(state) });
     notify(res.message, res.ok ? 'success' : 'error', res.ok ? 'saved' : undefined);
     if (res.ok) {
       setPicked('');
@@ -93,7 +113,21 @@ export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; event
           )}
           {chosen ? (
             <>
-              <A11yField label={`Jumlah ${chosen.name} (${chosen.unit})`} keyboardType="decimal-pad" value={qty} onChangeText={setQty} />
+              {chosenMat ? (
+                <UnitQtyField
+                  material={chosenMat}
+                  label={`Jumlah ${chosen.name}`}
+                  value={qty}
+                  onChangeText={setQty}
+                  unit={unit}
+                  onUnitChange={(u) => {
+                    setQty((t) => convertQtyText(chosenMat, t, unit, u, parseDecimalInput));
+                    setUnit(u);
+                  }}
+                />
+              ) : (
+                <A11yField label={`Jumlah ${chosen.name} (${chosen.unit})`} keyboardType="decimal-pad" value={qty} onChangeText={setQty} />
+              )}
               <A11yChoice<string>
                 label="Kenapa?"
                 value={reason}

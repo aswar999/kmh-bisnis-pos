@@ -102,7 +102,7 @@ export default function BiayaLainScreen() {
               Apa itu biaya lain?
             </A11yText>
             <A11yText style={{ marginBottom: 10 }}>
-              Modal sebuah menu bukan hanya bahannya. Ada biaya yang tidak menempel ke satu menu tapi tetap harus
+              Modal sebuah produk bukan hanya bahannya. Ada biaya yang tidak menempel ke satu produk tapi tetap harus
               dibayar dari penjualan: sewa, listrik, gaji, dan alat yang makin aus.
             </A11yText>
             <A11yCard style={{ backgroundColor: palette.bgElevated }}>
@@ -303,22 +303,22 @@ function Hasil({
       ) : null}
 
       <A11yChoice<AllocationMethod>
-        label="Cara membagi biaya lain ke tiap menu"
+        label="Cara membagi biaya lain ke tiap produk"
         value={result.method}
         onChange={onMethod}
         options={[
           { value: 'otomatis', label: 'Otomatis (disarankan)', description: 'Produk sesuai harga jual. Jasa yang lamanya diisi sesuai lama pengerjaan.' },
-          { value: 'harga', label: 'Sesuai harga jual', description: 'Menu mahal menanggung lebih banyak, persentasenya sama.' },
-          { value: 'rata', label: 'Rata per porsi', description: 'Semua menu menanggung rupiah yang sama. Cocok bila harga menu mirip.' },
+          { value: 'harga', label: 'Sesuai harga jual', description: 'Produk mahal menanggung lebih banyak, persentasenya sama.' },
+          { value: 'rata', label: 'Rata per porsi', description: 'Semua produk menanggung rupiah yang sama. Cocok bila harga produk mirip.' },
         ]}
       />
 
       <A11yText variant="subheading" isHeader style={{ marginTop: 6, marginBottom: 6 }}>
-        Modal penuh tiap menu
+        Modal penuh tiap produk
       </A11yText>
       {losing.length ? (
         <A11yText color={palette.dangerText} style={{ marginBottom: 8 }}>
-          {losing.length} menu dijual di bawah modal penuhnya.
+          {losing.length} produk dijual di bawah modal penuhnya.
         </A11yText>
       ) : null}
       {result.items.map((i) => (

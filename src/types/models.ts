@@ -36,6 +36,16 @@ export interface Supplier {
 
 export type MaterialCategory = 'bahan_utama' | 'kemasan' | 'habis_pakai_jasa';
 
+/** Kemasan bahan, mis. dus berisi 24 botol. Isi selalu disimpan dalam satuan dasar bahan. */
+export interface PackUnit {
+  name: string;
+  /** Banyaknya satuan dasar dalam 1 kemasan. */
+  factor: number;
+  /** Isi seperti yang ditulis pengguna, mis. 4 (pak), untuk keterangan. */
+  contains?: number;
+  containsUnit?: string;
+}
+
 export interface RawMaterial {
   id: string;
   code: string;
@@ -61,6 +71,8 @@ export interface RawMaterial {
   batchYield?: number; // hasil jadi dari takaran madeFrom, dalam recipeUnit (mis. 40 ml)
   /** Batas simpan hasil produksi dalam hari, diisi pengguna. Kosong = tidak diingatkan. */
   shelfLifeDays?: number;
+  /** Kemasan tambahan selain satuan beli lama, mis. pak dan dus. */
+  packUnits?: PackUnit[];
 }
 
 export type StockMutationType =
@@ -160,6 +172,22 @@ export interface CatalogMenuItem {
   active: boolean;
   /** Lama pengerjaan jasa dalam menit, untuk membagi biaya lain sesuai waktu kerja. */
   durationMinutes?: number;
+  /** Jumlah paling sedikit yang ditagih, mis. laundry minimal 3 kg. Kosong = tanpa minimal. */
+  minQty?: number;
+  /** Harga jual per kemasan untuk barang jadi, mis. air mineral per dus isi 24 seharga Rp85.000. */
+  sellPacks?: SellPack[];
+  /**
+   * Pilihan produk, mis. Permintaan: kurang gula, tanpa es. Untuk sekarang hanya pilihan tanpa harga
+   * dan tanpa bahan (catatan cepat); bentuknya sudah siap untuk ukuran, tambahan, dan durasi.
+   */
+  optionGroups?: OptionGroup[];
+  /**
+   * Harga grosir: harga per satuan turun bila jumlah beli mencapai batas, mis. mulai 10 botol Rp3.500.
+   * Dihitung dari jumlah produk ini di seluruh keranjang (tidak termasuk baris per kemasan).
+   */
+  tierPrices?: TierPrice[];
+  /** Biaya lain, mis. ongkos jalan atau ongkos kirim: jasa tanpa stok, tampil lewat Tambah Biaya Lain, bukan di daftar produk. */
+  feeItem?: boolean;
   /** Harga tetap untuk karyawan. Kosong = tidak ada harga karyawan. */
   staffPrice?: number;
   /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */
@@ -172,6 +200,8 @@ export interface CatalogMenuItem {
 export type PaymentMethod = 'tunai' | 'qris' | 'transfer' | 'piutang_po';
 
 export interface CartLine {
+  /** Kunci baris di keranjang: satu produk boleh punya beberapa baris dengan permintaan berbeda. */
+  lineKey?: string;
   catalogItemId: string;
   sku: string;
   name: string;
@@ -191,6 +221,67 @@ export interface CartLine {
   listPrice?: number;
   /** Jatah gratis karyawan: bukan penjualan; modalnya dicatat sebagai biaya karyawan. */
   staffFree?: boolean;
+  /** Diskon khusus produk ini, diatur kasir lewat Pilihan di keranjang. Rupiah berarti per satu barang. */
+  itemDiscount?: ItemDiscount;
+  /** Dijual per kemasan: quantity dihitung dalam kemasan, stok berkurang quantity x packContains. */
+  packName?: string;
+  packContains?: number;
+  /** Pilihan produk yang dipilih kasir, mis. kurang gula. */
+  options?: ChosenOption[];
+}
+
+export interface TierPrice {
+  /** Mulai jumlah ini (dalam satuan jual). */
+  minQty: number;
+  /** Harga per satuan untuk jumlah ini ke atas. */
+  price: number;
+}
+
+/** Perubahan bahan karena pilihan, per satu satuan jual. Jumlah minus mengurangi bahan resep. */
+export interface MaterialDelta {
+  rawMaterialId: string;
+  amount: number;
+}
+
+export interface ProductOption {
+  id: string;
+  name: string;
+  /** Perubahan harga per satuan, mis. +5.000 untuk ukuran besar. Permintaan cepat selalu 0. */
+  priceDelta: number;
+  /** Perubahan bahan per satuan, mis. extra shot menambah 18 gram biji kopi. */
+  materials?: MaterialDelta[];
+  /** Lama kerja jasa untuk pilihan ini (menit), mis. pijat 90 menit. Menggantikan lama kerja produk. */
+  durationMinutes?: number;
+}
+
+export interface OptionGroup {
+  id: string;
+  name: string;
+  /** Boleh memilih beberapa (permintaan, tambahan) atau hanya satu (ukuran, durasi). */
+  multi: boolean;
+  required: boolean;
+  options: ProductOption[];
+}
+
+/** Pilihan yang dipilih untuk satu baris nota. Disimpan apa adanya, supaya nota lama tetap benar bila menu diubah. */
+export interface ChosenOption {
+  group: string;
+  name: string;
+  priceDelta: number;
+  /** Salinan perubahan bahan saat dijual, supaya stok dan modal tetap benar bila menu diubah kemudian. */
+  materials?: MaterialDelta[];
+}
+
+export interface SellPack {
+  name: string;
+  /** Isi dalam satuan barang (unitLabel), mis. 24 botol. */
+  contains: number;
+  price: number;
+}
+
+export interface ItemDiscount {
+  kind: 'rupiah' | 'persen';
+  value: number;
 }
 
 export interface SaleLineRecord extends CartLine {
@@ -210,6 +301,8 @@ export interface DebtInstallment {
 }
 
 export interface SaleTransaction {
+  /** Kapan nota ini benar-benar dicatat, bila tanggal penjualannya diisi mundur (lupa dicatat). */
+  recordedAt?: string;
   id: string;
   invoiceNumber: string;
   createdAt: string;
@@ -304,6 +397,8 @@ export type CashCategory =
   | 'penjualan_kasir'
   | 'pelunasan_piutang'
   | 'belanja_bahan_baku'
+  /** Belanja bahan yang langsung habis dan tidak dicatat stoknya, mis. belanja pasar tiap pagi. Biaya. */
+  | 'belanja_harian'
   | 'sewa_dan_bazar'
   | 'transport_logistik'
   | 'bagi_hasil_anggota'
@@ -385,6 +480,8 @@ export interface PayableRecord {
     eventName?: string;
     oneOff?: boolean;
     attachments?: string[];
+    /** Biaya untuk beberapa bulan sekaligus, dibebankan rata seperti biaya yang dibayar di muka. */
+    coversMonths?: number;
   };
   recordedBy?: string;
   /** Kapan catatan ini benar-benar dibuat, bila tanggal kejadiannya diisi mundur. */
@@ -400,6 +497,19 @@ export interface OpeningReceivable {
   totalAmount: number;
   paidAmount: number;
   status: 'belum_lunas' | 'lunas';
+}
+
+/**
+ * Uang muka pelanggan yang diterima sebelum memakai PeKa, untuk barang atau layanan yang belum
+ * diserahkan. Selama belum dipakai, uang ini utang ke pelanggan. Dipakai dengan memotong sisa
+ * tagihan nota pelanggan itu, tanpa uang masuk lagi.
+ */
+export interface OpeningDeposit {
+  id: string;
+  createdAt: string;
+  customerName: string;
+  totalAmount: number;
+  usedAmount: number;
 }
 
 /** Saldo awal usaha yang sudah berjalan sebelum memakai PeKa. */
@@ -468,6 +578,9 @@ export interface KmhAppState {
   /** Saldo awal usaha yang sudah berjalan (uang, stok, alat, piutang, utang, pinjaman). */
   openingBalances?: OpeningBalances;
   openingReceivables?: OpeningReceivable[];
+  openingDeposits?: OpeningDeposit[];
+  /** Tolak penjualan bila bahan atau barang tercatat habis. Bawaannya mati: penjualan tetap dicatat. */
+  blockSaleWhenOut?: boolean;
   /** Provinsi dan daerah usaha, dipakai Hitung Gaji Karyawan. */
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
   /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */
@@ -525,4 +638,14 @@ export interface OverheadSettings {
   ownerWageMonthly?: number;
   method?: 'otomatis' | 'harga' | 'rata';
   reviewedAt?: string;
+}
+
+/** Jumlah dalam satuan barang: baris per kemasan dikali isinya. */
+export function lineBaseQty(l: Pick<CartLine, 'quantity' | 'packContains'>): number {
+  return l.quantity * (l.packContains && l.packContains > 0 ? l.packContains : 1);
+}
+
+/** Pilihan baris nota sebagai teks, mis. "kurang gula, tanpa es". Kosong bila tidak ada. */
+export function lineOptionsText(l: Pick<CartLine, 'options'>): string {
+  return (l.options || []).map((o) => o.name).join(', ');
 }

@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as Print from 'expo-print';
@@ -19,20 +19,24 @@ import { listPlaces, parseDayInput, profitByPlace } from '../utils/eventShare';
 import { dueDateFromToday } from '../utils/orders';
 import { checkEquity } from '../utils/openingBalances';
 import type { ReportLineKey } from '../utils/report';
+import { computeSakReportFor, isExpenseCategory } from '../utils/report';
+import { productSales, ProductSort } from '../utils/productSales';
 import { ReportDetailSheet } from '../components/ReportDetailSheet';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
 import { addPhoto, PhotoViewer, ReceiptPhotosField } from '../components/ReceiptPhotos';
 import { getThemePalette } from '../theme/themeTokens';
 import {
+  formatAngka,
   formatRp,
   formatRpLisan,
   formatWaktuSingkat,
   labelKategoriKas,
 } from '../utils/formatters';
-import { announceShort, notify } from '../services/a11yFeedback';
-import { actorName, walletIdOfType } from '../utils/defaults';
+import { announceShort, confirmWalletShortfall, notify } from '../services/a11yFeedback';
+import { actorName, PERSONAL_WALLET, PERSONAL_WALLET_LABEL, walletIdOfType } from '../utils/defaults';
 
 const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: string }[] = [
+  { id: 'belanja_harian', act: 'operasi', label: 'Belanja Bahan Harian (pasar, tanpa catat stok)' },
   { id: 'sewa_dan_bazar', act: 'operasi', label: 'Sewa Tempat' },
   { id: 'listrik_internet_air', act: 'operasi', label: 'Listrik, Air, dan Internet' },
   { id: 'gaji_karyawan', act: 'operasi', label: 'Gaji Karyawan' },
@@ -60,6 +64,8 @@ const INCOME_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: strin
 ];
 
 const CATEGORY_HELP: Partial<Record<CashCategory, string>> = {
+  belanja_harian:
+    'Untuk bahan yang langsung habis dipakai dan tidak dicatat stoknya, misalnya belanja pasar tiap pagi. Langsung mengurangi laba hari itu. Bila stok bahannya dicatat di tab Stok, catat belanjanya di sana supaya stok bertambah.',
   perbaikan_alat:
     'Servis atau ganti suku cadang alat yang sudah ada, misalnya kabel sealer putus atau servis mesin kopi. Mengurangi laba hari itu. Bila membeli alat baru yang awet lebih dari setahun, pilih Beli Alat Usaha.',
   prive_pemilik: 'Uang usaha yang dipakai untuk keperluan pribadi tidak mengurangi laba, tapi mengurangi modal usaha.',
@@ -119,19 +125,30 @@ function resolvePeriod(key: PeriodKey): ReportPeriod | undefined {
   }
 }
 
+const sameName = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 export const FinanceAndSakScreen: React.FC = () => {
   const {
-    state,
-    walletBalances,
-    computeSakReport,
+    state: liveState,
+    walletBalances: liveBalances,
     addManualCashEntry,
     transferBetweenWallets,
     settleCustomerReceivable,
     settleOpeningReceivable,
+    spendOpeningDeposit,
     setEntryAttachments,
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
+  // Tab Keuangan tetap terpasang di belakang Kasir. Saat tidak sedang dibuka, laporan tidak dihitung ulang
+  // setiap transaksi; begitu dibuka lagi, angkanya langsung diperbarui.
+  const focused = useIsFocused();
+  const [frozen, setFrozen] = useState({ state: liveState, balances: liveBalances });
+  if (focused && (frozen.state !== liveState || frozen.balances !== liveBalances)) {
+    setFrozen({ state: liveState, balances: liveBalances });
+  }
+  const state = focused ? liveState : frozen.state;
+  const walletBalances = focused ? liveBalances : frozen.balances;
   // Urut menurut tanggal kejadian, supaya catatan yang diisi mundur tampil di tempatnya.
   const ledgerSorted = useMemo(() => [...state.cashLedger].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [state.cashLedger]);
   const ledgerPage = usePaged(ledgerSorted);
@@ -149,11 +166,16 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [periodKey, setPeriodKey] = useState<PeriodKey>('bulan_ini');
   const period = useMemo(() => resolvePeriod(periodKey), [periodKey]);
   const periodLabel = PERIOD_OPTIONS.find((p) => p.id === periodKey)?.label || '';
+  const [productSort, setProductSort] = useState<ProductSort>('penjualan');
+  const [showAllProducts, setShowAllProducts] = useState(false);
   const partialDays = partialMonthDays(periodKey);
 
   // Modal Catat Uang Masuk / Keluar
   const [cashModalDir, setCashModalDir] = useState<'in' | 'out' | null>(null);
-  const [cashCategory, setCashCategory] = useState<CashCategory>('sewa_dan_bazar');
+  const [cashCategory, setCashCategory] = useState<CashCategory>('lainnya');
+  /** Jenis uang keluar harus dipilih sendiri: tanpa pilihan bawaan, supaya bensin tidak tercatat sebagai sewa. */
+  const [catChosen, setCatChosen] = useState(false);
+  const [catErr, setCatErr] = useState('');
   const [cashActivity, setCashActivity] = useState<CashFlowActivity>('operasi');
   const [cashUnitId, setCashUnitId] = useState<string>('all');
   const [cashWalletId, setCashWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
@@ -176,6 +198,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [cashCreditor, setCashCreditor] = useState('');
   const eventNames = useMemo(() => listPlaces(state).slice(0, 8).map((p) => p.name), [state]);
   const byPlace = useMemo(() => profitByPlace(state, period), [state, period]);
+  const soldProducts = useMemo(() => productSales(state, period, unitFilter, productSort), [state, period, unitFilter, productSort]);
   const isOneOff = cashModalDir === 'out' && oneOff && MAYBE_ONE_OFF.includes(cashCategory);
   const [interestInput, setInterestInput] = useState<string>('');
 
@@ -187,8 +210,8 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [transferNoteInput, setTransferNoteInput] = useState('');
 
   const report = useMemo(
-    () => computeSakReport(unitFilter, period),
-    [computeSakReport, unitFilter, period]
+    () => computeSakReportFor(state, walletBalances, unitFilter, period),
+    [state, walletBalances, unitFilter, period]
   );
 
   const unpaidPoSales = useMemo(
@@ -197,6 +220,7 @@ export const FinanceAndSakScreen: React.FC = () => {
   );
   const openingDebts = useMemo(() => (state.openingReceivables || []).filter((r) => r.totalAmount > r.paidAmount), [state.openingReceivables]);
   const equity = useMemo(() => checkEquity(state, walletBalances), [state, walletBalances]);
+  const openingDeposits = useMemo(() => (state.openingDeposits || []).filter((d) => d.totalAmount > d.usedAmount), [state.openingDeposits]);
   const openOrders = useMemo(() => state.sales.filter((s) => !s.voidedAt && !isDelivered(s)), [state.sales]);
 
   const unpaidPayables = useMemo(
@@ -242,10 +266,13 @@ export const FinanceAndSakScreen: React.FC = () => {
 
   const openCashEntryModal = (dir: 'in' | 'out') => {
     setCashModalDir(dir);
+    setCatErr('');
     if (dir === 'out') {
-      setCashCategory('sewa_dan_bazar');
+      setCashCategory('lainnya');
       setCashActivity('operasi');
+      setCatChosen(false);
     } else {
+      setCatChosen(true);
       setCashCategory('modal_dan_hibah');
       setCashActivity('pendanaan');
     }
@@ -262,11 +289,16 @@ export const FinanceAndSakScreen: React.FC = () => {
     setCashCreditor('');
   };
 
-  const canBeUnpaid = cashModalDir === 'out' && cashActivity === 'operasi' && cashCategory !== 'pembelian_alat_aset';
+  const canBeUnpaid = cashModalDir === 'out' && cashActivity === 'operasi' && cashCategory !== 'pembelian_alat_aset' && isExpenseCategory(cashCategory);
   const unpaidOn = canBeUnpaid && cashUnpaid;
 
-  const handleSaveCashEntry = () => {
+  const handleSaveCashEntry = async () => {
     if (!cashModalDir) return;
+    if (cashModalDir === 'out' && !catChosen) {
+      setCatErr('Pilih dulu untuk apa uang ini dikeluarkan');
+      notify('Pilih dulu untuk apa uang ini dikeluarkan', 'error');
+      return;
+    }
     const amt = parseInt(cashAmountInput.replace(/\D/g, '') || '0', 10);
     // Tanggal kejadian: kosong = sekarang. Tidak boleh setelah hari ini.
     let occurredAt: string | undefined;
@@ -300,7 +332,7 @@ export const FinanceAndSakScreen: React.FC = () => {
         return;
       }
       const desc = cashDescInput.trim() || 'Cicilan pinjaman';
-      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId, recordedBy: actorName(state), occurredAt };
+      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId === PERSONAL_WALLET ? walletIdOfType(state.wallets, 'tunai') : cashWalletId, recordedBy: actorName(state), occurredAt };
       if (amt > 0) addManualCashEntry({ ...base, activity: 'pendanaan', category: 'cicilan_pinjaman', amount: amt, description: `${desc} (pokok)` });
       if (interest > 0) addManualCashEntry({ ...base, activity: 'operasi', category: 'bunga_pinjaman', amount: interest, description: `${desc} (bunga)` });
       setCashModalDir(null);
@@ -312,12 +344,34 @@ export const FinanceAndSakScreen: React.FC = () => {
       notify('Nominal rupiah wajib lebih dari nol', 'error');
       return;
     }
+    // Uang pribadi: dicatat sebagai setoran modal ke laci tunai, lalu biaya dibayar dari sana.
+    const personal = cashModalDir === 'out' && cashActivity === 'operasi' && !unpaidOn && cashWalletId === PERSONAL_WALLET;
+    // Pilihan uang pribadi yang tertinggal di jenis lain (mis. uang masuk) memakai laci tunai.
+    const payWalletId = cashWalletId === PERSONAL_WALLET ? walletIdOfType(state.wallets, 'tunai') : cashWalletId;
+    if (personal) {
+      addManualCashEntry({
+        direction: 'in',
+        activity: 'pendanaan',
+        category: 'modal_dan_hibah',
+        unitId: 'all',
+        walletId: payWalletId,
+        amount: amt,
+        description: `Uang pribadi untuk ${cashDescInput.trim() || labelKategoriKas(cashCategory)}`,
+        recordedBy: actorName(state),
+        occurredAt,
+      });
+    }
+    // Biaya yang belum dibayar tidak mengurangi dompet, jadi tidak perlu diperiksa.
+    if (cashModalDir === 'out' && !unpaidOn && !personal) {
+      const w = state.wallets.find((x) => x.id === cashWalletId);
+      if (w && !(await confirmWalletShortfall(w.name, walletBalances[w.id] || 0, amt))) return;
+    }
     addManualCashEntry({
       direction: cashModalDir,
       activity: cashActivity,
       category: cashCategory,
       unitId: cashUnitId,
-      walletId: cashWalletId,
+      walletId: payWalletId,
       amount: amt,
       description: cashDescInput.trim() || labelKategoriKas(cashCategory),
       recordedBy: actorName(state),
@@ -364,6 +418,27 @@ export const FinanceAndSakScreen: React.FC = () => {
         notify('Piutang dicatat lunas ke rekening bank usaha', 'success', 'paid');
       },
     },
+    // Uang muka dari sebelum memakai PeKa: yang namanya sama dengan pelanggan nota ini didahulukan.
+    ...[...openingDeposits]
+      .sort((a, b) => Number(sameName(b.customerName, sale.customerName)) - Number(sameName(a.customerName, sale.customerName)))
+      .map((d): ItemAction => {
+        const use = Math.min(sale.remainingDebt, d.totalAmount - d.usedAmount);
+        return {
+          key: `titipan-${d.id}`,
+          label: `Potong dari uang muka lama ${d.customerName}`,
+          confirm: `Potong ${formatRp(use)} dari uang muka ${d.customerName} yang diterima sebelum memakai PeKa? Tidak ada uang masuk baru.`,
+          onPress: () => {
+            spendOpeningDeposit(d.id, sale.id);
+            notify(
+              use >= sale.remainingDebt
+                ? `Nota ${sale.invoiceNumber} lunas dari uang muka ${d.customerName}`
+                : `${formatRpLisan(use)} dipotong dari uang muka ${d.customerName}. Sisa tagihan ${formatRpLisan(sale.remainingDebt - use)}`,
+              'success',
+              'paid'
+            );
+          },
+        };
+      }),
   ];
 
   /** Lunasi utang dari dompet mana pun: satu tindakan per dompet. */
@@ -538,7 +613,7 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
             {report.hasEstimatedOrUnsetHpp ? (
               <A11yText variant="caption" color={palette.warnText} style={{ marginTop: 4 }}>
-                Catatan: sebagian barang yang terjual belum punya modal (tercatat Rp 0). Isi resep atau modal per barang di tab Menu supaya laba lebih tepat.
+                Catatan: sebagian barang yang terjual belum punya modal (tercatat Rp 0). Isi resep atau modal per barang di tab Produk supaya laba lebih tepat.
               </A11yText>
             ) : null}
           </A11yCard>
@@ -656,7 +731,8 @@ export const FinanceAndSakScreen: React.FC = () => {
             ) : null}
           </A11yCard>
 
-          {byPlace.rows.length > 0 ? (
+          {/* Hanya bila ada lebih dari satu tempat: untuk satu tempat, angka ini sama dengan laporan di atas tanpa biaya umum, dan mudah dikira untung. */}
+          {byPlace.rows.length > 1 ? (
             <A11yCard>
               <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
                 Laba per Tempat
@@ -672,7 +748,8 @@ export const FinanceAndSakScreen: React.FC = () => {
                   </A11yText>
                   <A11yText>
                     Penjualan {formatRp(r.netRevenue)} dari {r.salesCount} nota. Biaya tempat {formatRp(r.costTotal + r.wasteCost)}.{' '}
-                    {r.profit >= 0 ? `Laba ${formatRp(r.profit)}.` : `Rugi ${formatRp(-r.profit)}.`}
+                    {r.profit >= 0 ? `Laba tempat ${formatRp(r.profit)}` : `Rugi tempat ${formatRp(-r.profit)}`}
+                    {byPlace.untaggedCosts > 0 ? ', sebelum biaya umum.' : '.'}
                   </A11yText>
                 </View>
               ))}
@@ -681,6 +758,57 @@ export const FinanceAndSakScreen: React.FC = () => {
                   Biaya umum yang tidak ditandai untuk satu tempat: {formatRp(byPlace.untaggedCosts)}. Biaya ini ditanggung
                   bersama semua tempat dan sudah masuk Untung Rugi di atas.
                 </A11yText>
+              ) : null}
+            </A11yCard>
+          ) : null}
+
+          {/* Produk terlaris dan pilihan terjual, dengan periode dan unit yang sama seperti Untung Rugi. */}
+          {soldProducts.products.length > 0 ? (
+            <A11yCard>
+              <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
+                Produk Terlaris
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+                {periodLabel}. Laba kotor adalah penjualan bersih dikurangi modal dan bagi hasil, sebelum biaya umum.
+              </A11yText>
+              <A11yChoice<ProductSort>
+                label="Urutkan menurut"
+                horizontal
+                value={productSort}
+                onChange={setProductSort}
+                options={[
+                  { value: 'penjualan', label: 'Penjualan' },
+                  { value: 'jumlah', label: 'Jumlah terjual' },
+                  { value: 'laba', label: 'Laba kotor' },
+                ]}
+              />
+              {(showAllProducts ? soldProducts.products : soldProducts.products.slice(0, 10)).map((r, i) => (
+                <A11yText key={r.itemId} style={{ marginBottom: 6 }}>
+                  {i + 1}. {r.name}: {formatAngka(r.quantity)} {r.unitLabel}, penjualan {formatRp(r.netSales)}, laba kotor{' '}
+                  {formatRp(r.grossProfit)}
+                  {r.freeQuantity > 0 ? `, ditambah ${formatAngka(r.freeQuantity)} jatah gratis karyawan` : ''}.
+                </A11yText>
+              ))}
+              {soldProducts.products.length > 10 ? (
+                <A11yButton
+                  compact
+                  variant="outline"
+                  label={showAllProducts ? 'Tampilkan 10 Teratas Saja' : `Tampilkan Semua ${soldProducts.products.length} Produk`}
+                  onPress={() => setShowAllProducts((v) => !v)}
+                />
+              ) : null}
+              {soldProducts.options.length > 0 ? (
+                <>
+                  <A11yText variant="subheading" isHeader style={{ marginTop: 12, marginBottom: 6 }}>
+                    Pilihan yang Terjual
+                  </A11yText>
+                  {soldProducts.options.slice(0, 15).map((o) => (
+                    <A11yText key={`${o.itemName}|${o.group}|${o.name}`} style={{ marginBottom: 4 }}>
+                      {o.itemName}, {o.group} {o.name}: {formatAngka(o.quantity)} kali
+                      {o.extraSales ? `, tambahan penjualan ${formatRp(o.extraSales)}` : ''}.
+                    </A11yText>
+                  ))}
+                </>
               ) : null}
             </A11yCard>
           ) : null}
@@ -796,8 +924,14 @@ export const FinanceAndSakScreen: React.FC = () => {
             />
             <LedgerRow
               label="Kas Keluar Aktivitas Operasi (Belanja Bahan & Biaya)"
-              value={`- ${formatRp(report.cashOutOperating)}`}
+              value={`- ${formatRp(report.cashOutOperating - report.customerRefunds)}`}
             />
+            {report.customerRefunds > 0 ? (
+              <LedgerRow
+                label="Uang Dikembalikan ke Pelanggan (Nota atau Pesanan Batal)"
+                value={`- ${formatRp(report.customerRefunds)}`}
+              />
+            ) : null}
             <LedgerRow
               label="Arus Kas Bersih Aktivitas Operasi"
               value={formatRp(report.netCashOperating)}
@@ -1020,6 +1154,27 @@ export const FinanceAndSakScreen: React.FC = () => {
             );
           })}
 
+          {openingDeposits.length > 0 ? (
+            <>
+              <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
+                Uang Muka Lama dari Pelanggan ({openingDeposits.length})
+              </A11yText>
+              <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 8 }}>
+                Uang muka yang diterima sebelum memakai PeKa. Saat barang atau layanannya diserahkan, catat notanya di
+                Kasir dengan Bayar Nanti, lalu buka Pilihan pada nota itu dan pilih potong dari uang muka lama.
+              </A11yText>
+              {openingDeposits.map((d) => (
+                <A11yCard key={d.id}>
+                  <A11yText bold>{d.customerName}</A11yText>
+                  <A11yText>
+                    Sisa uang muka {formatRp(d.totalAmount - d.usedAmount)}
+                    {d.usedAmount > 0 ? ` dari ${formatRp(d.totalAmount)}` : ''}
+                  </A11yText>
+                </A11yCard>
+              ))}
+            </>
+          ) : null}
+
           <A11yText variant="section" isHeader style={{ marginTop: 10, marginBottom: 8 }}>
             Utang Belum Dibayar ({unpaidPayables.length})
           </A11yText>
@@ -1090,17 +1245,24 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
 
             <A11yText variant="body" bold style={{ marginBottom: 6 }}>
-              Kategori Transaksi:
+              {cashModalDir === 'out' ? 'Untuk apa uang ini dikeluarkan?' : 'Kategori Transaksi:'}
             </A11yText>
+            {catErr ? (
+              <A11yText variant="body" bold color={palette.dangerText} style={{ marginBottom: 6 }}>
+                {catErr}
+              </A11yText>
+            ) : null}
             {(cashModalDir === 'out' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES).map((c) => (
               <A11yButton
                 key={c.id + c.label}
                 compact
                 variant="secondary"
                 role="radio"
-                selected={cashCategory === c.id}
+                selected={catChosen && cashCategory === c.id}
                 label={c.label}
                 onPress={() => {
+                  setCatChosen(true);
+                  setCatErr('');
                   setCashCategory(c.id);
                   setCashActivity(c.act);
                   // Perbaikan alat biasanya sekali saja; pengguna tetap bisa mengubahnya.
@@ -1131,7 +1293,10 @@ export const FinanceAndSakScreen: React.FC = () => {
               Dompet Kas:
             </A11yText>
             <View style={styles.wrapRow}>
-              {state.wallets.map((w) => (
+              {[
+                ...state.wallets.map((w) => ({ id: w.id, name: w.name })),
+                ...(cashModalDir === 'out' && cashActivity === 'operasi' ? [{ id: PERSONAL_WALLET, name: PERSONAL_WALLET_LABEL }] : []),
+              ].map((w) => (
                 <A11yButton
                   key={w.id}
                   compact
@@ -1147,6 +1312,9 @@ export const FinanceAndSakScreen: React.FC = () => {
             </>
             )}
 
+            {/* Usaha dengan satu unit tidak perlu memilih unit: formulir jadi lebih pendek. */}
+            {state.units.length > 1 ? (
+            <>
             <A11yText variant="body" bold style={{ marginTop: 6, marginBottom: 6 }}>
               Unit Usaha Terkait:
             </A11yText>
@@ -1167,6 +1335,8 @@ export const FinanceAndSakScreen: React.FC = () => {
                 />
               ))}
             </View>
+            </>
+            ) : null}
 
             {cashCategory === 'pembelian_alat_aset' ? (
               <>
@@ -1212,7 +1382,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 ]}
               />
             ) : null}
-            {cashModalDir === 'out' && MAYBE_ONE_OFF.includes(cashCategory) ? (
+            {cashModalDir === 'out' && catChosen && MAYBE_ONE_OFF.includes(cashCategory) ? (
               <>
                 <A11yChoice<string>
                   label="Biaya ini rutin atau sekali saja?"
@@ -1225,12 +1395,12 @@ export const FinanceAndSakScreen: React.FC = () => {
                 />
                 {oneOff ? (
                   <A11yText variant="caption" color={palette.textSecondary} style={{ marginTop: -8, marginBottom: 12 }}>
-                    Tetap mengurangi laba bulan ini, tapi tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain, jadi modal penuh menu tidak ikut naik.
+                    Tetap mengurangi laba bulan ini, tapi tidak dihitung sebagai biaya bulanan di Hitung Biaya Lain, jadi modal penuh produk tidak ikut naik.
                   </A11yText>
                 ) : null}
               </>
             ) : null}
-            {cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) ? (
+            {cashModalDir === 'out' && catChosen && !isOneOff && PREPAYABLE.includes(cashCategory) ? (
               <A11yChoice<string>
                 label="Dibayar untuk berapa bulan?"
                 horizontal

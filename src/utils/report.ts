@@ -4,6 +4,11 @@ import { resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
 import { saleLineDiscounts } from './promo';
 
+/** Sisa uang muka pelanggan dari saldo awal yang belum dipakai: masih utang ke pelanggan. */
+export function openingDepositRemaining(state: Pick<KmhAppState, 'openingDeposits'>): number {
+  return (state.openingDeposits || []).reduce((acc, d) => acc + Math.max(0, d.totalAmount - d.usedAmount), 0);
+}
+
 /** Rentang waktu laporan. `from`/`to` ISO; kosong = tanpa batas. */
 export interface ReportPeriod {
   from?: string;
@@ -25,6 +30,11 @@ const NON_EXPENSE_CATEGORIES = new Set<CashCategory>([
   'transfer_antar_dompet',
   'bunga_pinjaman',
 ]);
+
+/** Uang keluar kategori ini dihitung sebagai biaya usaha (bukan belanja persediaan, bagi hasil per nota, dan sejenisnya). */
+export function isExpenseCategory(category: CashCategory): boolean {
+  return !NON_EXPENSE_CATEGORIES.has(category);
+}
 
 export function inPeriod(iso: string, period?: ReportPeriod): boolean {
   if (!period) return true;
@@ -64,6 +74,8 @@ export interface SakReportSummary {
   // Arus Kas 3 Aktivitas
   cashInOperating: number;
   cashOutOperating: number;
+  /** Bagian dari kas keluar operasi: uang yang dikembalikan ke pelanggan karena nota atau pesanan dibatalkan. */
+  customerRefunds: number;
   netCashOperating: number;
   cashOutInvesting: number;
   cashInFinancing: number;
@@ -96,7 +108,9 @@ export function computeSakReportFor(
   state: KmhAppState,
   walletBalances: Record<string, number>,
   unitFilter: string,
-  period?: ReportPeriod
+  period?: ReportPeriod,
+  /** Waktu "sekarang" untuk biaya bertahap dan penyusutan. Bawaan: jam HP. */
+  nowIso: string = new Date().toISOString()
 ): SakReportSummary {
   const isAll = !unitFilter || unitFilter === 'all';
   // Saat difilter per unit, hanya entri milik unit itu yang dihitung. Entri "semua unit"
@@ -170,7 +184,6 @@ export function computeSakReportFor(
   // (sudah diakui per nota), pelunasan utang, beli aset, dan pindah dompet.
   const nonDoubleCountCategories = NON_EXPENSE_CATEGORIES;
 
-  const nowIso = new Date().toISOString();
   const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
   const expenseEntries = expenseLedger(state).filter(
     (c) =>
@@ -254,6 +267,10 @@ export function computeSakReportFor(
   const cashInOperating = sumCash('in', 'operasi');
   const cashOutOperating = sumCash('out', 'operasi');
   const netCashOperating = cashInOperating - cashOutOperating;
+  // Uang keluar berkategori penjualan atau pelunasan hanya muncul dari pembatalan nota (refund).
+  const customerRefunds = filteredCash
+    .filter((c) => c.direction === 'out' && c.activity === 'operasi' && (c.category === 'penjualan_kasir' || c.category === 'pelunasan_piutang'))
+    .reduce((acc, c) => acc + c.amount, 0);
   const cashOutInvesting = sumCash('out', 'investasi');
   const cashInFinancing = sumCash('in', 'pendanaan');
   const cashOutFinancing = sumCash('out', 'pendanaan');
@@ -267,7 +284,10 @@ export function computeSakReportFor(
   // Uang muka pesanan yang belum diserahkan: kewajiban menyerahkan barang/jasa ke pelanggan
   const customerDeposits = state.sales
     .filter((s) => isActiveSale(s) && !isDelivered(s))
-    .reduce((acc, s) => acc + s.amountPaid, 0);
+    // Uang yang benar-benar masuk: bayar tunai dengan kembalian mencatat uang diterima, bukan uang muka.
+    .reduce((acc, s) => acc + Math.min(s.totalAmount, Math.max(0, s.amountPaid - (s.changeAmount || 0))), 0) +
+    // Uang muka dari saldo awal yang belum dipakai
+    openingDepositRemaining(state);
   const equipmentAssetValue =
     state.equipmentAssetValue + fixedAssets.reduce((acc, a) => acc + bookValue(a, nowIso), 0);
   // Racikan hasil produksi ikut dihitung, dengan modal rata-rata produksinya.
@@ -287,7 +307,8 @@ export function computeSakReportFor(
       return acc + c.finishedStock * hpp;
     }, 0);
   const totalInventoryValue = rawMaterialInventory + finishedGoodsInventory;
-  const prepaidExpenses = state.cashLedger
+  // Termasuk biaya beberapa bulan yang belum dibayar: utangnya penuh, bebannya bertahap.
+  const prepaidExpenses = expenseLedger(state)
     .filter((c) => c.direction === 'out' && (c.coversMonths || 0) > 1)
     .reduce((acc, c) => acc + prepaidRemaining(c, nowIso), 0);
   // Bagi hasil petugas yang sudah diakui sebagai beban tapi belum dicairkan = utang.
@@ -348,6 +369,7 @@ export function computeSakReportFor(
     netProfit,
     cashInOperating,
     cashOutOperating,
+    customerRefunds,
     netCashOperating,
     cashOutInvesting,
     cashInFinancing,
@@ -398,11 +420,11 @@ export function reportLineDetails(
   state: KmhAppState,
   key: ReportLineKey,
   unitFilter: string,
-  period?: ReportPeriod
+  period?: ReportPeriod,
+  nowIso: string = new Date().toISOString()
 ): ReportDetailRow[] {
   const isAll = !unitFilter || unitFilter === 'all';
   const ledgerMatchesUnit = (unitId: string) => isAll || unitId === unitFilter;
-  const nowIso = new Date().toISOString();
   const periodEnd = period?.to && period.to < nowIso ? period.to : nowIso;
   const rows: ReportDetailRow[] = [];
   const saleKeys: ReportLineKey[] = ['grossRevenue', 'totalDiscounts', 'soldItemsHpp', 'operatorShareExpense', 'staffAllowanceCost'];

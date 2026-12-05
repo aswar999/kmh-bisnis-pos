@@ -94,3 +94,12 @@ test('bahan yang saling merujuk tidak membuat putaran tak berujung', () => {
   explodeMaterialUsage('a', 1, loop, out);
   assert.ok(out.size > 0);
 });
+
+import { isLowStock } from '../src/utils/bom';
+
+test('bahan tanpa batas aman tidak langsung ditandai menipis, kecuali stok minus', () => {
+  assert.equal(isLowStock({ stockBasecamp: 0, stockBooth: 0, minStockAlert: 0 }), false, 'bahan baru');
+  assert.equal(isLowStock({ stockBasecamp: 300, stockBooth: 0, minStockAlert: 500 }), true);
+  assert.equal(isLowStock({ stockBasecamp: 800, stockBooth: 0, minStockAlert: 500 }), false);
+  assert.equal(isLowStock({ stockBasecamp: -50, stockBooth: 0, minStockAlert: 0 }), true, 'stok minus');
+});

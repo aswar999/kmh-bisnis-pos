@@ -218,10 +218,12 @@ export function NotificationSettingsScreen() {
             Privasi
           </A11yText>
           <A11ySwitchRow
-            label="Sembunyikan angka rupiah"
-            description="Notifikasi tampil di layar kunci dan bisa dilihat orang lain"
+            label="Sembunyikan rupiah dan nama pelanggan"
+            description="Notifikasi tampil di layar kunci dan bisa dilihat orang lain. Pengingat pesanan hanya menyebut jumlahnya."
             value={settings.sembunyikanRupiah}
-            onValueChange={(on) => save({ sembunyikanRupiah: on }, on ? 'Angka rupiah disembunyikan.' : 'Angka rupiah ditampilkan.')}
+            onValueChange={(on) =>
+              save({ sembunyikanRupiah: on }, on ? 'Rupiah dan nama pelanggan disembunyikan.' : 'Rupiah dan nama pelanggan ditampilkan.')
+            }
           />
         </>
       ) : null}

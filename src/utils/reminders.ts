@@ -1,6 +1,6 @@
 import { KmhAppState } from '../types/models';
 import { isActiveSale } from './accounting';
-import { isIntermediateMaterial } from './bom';
+import { isIntermediateMaterial, isLowStock } from './bom';
 import { formatRp } from './formatters';
 import { isDelivered } from './ledgerOps';
 import { dayKey, daysUntilDue, openOrders, orderItemsText } from './orders';
@@ -35,6 +35,7 @@ export interface NotificationSettings {
   /** Beri tahu bila ada versi PeKa baru. */
   pembaruan: boolean;
   /** Sembunyikan angka rupiah di notifikasi (layar kunci bisa dilihat orang lain). */
+  /** Mode privasi layar kunci: angka rupiah dan nama pelanggan tidak ditampilkan. */
   sembunyikanRupiah: boolean;
   /** Versi terakhir yang sudah diberitahukan, supaya tidak berulang. */
   lastUpdateNotified?: string;
@@ -115,11 +116,15 @@ export function planReminders(state: KmhAppState, s: NotificationSettings, now =
       const confirm = orders.filter((o) => due(o) === 7 && o.remainingDebt > 0);
       if (!late.length && !today.length && !tomorrow.length && !confirm.length) continue;
       const who = (o: (typeof orders)[number]) => `${o.customerName || 'Pelanggan'}${o.dueTime ? ` pukul ${o.dueTime}` : ''} (${orderItemsText(o)})`;
+      // Mode privasi: nama pelanggan juga tidak tampil di layar kunci, cukup jumlah pesanannya.
+      const names = (xs: typeof orders, full: (o: (typeof orders)[number]) => string) =>
+        s.sembunyikanRupiah ? `${xs.length} pesanan` : list(xs.map(full));
+      const nameOnly = (o: (typeof orders)[number]) => o.customerName || 'Pelanggan';
       const parts = [
-        today.length ? `Hari ini: ${list(today.map(who))}.` : '',
-        tomorrow.length ? `Besok: ${list(tomorrow.map(who))}.` : '',
-        late.length ? `Terlambat, belum ditandai diserahkan: ${list(late.map((o) => o.customerName || 'Pelanggan'))}.` : '',
-        confirm.length ? `Perlu dikonfirmasi, seminggu lagi dan belum lunas: ${list(confirm.map((o) => o.customerName || 'Pelanggan'))}.` : '',
+        today.length ? `Hari ini: ${names(today, who)}.` : '',
+        tomorrow.length ? `Besok: ${names(tomorrow, who)}.` : '',
+        late.length ? `Terlambat, belum ditandai diserahkan: ${names(late, nameOnly)}.` : '',
+        confirm.length ? `Perlu dikonfirmasi, seminggu lagi dan belum lunas: ${names(confirm, nameOnly)}.` : '',
       ];
       const count = today.length + tomorrow.length + late.length + confirm.length;
       push({ key: `pesanan:${dayKey(at)}`, at, title: `Pesanan (${count})`, body: parts.filter(Boolean).join(' '), route: '/pesanan' });
@@ -148,11 +153,11 @@ export function planReminders(state: KmhAppState, s: NotificationSettings, now =
   // 3. Stok menipis (dari data terakhir): pada jam pengingat berikutnya.
   if (s.stok) {
     const low = state.materials
-      .filter((m) => !isIntermediateMaterial(m) && m.stockBasecamp + m.stockBooth <= m.minStockAlert)
+      .filter((m) => !isIntermediateMaterial(m) && isLowStock(m))
       .map((m) => m.name);
     const at = nextAt(s.reminderTime, now);
     if (low.length && at !== null) {
-      push({ key: 'stok', at, title: 'Stok menipis', body: `Stok hampir habis: ${list(low)}. Catat belanja setelah membeli.`, route: '/stok' });
+      push({ key: 'stok', at, title: 'Stok menipis', body: `Stok hampir habis atau minus: ${list(low)}. Catat belanja setelah membeli, atau hitung ulang stok bila minus.`, route: '/stok' });
     }
   }
 

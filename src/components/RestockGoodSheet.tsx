@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { Modal, ScrollView, View } from 'react-native';
 
 import { useKmhStore } from '../context/KmhStoreContext';
-import { notify } from '../services/a11yFeedback';
+import { confirmWalletShortfall, notify } from '../services/a11yFeedback';
 import { CatalogMenuItem } from '../types/models';
 import { formatRp } from '../utils/formatters';
 import { A11yButton, A11yChoice, A11yField, A11ySheetBackdrop, A11yText, useAccessibleTheme } from './A11yPrimitives';
-import { actorName, walletIdOfType } from '../utils/defaults';
+import { actorName, PERSONAL_WALLET, PERSONAL_WALLET_LABEL, walletIdOfType } from '../utils/defaults';
 
 /**
  * Catat belanja barang jadi (beras, ban, minyak kemasan): stok bertambah dan modal per barang
@@ -17,7 +17,7 @@ export const RestockGoodSheet: React.FC<{ item: CatalogMenuItem | null; onClose:
   item ? <RestockGoodForm key={item.id} item={item} onClose={onClose} /> : null;
 
 const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> = ({ item, onClose }) => {
-  const { state, restockFinishedGood } = useKmhStore();
+  const { state, walletBalances, restockFinishedGood, addManualCashEntry } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const [qty, setQty] = useState('');
   const [price, setPrice] = useState(item.hppMode === 'manual' && item.manualHpp > 0 ? String(item.manualHpp) : '');
@@ -29,9 +29,9 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
   const q = parseInt(qty.replace(/\D/g, '') || '0', 10);
   const p = parseInt(price.replace(/\D/g, '') || '0', 10);
   const oldCost = item.hppMode === 'manual' && item.manualHpp > 0 ? item.manualHpp : p;
-  const newAvg = q > 0 && p > 0 ? Math.round((item.finishedStock * oldCost + q * p) / (item.finishedStock + q)) : 0;
+  const newAvg = q > 0 && p > 0 && item.finishedStock + q > 0 ? Math.round((item.finishedStock * oldCost + q * p) / (item.finishedStock + q)) : 0;
 
-  const save = () => {
+  const save = async () => {
     const next = {
       qty: q > 0 ? undefined : 'Isi jumlah barang yang dibeli',
       price: p > 0 ? undefined : 'Isi harga beli per barang',
@@ -42,12 +42,31 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
       notify(first, 'error');
       return;
     }
+    // Uang pribadi: dicatat sebagai setoran modal ke laci tunai, lalu belanja dibayar dari sana.
+    const personal = mode === 'lunas_kas' && walletId === PERSONAL_WALLET;
+    const payWalletId = personal ? walletIdOfType(state.wallets, 'tunai') : walletId;
+    if (mode === 'lunas_kas' && !personal) {
+      const w = state.wallets.find((x) => x.id === walletId);
+      if (w && !(await confirmWalletShortfall(w.name, walletBalances[w.id] || 0, q * p))) return;
+    }
+    if (personal) {
+      addManualCashEntry({
+        direction: 'in',
+        activity: 'pendanaan',
+        category: 'modal_dan_hibah',
+        unitId: 'all',
+        walletId: payWalletId,
+        amount: q * p,
+        description: `Uang pribadi untuk belanja ${item.name}`,
+        recordedBy: actorName(state),
+      });
+    }
     restockFinishedGood({
       itemId: item.id,
       quantity: q,
       pricePerUnit: p,
       paymentMode: mode,
-      walletId,
+      walletId: payWalletId,
       supplierName: supplier.trim(),
       recordedBy: actorName(state),
     });
@@ -115,7 +134,7 @@ const RestockGoodForm: React.FC<{ item: CatalogMenuItem; onClose: () => void }> 
                 horizontal
                 value={walletId}
                 onChange={setWalletId}
-                options={state.wallets.map((w) => ({ value: w.id, label: w.name }))}
+                options={[...state.wallets.map((w) => ({ value: w.id, label: w.name })), { value: PERSONAL_WALLET, label: PERSONAL_WALLET_LABEL }]}
               />
             ) : null}
             <A11yField label="Nama pemasok (tidak wajib)" value={supplier} onChangeText={setSupplier} />

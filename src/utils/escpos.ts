@@ -1,5 +1,7 @@
-import { PrinterSettings, SaleTransaction } from '../types/models';
+import { lineOptionsText, PrinterSettings, SaleTransaction } from '../types/models';
+import { dueWords } from './orders';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from './formatters';
+import { discountRowLabel } from './promo';
 
 /** Tanggal ambil pesanan di struk: tanggal tetap, bukan "besok", karena struk dibaca belakangan. */
 function dueLabel(sale: { dueAt?: string; dueTime?: string }): string {
@@ -13,9 +15,25 @@ function dueLabel(sale: { dueAt?: string; dueTime?: string }): string {
  * dan Encoder Byte ESC/POS Standar Printer Thermal Bluetooth UMKM (seperti Kasir Pintar).
  */
 
+/**
+ * Printer thermal murah hanya mengenal huruf ASCII. Huruf beraksen diganti huruf dasarnya
+ * ("Café" jadi "Cafe"), dan emoji serta simbol lain dibuang, supaya tidak tercetak "?" dan
+ * lebar kolom tetap pas.
+ */
+export function toPrintable(text: string): string {
+  return Array.from(text.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+    .map((ch) => {
+      const code = ch.codePointAt(0) || 0;
+      if (code === 10 || (code >= 32 && code <= 126)) return ch;
+      return /\s/.test(ch) ? ' ' : '';
+    })
+    .join('')
+    .replace(/ {2,}/g, ' ');
+}
+
 function padLeftRight(left: string, right: string, width: number): string {
-  const cleanLeft = left.trim();
-  let cleanRight = right.trim();
+  const cleanLeft = toPrintable(left).trim();
+  let cleanRight = toPrintable(right).trim();
   const maxRight = Math.max(8, width - Math.min(cleanLeft.length, 8) - 1);
   if (cleanRight.length > maxRight) {
     cleanRight = cleanRight.slice(0, maxRight - 1) + '.';
@@ -32,7 +50,7 @@ function padLeftRight(left: string, right: string, width: number): string {
 }
 
 function centerLine(text: string, width: number): string {
-  const trimmed = text.trim();
+  const trimmed = toPrintable(text).trim();
   if (trimmed.length >= width) return trimmed.slice(0, width);
   const leftPad = Math.floor((width - trimmed.length) / 2);
   return ' '.repeat(leftPad) + trimmed;
@@ -60,7 +78,7 @@ export function buildPlainReceiptText(
   lines.push(padLeftRight('Kasir:', sale.cashierName, width));
   lines.push(padLeftRight('Lokasi:', sale.eventName, width));
   if (sale.fulfillment === 'pesanan' && sale.dueAt) {
-    lines.push(padLeftRight('Diambil:', dueLabel(sale), width));
+    lines.push(padLeftRight(`${dueWords(sale.lines).label}:`, dueLabel(sale), width));
   }
   if (sale.customerName) {
     lines.push(padLeftRight('Pelanggan:', sale.customerName, width));
@@ -72,12 +90,15 @@ export function buildPlainReceiptText(
 
   for (const item of sale.lines) {
     lines.push(item.name.slice(0, width));
-    const qtyPrice = `  ${item.quantity} x ${formatAngka(item.unitPrice)}`;
+    const qtyPrice = `  ${formatAngka(item.quantity)} x ${formatAngka(item.unitPrice)}`;
     const sub = `Rp${formatAngka(item.subtotal)}`;
     lines.push(padLeftRight(qtyPrice, sub, width));
     if (staffLineTag(item)) lines.push(`  ${staffLineTag(item)}`.slice(0, width));
     if (showWorker(item)) {
       lines.push(`  Dikerjakan: ${item.operatorName}`.slice(0, width));
+    }
+    if (lineOptionsText(item)) {
+      lines.push(`  ${lineOptionsText(item)}`.slice(0, width));
     }
     if (item.note) {
       lines.push(`  Catatan: ${item.note}`.slice(0, width));
@@ -87,7 +108,7 @@ export function buildPlainReceiptText(
   lines.push(sep);
   if (sale.discountAmount > 0) {
     lines.push(padLeftRight('Subtotal', `Rp${formatAngka(sale.subtotal)}`, width));
-    lines.push(padLeftRight(sale.discountLabel ? `Diskon ${sale.discountLabel}` : 'Diskon', `-Rp${formatAngka(sale.discountAmount)}`, width));
+    lines.push(padLeftRight(discountRowLabel(sale.discountLabel), `-Rp${formatAngka(sale.discountAmount)}`, width));
   }
   lines.push(padLeftRight('TOTAL', `Rp${formatAngka(sale.totalAmount)}`, width));
   lines.push(padLeftRight('Metode', labelMetodeBayar(sale.paymentMethod), width));
@@ -118,7 +139,8 @@ export function buildPlainReceiptText(
   return lines.join('\n');
 }
 
-function asciiBytes(str: string): number[] {
+function asciiBytes(raw: string): number[] {
+  const str = toPrintable(raw);
   const out: number[] = [];
   for (let i = 0; i < str.length; i++) {
     const code = str.charCodeAt(i);
@@ -228,7 +250,7 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
   out.push(`Waktu: ${formatWaktuSingkat(sale.createdAt)}`);
   out.push(`Kasir: ${sale.cashierName}`);
   if (sale.customerName) out.push(`Pelanggan: ${sale.customerName}`);
-  if (sale.fulfillment === 'pesanan' && sale.dueAt) out.push(`Diambil: ${dueLabel(sale)}`);
+  if (sale.fulfillment === 'pesanan' && sale.dueAt) out.push(`${dueWords(sale.lines).label}: ${dueLabel(sale)}`);
   if (sale.fulfillment === 'pesanan' && sale.deliveryNote) out.push(`Catatan: ${sale.deliveryNote}`);
   if (sale.staffName) out.push(`Karyawan: ${sale.staffName}`);
   out.push('');
@@ -237,13 +259,14 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
     let line = `${i + 1}. ${l.name}, ${formatAngka(l.quantity)} ${l.unitLabel} kali ${rp(l.unitPrice)}, jumlah ${rp(l.subtotal)}`;
     if (staffLineTag(l)) line += `, ${staffLineTag(l).toLowerCase()}`;
     if (showWorker(l)) line += `, dikerjakan oleh ${l.operatorName}`;
+    if (lineOptionsText(l)) line += `, ${lineOptionsText(l)}`;
     if (l.note) line += `, catatan: ${l.note}`;
     out.push(line);
   });
   out.push('');
   if (sale.discountAmount > 0) {
     out.push(`Subtotal: ${rp(sale.subtotal)}`);
-    out.push(`${sale.discountLabel ? `Diskon ${sale.discountLabel}` : 'Diskon'}: ${rp(sale.discountAmount)}`);
+    out.push(`${discountRowLabel(sale.discountLabel)}: ${rp(sale.discountAmount)}`);
   }
   out.push(`*Total: ${rp(sale.totalAmount)}*`);
   out.push(`Dibayar dengan ${labelMetodeBayar(sale.paymentMethod)}: ${rp(sale.amountPaid)}`);

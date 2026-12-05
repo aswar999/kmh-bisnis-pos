@@ -637,9 +637,11 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
             label="Tarik Data Terbaru"
             onPress={async () => {
               setSyncBusy(true);
-              const res = await pullSyncFromGoogleSheets();
+              const res = await pullSyncFromGoogleSheets((summary) =>
+                confirmAction('Ganti data di HP?', summary, 'Ganti Data di HP')
+              );
               setSyncStatusMsg(res.message);
-              notify(res.message, res.ok ? 'success' : 'error');
+              notify(res.message, res.ok ? 'success' : res.cancelled ? 'info' : 'error');
               setSyncBusy(false);
             }}
             style={{ flex: 1, marginBottom: 8 }}
@@ -762,7 +764,7 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
                   onPress={async () => {
                     const ok = await confirmAction(
                       `Ganti dengan simulasi ${sc.label}?`,
-                      `${sc.description} Semua menu, stok, dan transaksi saat ini akan dihapus dan diganti data simulasi. Tindakan ini tidak bisa dibatalkan.`,
+                      `${sc.description} Semua produk, stok, dan transaksi saat ini akan dihapus dan diganti data simulasi. Tindakan ini tidak bisa dibatalkan.`,
                       'Hapus & Muat Simulasi'
                     );
                     if (!ok) return;
@@ -783,7 +785,7 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
             onPress={async () => {
               const ok = await confirmAction(
                 'Hapus semua data?',
-                'Semua menu, bahan, stok, dan transaksi akan dihapus. Nama usaha tetap. Tindakan ini tidak bisa dibatalkan.',
+                'Semua produk, bahan, stok, dan transaksi akan dihapus. Nama usaha tetap. Tindakan ini tidak bisa dibatalkan.',
                 'Hapus Semua'
               );
               if (!ok) return;

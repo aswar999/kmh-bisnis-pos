@@ -1,8 +1,10 @@
 import React, { forwardRef } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
-import { PrinterSettings, SaleTransaction } from '../types/models';
+import { lineOptionsText, PrinterSettings, SaleTransaction } from '../types/models';
+import { dueWords } from '../utils/orders';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
 import { showWorker, staffLineTag } from '../utils/escpos';
+import { discountRowLabel } from '../utils/promo';
 
 interface Props {
   sale: SaleTransaction;
@@ -49,7 +51,7 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
       <Row left="Kasir" right={sale.cashierName} />
       {sale.customerName ? <Row left="Pelanggan" right={sale.customerName} /> : null}
       {sale.fulfillment === 'pesanan' && sale.dueAt ? (
-        <Row left="Diambil" right={`${new Date(sale.dueAt).toLocaleDateString('id-ID')}${sale.dueTime ? ` ${sale.dueTime}` : ''}`} />
+        <Row left={dueWords(sale.lines).label} right={`${new Date(sale.dueAt).toLocaleDateString('id-ID')}${sale.dueTime ? ` ${sale.dueTime}` : ''}`} />
       ) : null}
       {sale.staffName ? <Row left="Karyawan" right={sale.staffName} /> : null}
       <View style={styles.rule} />
@@ -60,6 +62,7 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
           <Row left={`${formatAngka(l.quantity)} ${l.unitLabel} x ${formatRp(l.unitPrice)}`} right={formatRp(l.subtotal)} />
           {staffLineTag(l) ? <Text style={styles.small}>{staffLineTag(l)}</Text> : null}
           {showWorker(l) ? <Text style={styles.small}>Dikerjakan oleh {l.operatorName}</Text> : null}
+          {lineOptionsText(l) ? <Text style={styles.small}>{lineOptionsText(l)}</Text> : null}
           {l.note ? <Text style={styles.small}>Catatan: {l.note}</Text> : null}
         </View>
       ))}
@@ -68,7 +71,7 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
       {sale.discountAmount > 0 ? (
         <>
           <Row left="Subtotal" right={formatRp(sale.subtotal)} />
-          <Row left={sale.discountLabel ? `Diskon ${sale.discountLabel}` : 'Diskon'} right={`- ${formatRp(sale.discountAmount)}`} />
+          <Row left={discountRowLabel(sale.discountLabel)} right={`- ${formatRp(sale.discountAmount)}`} />
         </>
       ) : null}
       <Row left="TOTAL" right={formatRp(sale.totalAmount)} bold />

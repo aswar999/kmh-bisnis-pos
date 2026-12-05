@@ -8,11 +8,12 @@ import {
   A11yField,
   A11yText,
   useAccessibleTheme, A11yGroup } from './A11yPrimitives';
-import { SaleTransaction } from '../types/models';
-import { formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
+import { lineOptionsText, SaleTransaction } from '../types/models';
+import { formatAngka, formatRp, formatRpLisan, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
 import { actionProps, ItemAction, OptionsButton, useActionSheet, useDuplicateHidden } from './actions';
 import { notify, confirmAction } from '../services/a11yFeedback';
 import { printSaleReceiptBluetooth } from '../services/bluetoothPrinter';
+import { ShowMoreButton, usePaged } from './ShowMore';
 
 type RangeKey = 'hari_ini' | 'semua';
 
@@ -37,16 +38,18 @@ export const SalesHistorySheet: React.FC<{
     startOfDay.setHours(0, 0, 0, 0);
     const fromIso = startOfDay.toISOString();
     return state.sales
-      .filter((s) => range === 'semua' || s.createdAt >= fromIso)
-      .slice(0, 100);
+      // Nota yang dicatat hari ini untuk tanggal yang lewat juga tampil, supaya mudah ditemukan lagi.
+      .filter((s) => range === 'semua' || s.createdAt >= fromIso || (s.recordedAt || '') >= fromIso);
   }, [state.sales, range]);
+  // Total dihitung dari semua nota pada rentang ini; yang digambar bertahap, 50 per tampilan.
+  const page = usePaged(sales, undefined, range);
 
   const activeTotal = sales
     .filter((s) => !s.voidedAt)
     .reduce((acc, s) => acc + s.totalAmount, 0);
 
   const describeItems = (sale: SaleTransaction) =>
-    sale.lines.map((l) => `${l.quantity} ${l.shortSpokenName || l.name}`).join(', ');
+    sale.lines.map((l) => `${formatAngka(l.quantity)} ${l.shortSpokenName || l.name}${lineOptionsText(l) ? ` (${lineOptionsText(l)})` : ''}`).join(', ');
 
   const handleConfirmVoid = async (sale: SaleTransaction) => {
     if (!reason.trim()) {
@@ -132,7 +135,7 @@ export const SalesHistorySheet: React.FC<{
             </A11yText>
           ) : null}
 
-          {sales.map((sale) => {
+          {page.visible.map((sale) => {
             const isVoid = Boolean(sale.voidedAt);
             const isVoiding = voidingId === sale.id;
             return (
@@ -143,7 +146,7 @@ export const SalesHistorySheet: React.FC<{
                 <Pressable
                   accessible
                   accessibilityRole={isVoid ? undefined : 'button'}
-                  accessibilityLabel={`Nota ${sale.invoiceNumber}${isVoid ? ', dibatalkan' : sale.fulfillment === 'pesanan' ? ', pesanan belum diserahkan' : ''}, ${formatRpLisan(sale.totalAmount)}, ${labelMetodeBayar(sale.paymentMethod)}${sale.remainingDebt > 0 ? `, sisa piutang ${formatRpLisan(sale.remainingDebt)}` : ''}. ${formatWaktuSingkat(sale.createdAt)}. ${describeItems(sale)}`}
+                  accessibilityLabel={`Nota ${sale.invoiceNumber}${isVoid ? ', dibatalkan' : sale.fulfillment === 'pesanan' ? ', pesanan belum diserahkan' : ''}, ${formatRpLisan(sale.totalAmount)}, ${labelMetodeBayar(sale.paymentMethod)}${sale.remainingDebt > 0 ? `, sisa piutang ${formatRpLisan(sale.remainingDebt)}` : ''}. ${formatWaktuSingkat(sale.createdAt)}${sale.recordedAt ? `, dicatat ${formatWaktuSingkat(sale.recordedAt)}` : ''}. ${describeItems(sale)}${sale.notes ? `. Catatan: ${sale.notes}` : ''}`}
                   accessibilityHint={isVoid || isVoiding ? undefined : 'Ketuk dua kali untuk cetak ulang atau batalkan'}
                   disabled={isVoid || isVoiding}
                   onPress={() => actionSheet.open(`nota ${sale.invoiceNumber}`, saleActions(sale))}
@@ -157,7 +160,9 @@ export const SalesHistorySheet: React.FC<{
                   {sale.remainingDebt > 0 ? `, sisa piutang ${formatRp(sale.remainingDebt)}` : ''}
                 </A11yText>
                 <A11yText variant="caption" color={palette.textSecondary}>
-                  {formatWaktuSingkat(sale.createdAt)}. {describeItems(sale)}
+                  {formatWaktuSingkat(sale.createdAt)}
+                  {sale.recordedAt ? `, dicatat ${formatWaktuSingkat(sale.recordedAt)}` : ''}. {describeItems(sale)}
+                  {sale.notes ? `. Catatan: ${sale.notes}` : ''}
                   {sale.customerName ? `. Pelanggan: ${sale.customerName}` : ''}
                 </A11yText>
                 {isVoid ? (
@@ -191,7 +196,7 @@ export const SalesHistorySheet: React.FC<{
                       <A11yButton
                         compact
                         variant="outline"
-                        label="Jangan Batalkan"
+                        label="Tidak Jadi"
                         onPress={() => setVoidingId(null)}
                         style={{ flex: 1, marginRight: 8 }}
                       />
@@ -208,6 +213,7 @@ export const SalesHistorySheet: React.FC<{
               </A11yCard>
             );
           })}
+          <ShowMoreButton shown={page.visible.length} total={page.total} onPress={page.more} noun="nota" />
         </ScrollView>
       </A11ySheetBackdrop>
     </Modal>

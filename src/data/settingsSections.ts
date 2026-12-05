@@ -15,7 +15,7 @@ export const SETTINGS_GROUPS: { heading: string; items: SettingsEntry[] }[] = [
       { id: 'saldo-awal', title: 'Saldo Awal', description: 'Uang, stok, alat, piutang, dan utang saat mulai memakai PeKa' },
       { id: 'promo', title: 'Diskon dan Promo', description: 'Simpan diskon yang sering dipakai di Kasir' },
       { id: 'bantu-hitung', title: 'Bantu Hitung', description: 'Harga jual, gaji karyawan, dan bagi hasil acara' },
-      { id: 'biaya-lain', title: 'Biaya Lain dan Harga', description: 'Hitung modal penuh tiap menu dan titik impas usaha' },
+      { id: 'biaya-lain', title: 'Biaya Lain dan Harga', description: 'Hitung modal penuh tiap produk dan titik impas usaha' },
       { id: 'struk', title: 'Struk dan Printer', description: 'Printer Bluetooth, logo, dan isi struk' },
     ],
   },

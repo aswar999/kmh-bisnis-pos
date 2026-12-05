@@ -1,8 +1,8 @@
-import { KmhAppState, SaleTransaction } from '../types/models';
+import { KmhAppState, SaleTransaction, lineBaseQty, lineOptionsText } from '../types/models';
 import { isActiveSale } from './accounting';
 import { isDelivered } from './ledgerOps';
 import { consumeMaterials, isProducedGood } from './production';
-import { formatRp } from './formatters';
+import { formatAngka, formatRp } from './formatters';
 
 /**
  * PESANAN: barang atau jasa yang diserahkan nanti, mis. dimsum pesanan, kue ulang tahun,
@@ -124,13 +124,13 @@ export function groupOpenOrders(state: Pick<KmhAppState, 'sales'>, now = Date.no
 
 /** Ringkasan isi pesanan: "50 Dimsum Ayam, 30 Dimsum Udang". */
 export function orderItemsText(sale: Pick<SaleTransaction, 'lines'>): string {
-  return sale.lines.map((l) => `${l.quantity} ${l.shortSpokenName || l.name}`).join(', ');
+  return sale.lines.map((l) => `${formatAngka(l.quantity)} ${l.shortSpokenName || l.name}${lineOptionsText(l) ? ` (${lineOptionsText(l)})` : ''}`).join(', ');
 }
 
 /** Satu kalimat lengkap untuk satu pesanan, dipakai di layar dan pembaca layar. */
 export function describeOrder(sale: SaleTransaction, now = Date.now()): string {
   const who = sale.customerName || 'Pelanggan';
-  const when = sale.dueAt ? `diambil ${describeDueDay(sale.dueAt, now)}${sale.dueTime ? ` pukul ${sale.dueTime}` : ''}` : 'belum ada tanggal ambil';
+  const when = sale.dueAt ? `${dueWords(sale.lines).verb} ${describeDueDay(sale.dueAt, now)}${sale.dueTime ? ` pukul ${sale.dueTime}` : ''}` : 'belum ada tanggal';
   const pay = sale.remainingDebt > 0 ? `sisa tagihan ${formatRp(sale.remainingDebt)}` : 'sudah lunas';
   const confirm = needsConfirmation(sale, now) ? ' Perlu dikonfirmasi ke pemesan.' : '';
   return `${who}, ${when}. ${orderItemsText(sale)}. ${pay}.${confirm}`;
@@ -187,7 +187,7 @@ export function orderPlan(
   });
 
   const qty = new Map<string, number>();
-  orders.forEach((s) => s.lines.forEach((l) => qty.set(l.catalogItemId, (qty.get(l.catalogItemId) || 0) + l.quantity)));
+  orders.forEach((s) => s.lines.forEach((l) => qty.set(l.catalogItemId, (qty.get(l.catalogItemId) || 0) + lineBaseQty(l))));
 
   const usage = new Map<string, number>();
   const addRecipe = (recipeId: string | undefined, times: number) => {
@@ -213,6 +213,18 @@ export function orderPlan(
     items.push({ catalogItemId: id, name: c.name, unit: c.unitLabel, ordered, produced: false });
   });
 
+  // Bahan dari pilihan pesanan (mis. extra shot, ganti susu oat), seperti saat diserahkan di Kasir.
+  orders.forEach((s) =>
+    s.lines.forEach((l) =>
+      (l.options || []).forEach((o) =>
+        (o.materials || []).forEach((m) => usage.set(m.rawMaterialId, (usage.get(m.rawMaterialId) || 0) + m.amount * lineBaseQty(l)))
+      )
+    )
+  );
+  usage.forEach((v, k) => {
+    if (v <= 1e-9) usage.delete(k);
+  });
+
   // Hitung coba dengan aturan pemakaian yang sama seperti kasir: racikan yang ada dipakai dulu.
   const dry = consumeMaterials(state.materials, usage, 'basecamp', { nowIso: '', by: '', makeId: () => '', mutationType: 'produksi_bahan', note: '' });
   const need = new Map<string, number>();
@@ -227,4 +239,15 @@ export function orderPlan(
   });
   materials.sort((a, b) => b.short - a.short || a.name.localeCompare(b.name));
   return { orders, items, materials };
+}
+
+/**
+ * Kata untuk waktu pesanan: barang "diambil", jasa (pijat, rias) "dijadwalkan". Pesanan campuran
+ * memakai kata barang.
+ */
+export function dueWords(lines: readonly { kind: string }[]): { verb: string; label: string; field: string } {
+  const service = lines.length > 0 && lines.every((l) => l.kind === 'jasa_layanan');
+  return service
+    ? { verb: 'dijadwalkan', label: 'Jadwal', field: 'Tanggal layanan' }
+    : { verb: 'diambil', label: 'Diambil', field: 'Tanggal ambil atau kirim' };
 }

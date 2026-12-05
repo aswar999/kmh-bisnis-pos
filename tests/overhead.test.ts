@@ -182,3 +182,15 @@ test('penjelasan Kenapa rugi menjumlah dengan benar dan memberi jalan keluar', (
     });
   }
 });
+
+import { lineMinutes } from '../src/utils/overhead';
+import { CatalogMenuItem as Cat } from '../src/types/models';
+
+test('lama kerja per pilihan: pijat 90 menit dihitung 90, tanpa pilihan memakai lama kerja produk', () => {
+  const pijat = {
+    durationMinutes: 60,
+    optionGroups: [{ id: 'd', name: 'Durasi', multi: false, required: true, options: [{ id: 'a', name: '60 menit', priceDelta: 0, durationMinutes: 60 }, { id: 'b', name: '90 menit', priceDelta: 40_000, durationMinutes: 90 }] }],
+  } as unknown as Cat;
+  assert.equal(lineMinutes(pijat, [{ group: 'Durasi', name: '90 menit' }]), 90);
+  assert.equal(lineMinutes(pijat, undefined), 60);
+});

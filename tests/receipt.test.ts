@@ -52,3 +52,19 @@ test('judul struk mengikuti nama usaha kecuali diisi sendiri', () => {
   assert.equal(nextShopHeader('KOMUNITAS MATA HATI (CONTOH)', 'Rumah Sehat (Contoh)', 'Laundry (Contoh)'), 'LAUNDRY (CONTOH)');
   assert.equal(nextShopHeader('Warung Bu Sri Cabang 2', 'Warung Bu Sri', 'Warung Sri'), 'Warung Bu Sri Cabang 2');
 });
+
+import { toPrintable } from '../src/utils/escpos';
+
+test('struk: huruf beraksen jadi huruf dasar, emoji dibuang', () => {
+  assert.equal(toPrintable('Café Crème'), 'Cafe Creme');
+  assert.equal(toPrintable('Kopi ☕ Susu'), 'Kopi Susu');
+  assert.equal(toPrintable('Es Teh 🍵'), 'Es Teh ');
+  assert.equal(toPrintable('Rp 5.000'), 'Rp 5.000');
+});
+
+test('struk mencetak permintaan cepat', () => {
+  const s = createDemoState('produk', NOW);
+  const base = s.sales.find((x) => !x.voidedAt && x.lines.length > 0)!;
+  const sale = { ...base, lines: [{ ...base.lines[0], options: [{ group: 'Permintaan', name: 'Kurang gula', priceDelta: 0 }] }] };
+  assert.match(buildReadableReceiptText(sale, DEFAULT_PRINTER_SETTINGS), /Kurang gula/);
+});

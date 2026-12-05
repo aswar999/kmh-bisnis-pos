@@ -5,6 +5,21 @@ import * as Updates from 'expo-updates';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { announceShort } from './a11yFeedback';
+import { selectReleaseApk } from '../utils/apkSelect';
+
+/**
+ * Jenis prosesor HP dari expo-device. Bila modulnya belum ada di aplikasi yang terpasang
+ * (mis. Dev Client lama), hasilnya kosong dan pembaruan memakai APK universal.
+ */
+function deviceCpuAbis(): string[] | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Device = require('expo-device') as { supportedCpuArchitectures: string[] | null };
+    return Device.supportedCpuArchitectures;
+  } catch {
+    return null;
+  }
+}
 
 export interface AppUpdateInfo {
   hasUpdate: boolean;
@@ -134,13 +149,8 @@ export async function checkForAppUpdates(): Promise<AppUpdateInfo> {
     }
 
     const assets = release.assets || [];
-    // Utamakan APK rilis mandiri untuk anggota, bukan dev-client
-    const releaseApk =
-      assets.find(
-        (a) =>
-          a.name.endsWith('.apk') &&
-          !a.name.toLowerCase().includes('dev-client')
-      ) || assets.find((a) => a.name.endsWith('.apk'));
+    // APK yang cocok dengan prosesor HP (lebih kecil), atau APK universal. Bukan dev-client.
+    const releaseApk = selectReleaseApk(assets, deviceCpuAbis());
 
     if (!releaseApk) {
       return {

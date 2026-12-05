@@ -11,7 +11,7 @@ import { isIntermediateMaterial } from './bom';
  * Produksi hanya memindahkan nilai persediaan: bahan berkurang, hasil produksi bertambah dengan
  * modal yang sama. Tidak ada laba atau rugi sampai barangnya terjual atau terbuang.
  *
- * Saat menu per gelas terjual, stok racikan dipakai dulu. Kekurangannya dianggap diracik di
+ * Saat produk per gelas terjual, stok racikan dipakai dulu. Kekurangannya dianggap diracik di
  * tempat, jadi dipotong dari bahan dasarnya.
  */
 
@@ -37,6 +37,11 @@ export interface ConsumeContext {
   note: string;
   referenceId?: string;
   eventName?: string;
+  /**
+   * Hanya dari tempat sumber, mis. stan bazar saat acara: gudang tidak terjangkau, jadi kekurangan
+   * dicatat minus di sumber, bukan diam-diam diambil dari gudang.
+   */
+  strictSource?: boolean;
 }
 
 /**
@@ -65,7 +70,10 @@ export function consumeMaterials(
     const m = byId.get(id);
     if (!m) return;
     if (isIntermediateMaterial(m) && depth < MAX_DEPTH) {
-      const left = availLeft.has(id) ? (availLeft.get(id) as number) : Math.max(0, m.stockBooth) + Math.max(0, m.stockBasecamp);
+      const here = ctx.strictSource
+        ? Math.max(0, source === 'booth' ? m.stockBooth : m.stockBasecamp)
+        : Math.max(0, m.stockBooth) + Math.max(0, m.stockBasecamp);
+      const left = availLeft.has(id) ? (availLeft.get(id) as number) : here;
       const fromStock = Math.min(left, amount);
       availLeft.set(id, left - fromStock);
       if (fromStock > 0) add(id, fromStock);
@@ -89,7 +97,7 @@ export function consumeMaterials(
     const other: Loc = source === 'booth' ? 'basecamp' : 'booth';
     const level = (loc: Loc) => Math.max(0, loc === 'booth' ? m.stockBooth : m.stockBasecamp);
     const fromFirst = Math.min(level(source), qty);
-    const fromOther = Math.min(level(other), round2(qty - fromFirst));
+    const fromOther = ctx.strictSource ? 0 : Math.min(level(other), round2(qty - fromFirst));
     const short = round2(qty - fromFirst - fromOther);
     const takeAt: Record<Loc, number> = { booth: 0, basecamp: 0 };
     takeAt[source] = fromFirst + short;
@@ -249,7 +257,7 @@ export function applyProduction(
 /**
  * Modal resep di nota disamakan dengan nilai bahan yang benar-benar terpotong, supaya laba dan
  * nilai persediaan selalu cocok (misalnya bila racikan diambil dari stok produksi kemarin).
- * Dibagi ke baris menu racikan sebanding taksiran modalnya; sisa pembulatan ke baris terakhir.
+ * Dibagi ke baris produk racikan sebanding taksiran modalnya; sisa pembulatan ke baris terakhir.
  */
 export function allocateRecipeHpp<T extends Pick<SaleLineRecord, 'catalogItemId' | 'quantity' | 'totalHpp' | 'effectiveUnitHpp' | 'hppKnown'>>(
   lines: T[],

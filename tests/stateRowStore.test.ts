@@ -9,6 +9,8 @@ import {
   CREATE_ROWS_SQL,
   emptySnapshot,
   loadStateRows,
+  META_KEY,
+  quarantineBrokenRows,
   RowDb,
   RowStateSaver,
   saveStateRows,
@@ -272,4 +274,68 @@ test('ukur: data setahun, format lama vs format baris (file sungguhan)', async (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('satu catatan rusak dilewati, catatan lain tetap termuat, lalu dipindahkan keluar', async () => {
+  const { db, raw } = openDb();
+  const state = createDemoState('produk', NOW);
+  await saveStateRows(db, state, emptySnapshot());
+  const victim = raw.prepare("SELECT seq FROM kmh_state_rows WHERE coll = 'sales' ORDER BY seq LIMIT 1").get() as { seq: number };
+  raw.prepare('UPDATE kmh_state_rows SET v = ? WHERE coll = ? AND seq = ?').run('{"id": "terpotong', 'sales', victim.seq);
+
+  const loaded = await loadStateRows(db);
+  assert.ok(loaded);
+  assert.equal(loaded.metaBroken, false);
+  assert.equal(loaded.broken.length, 1);
+  assert.equal(loaded.state.sales?.length, state.sales.length - 1);
+  assert.equal(loaded.state.businessName, state.businessName);
+  assert.equal(loaded.state.cashLedger?.length, state.cashLedger.length);
+
+  await quarantineBrokenRows(db, loaded.broken, '2026-12-05T03:00:00.000Z');
+  const copy = raw.prepare("SELECT v FROM kmh_kv_store WHERE k LIKE 'kmh_rows_rusak_%'").get() as { v: string };
+  assert.match(copy.v, /terpotong/);
+  const again = await loadStateRows(db);
+  assert.equal(again?.broken.length, 0);
+  assert.equal(again?.state.sales?.length, state.sales.length - 1);
+});
+
+test('info usaha rusak: catatan tetap termuat, info usaha ditulis ulang saat simpan berikutnya', async () => {
+  const { db, raw } = openDb();
+  const state = createDemoState('produk', NOW);
+  await saveStateRows(db, state, emptySnapshot());
+  raw.prepare('UPDATE kmh_kv_store SET v = ? WHERE k = ?').run('{"fields": {"businessName": "Kedai', META_KEY);
+
+  const loaded = await loadStateRows(db);
+  assert.ok(loaded);
+  assert.equal(loaded.metaBroken, true);
+  assert.equal(loaded.state.sales?.length, state.sales.length);
+  const fixed = { ...state, ...loaded.state, businessName: 'Diisi Ulang' } as KmhAppState;
+  await saveStateRows(db, fixed, loaded.snapshot);
+  const again = await loadStateRows(db);
+  assert.equal(again?.metaBroken, false);
+  assert.equal(again?.state.businessName, 'Diisi Ulang');
+});
+
+test('simpanan yang gagal dicoba lagi otomatis sampai berhasil', async () => {
+  const { db } = openDb();
+  let failures = 2;
+  const flaky: RowDb = {
+    ...db,
+    run: async (sql, params) => {
+      if (failures > 0 && sql.includes('kmh_state_rows')) {
+        failures--;
+        throw new Error('database or disk is full');
+      }
+      return db.run(sql, params);
+    },
+  };
+  const errors: unknown[] = [];
+  let saved = 0;
+  const saver = new RowStateSaver(async () => flaky, emptySnapshot(), () => saved++, (e) => errors.push(e), 5);
+  const state = createDemoState('produk', NOW);
+  await saver.save(state);
+  for (let i = 0; i < 50 && saved === 0; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(errors.length, 2);
+  assert.equal(saved, 1);
+  assert.equal((await loadStateRows(db))?.state.sales?.length, state.sales.length);
 });

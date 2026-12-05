@@ -18,6 +18,7 @@ import { RestockGoodSheet } from '../components/RestockGoodSheet';
 import { ProductionSheet } from '../components/ProductionSheet';
 import { describeShelf, isProducedGood, shelfStatus } from '../utils/production';
 import { CostExplainSheet } from '../components/CostExplainSheet';
+import { WasteSheet } from '../components/WasteSheet';
 
 const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
   racikan_resep: 'Racikan',
@@ -26,7 +27,7 @@ const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
 };
 
 /**
- * Satu tempat untuk semua yang dijual: daftar menu + komposisi bahannya (resep sederhana).
+ * Satu tempat untuk semua yang dijual: daftar produk + komposisi bahannya (resep sederhana).
  * Contoh tampilan: "Es Kopi Susu — 40 ml Espresso, 120 ml Susu, 15 ml Gula Aren".
  */
 export const MenuAndRecipeScreen: React.FC = () => {
@@ -36,6 +37,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
   const [restockItem, setRestockItem] = useState<CatalogMenuItem | null>(null);
   const [productionItem, setProductionItem] = useState<{ kind: 'item'; id: string } | null>(null);
   const [explain, setExplain] = useState<{ title: string; lines: string[] } | null>(null);
+  const [wasteItemId, setWasteItemId] = useState<string | null>(null);
   // Modal penuh hanya ditampilkan setelah pemilik menghitung biaya lainnya
   const overhead = useMemo(() => (state.overheadSettings?.reviewedAt ? computeOverhead(state) : null), [state]);
   const losingCount = overhead ? overhead.items.filter((x) => x.netProfit !== null && x.netProfit < 0).length : 0;
@@ -67,7 +69,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
     });
   }, [state.catalog, state.recipes, unitFilter, searchText]);
 
-  // Resep lama yang belum ditautkan ke menu mana pun
+  // Resep lama yang belum ditautkan ke produk mana pun
   const orphanRecipes = useMemo(
     () =>
       state.recipes.filter(
@@ -92,7 +94,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
             <A11yButton
               compact
               variant="primary"
-              label="+ Tambah Menu"
+              label="+ Tambah Produk"
               accessibilityHint="Membuat produk atau jasa baru untuk dijual di kasir"
               onPress={() => openEditor(null)}
               style={{ flex: 1 }}
@@ -110,17 +112,17 @@ export const MenuAndRecipeScreen: React.FC = () => {
 
         {overhead && losingCount > 0 ? (
           <A11yText color={palette.dangerText} style={{ marginBottom: 10 }}>
-            Perhatian: {losingCount} menu dijual di bawah modal penuhnya setelah biaya lain dihitung.
+            Perhatian: {losingCount} produk dijual di bawah modal penuhnya setelah biaya lain dihitung.
             {overhead.provisional
               ? ` Ini perkiraan dari ${overhead.daysOfData} hari penjualan.`
               : ''}{' '}
-            Buka Pilihan pada menu itu, lalu pilih Kenapa rugi.
+            Buka Pilihan pada produk itu, lalu pilih Kenapa rugi.
           </A11yText>
         ) : null}
 
         {state.catalog.length > 0 ? (
           <A11yField
-            label="Cari menu atau bahan"
+            label="Cari produk atau bahan"
             value={searchText}
             onChangeText={setSearchText}
             returnKeyType="search"
@@ -152,21 +154,21 @@ export const MenuAndRecipeScreen: React.FC = () => {
         {state.catalog.length === 0 ? (
           <A11yCard style={{ backgroundColor: palette.bgElevated }}>
             <A11yText variant="subheading" isHeader style={{ marginBottom: 6 }}>
-              Belum ada menu
+              Belum ada produk
             </A11yText>
             <A11yText variant="body" color={palette.textSecondary} style={{ marginBottom: 12 }}>
               Tambahkan produk atau jasa yang Anda jual. Untuk racikan, isi komposisi bahannya
               agar modal dan stok bahan terhitung otomatis.
             </A11yText>
             {!isReadOnlyViewer ? (
-              <A11yButton label="+ Tambah Menu Pertama" onPress={() => openEditor(null)} />
+              <A11yButton label="+ Tambah Produk Pertama" onPress={() => openEditor(null)} />
             ) : null}
           </A11yCard>
         ) : null}
 
         {state.catalog.length > 0 && filteredMenu.length === 0 ? (
           <A11yText style={{ marginBottom: 12 }}>
-            {searchText.trim() ? `Tidak ada menu yang cocok dengan "${searchText.trim()}".` : 'Tidak ada menu di filter ini.'}
+            {searchText.trim() ? `Tidak ada produk yang cocok dengan "${searchText.trim()}".` : 'Tidak ada produk di filter ini.'}
           </A11yText>
         ) : null}
         {filteredMenu.map((item) => {
@@ -202,11 +204,14 @@ export const MenuAndRecipeScreen: React.FC = () => {
               lines: explainItemCost(overhead, cost, item),
             });
           const actions: ItemAction[] = [
-            ...(isReadOnlyViewer ? [] : [{ key: 'ubah', label: 'Ubah menu', onPress: () => openEditor(item) }]),
+            ...(isReadOnlyViewer ? [] : [{ key: 'ubah', label: 'Ubah produk', onPress: () => openEditor(item) }]),
             ...(cost ? [{ key: 'kenapa', label: rugi ? 'Kenapa rugi?' : 'Rincian modal penuh', onPress: openExplain }] : []),
             ...(canRestock ? [{ key: 'belanja', label: 'Catat belanja stok', onPress: () => setRestockItem(item) }] : []),
             ...(produced && !isReadOnlyViewer
               ? [{ key: 'produksi', label: 'Catat produksi', onPress: () => setProductionItem({ kind: 'item' as const, id: item.id }) }]
+              : []),
+            ...(item.kind === 'barang_jadi' && item.finishedStock > 0 && !isReadOnlyViewer
+              ? [{ key: 'rusak', label: 'Catat rusak, tumpah, atau terbuang', onPress: () => setWasteItemId(item.id) }]
               : []),
           ];
           const spoken = [
@@ -275,7 +280,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
         {orphanRecipes.length > 0 ? (
           <>
             <A11yText variant="section" isHeader style={{ marginTop: 12, marginBottom: 6 }}>
-              Resep belum jadi menu
+              Resep belum jadi produk
             </A11yText>
             {orphanRecipes.map((r) => (
               <A11yCard key={r.id}>
@@ -287,8 +292,8 @@ export const MenuAndRecipeScreen: React.FC = () => {
                   <A11yButton
                     compact
                     variant="outline"
-                    label="Jadikan Menu"
-                    accessibilityLabel={`Jadikan ${r.title} menu jual`}
+                    label="Jadikan Produk"
+                    accessibilityLabel={`Jadikan ${r.title} produk jual`}
                     onPress={() => openEditor(null, r)}
                     style={{ marginTop: 8, alignSelf: 'flex-start' }}
                   />
@@ -301,6 +306,11 @@ export const MenuAndRecipeScreen: React.FC = () => {
 
       <RestockGoodSheet item={restockItem} onClose={() => setRestockItem(null)} />
       <ProductionSheet visible={Boolean(productionItem)} initial={productionItem} onClose={() => setProductionItem(null)} />
+      <WasteSheet
+        visible={Boolean(wasteItemId)}
+        initialKey={wasteItemId ? `item:${wasteItemId}` : undefined}
+        onClose={() => setWasteItemId(null)}
+      />
       <CostExplainSheet
         title={explain?.title ?? null}
         lines={explain?.lines ?? []}

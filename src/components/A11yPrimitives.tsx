@@ -13,6 +13,7 @@ import React, {
 import {
   Keyboard,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -32,6 +33,8 @@ import {
   NativeTextFieldHandle,
 } from '../../modules/native-text-field';
 import { FONT, getScaleMultiplier, getThemePalette, ThemePalette } from '../theme/themeTokens';
+import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-react-native';
+import { NoticeMessage, redeliverNotice, registerNoticeListener } from '../services/a11yFeedback';
 
 export function useAccessibleTheme(): {
   palette: ThemePalette;
@@ -511,6 +514,8 @@ export const A11ySheetBackdrop: React.FC<{
   return (
     <KeyboardAvoidingView behavior="padding" style={[styles.sheetBackdrop, { backgroundColor: palette.scrim }, style]}>
       <A11yForm>{children}</A11yForm>
+      {/* Lembar (Modal) tampil di atas kotak pesan utama, jadi tiap lembar punya kotak pesannya sendiri. */}
+      <NoticeHost />
     </KeyboardAvoidingView>
   );
 };
@@ -768,4 +773,99 @@ const choiceStyles = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', borderRadius: 4, paddingHorizontal: 12, paddingVertical: 8 },
   dot: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, marginRight: 10, alignItems: 'center', justifyContent: 'center' },
   dotInner: { width: 12, height: 12, borderRadius: 6 },
+});
+
+/** Lama pesan tampil sebelum hilang sendiri. Pesan gagal tidak hilang sendiri. */
+const NOTICE_AUTO_HIDE_MS = 5000;
+
+/**
+ * Kotak pesan hasil tindakan di bagian bawah layar, untuk pengguna awas. Satu di akar aplikasi, dan
+ * satu di setiap lembar yang terbuka; pesan tampil di kotak paling atas.
+ * Pembaca layar sudah mendengar pesannya lewat notify(), jadi kotak ini bukan live region
+ * di Android (supaya tidak dibaca dua kali), tapi tetap bisa difokus untuk dibaca ulang.
+ */
+export const NoticeHost: React.FC<{ bottomOffset?: number }> = ({ bottomOffset = 0 }) => {
+  const { palette, scale, fontRegular } = useAccessibleTheme();
+  const [notice, setNotice] = useState<NoticeMessage | null>(null);
+  const current = useRef<NoticeMessage | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const show = (n: NoticeMessage | null) => {
+      current.current = n;
+      setNotice(n);
+    };
+    const unregister = registerNoticeListener((n) => {
+      show(n);
+      if (timer.current) clearTimeout(timer.current);
+      if (n.tone !== 'error' && !n.sticky) {
+        timer.current = setTimeout(() => {
+          if (current.current?.id === n.id) show(null);
+        }, NOTICE_AUTO_HIDE_MS);
+      }
+    });
+    return () => {
+      unregister();
+      if (timer.current) clearTimeout(timer.current);
+      // Pesan yang masih tampil pindah ke layar di bawahnya, supaya tidak hilang bersama lembar.
+      // Ini juga menangkap pesan berhasil yang dikirim tepat saat lembar ditutup.
+      const n = current.current;
+      if (n) redeliverNotice(n);
+    };
+  }, []);
+
+  if (!notice) return null;
+
+  const tone = {
+    info: { bg: palette.bgSurface, border: palette.borderStrong, fg: palette.textPrimary, Icon: Info },
+    success: { bg: palette.successBg, border: palette.successBorder, fg: palette.successText, Icon: CircleCheck },
+    warning: { bg: palette.warnBg, border: palette.warnBorder, fg: palette.warnText, Icon: TriangleAlert },
+    error: { bg: palette.dangerBg, border: palette.dangerBorder, fg: palette.dangerText, Icon: CircleAlert },
+  }[notice.tone];
+  const prefix = { info: '', success: 'Berhasil: ', warning: 'Perhatian: ', error: 'Gagal: ' }[notice.tone];
+
+  return (
+    <View pointerEvents="box-none" style={[noticeStyles.wrap, { bottom: bottomOffset + 8 }]}>
+      <View
+        accessibilityLiveRegion={Platform.OS === 'web' ? 'polite' : 'none'}
+        style={[noticeStyles.box, { backgroundColor: tone.bg, borderColor: tone.border }]}
+      >
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+          <tone.Icon size={Math.round(24 * scale)} color={tone.fg} />
+        </View>
+        <Text
+          style={{ flex: 1, marginHorizontal: 10, color: tone.fg, fontFamily: fontRegular, fontSize: Math.round(17 * scale), lineHeight: Math.round(24 * scale) }}
+        >
+          {/* Awalan kata supaya status tidak hanya ditandai warna */}
+          {prefix}
+          {notice.message}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Tutup pesan"
+          onPress={() => {
+            current.current = null;
+            setNotice(null);
+          }}
+          hitSlop={8}
+          style={noticeStyles.close}
+        ><A11yGroup>
+          <X size={Math.round(22 * scale)} color={tone.fg} />
+        </A11yGroup></Pressable>
+      </View>
+    </View>
+  );
+};
+
+const noticeStyles = StyleSheet.create({
+  wrap: { position: 'absolute', left: 12, right: 12 },
+  box: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderRadius: 4,
+    paddingLeft: 12,
+    paddingVertical: 8,
+  },
+  close: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
 });

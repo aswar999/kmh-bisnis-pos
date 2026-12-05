@@ -54,6 +54,13 @@ test('angka desimal gaya Indonesia dibaca benar', () => {
   assert.equal(parseDecimalInput('1,5'), 1.5);
   assert.equal(parseDecimalInput('1.5'), 1.5);
   assert.equal(parseDecimalInput('1.250,5'), 1250.5);
+  // Titik ribuan tanpa koma: "5.000" lima ribu, bukan lima
+  assert.equal(parseDecimalInput('5.000'), 5000);
+  assert.equal(parseDecimalInput('1.500.000'), 1_500_000);
+  assert.equal(parseDecimalInput('Rp 25.000'), 25_000);
+  assert.equal(parseDecimalInput('2.500'), 2500);
+  assert.equal(parseDecimalInput('0.25'), 0.25);
+  assert.equal(parseDecimalInput('12.50'), 12.5);
   assert.equal(parseDecimalInput(''), 0);
   assert.equal(parseDecimalInput('abc'), 0);
 });
@@ -91,4 +98,12 @@ test('sisa sewa dibayar di muka tercatat sebagai aset', () => {
   // Beban + sisa selalu sama dengan uang yang dibayar
   const at = '2026-04-15T00:00:00.000Z';
   assert.equal(expenseInPeriod(sewa(12), undefined, at) + prepaidRemaining(sewa(12), at), 12_000_000);
+});
+
+import { formatRpLisan } from '../src/utils/formatters';
+
+test('angka sangat besar dibacakan dengan miliar dan triliun', () => {
+  assert.equal(formatRpLisan(1_250_000_000), '1 miliar 250 juta rupiah');
+  assert.equal(formatRpLisan(12_000_000_000_000), '12 triliun rupiah');
+  assert.equal(formatRpLisan(48_500), '48 ribu 500 rupiah');
 });
