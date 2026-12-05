@@ -6,12 +6,30 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
 
 ### Setelah uji persona selesai
 
-1. **Satuan stok bertingkat.** Ditemukan Aswar saat mencoba di HP, 5 Desember 2026.
-   - Stok ditampilkan dalam satuan yang mudah dibaca: "2,35 kg", atau "3 karton, 2 pak, dan 5 botol".
-   - Setiap kolom jumlah punya pilihan satuan: hitung ulang stok, pindah stok, batas menipis, sisa barang, produksi, saldo awal, dan resep.
-   - Satuan bertingkat diatur per bahan, misalnya botol, pak isi 6, dan karton isi 4 pak. Belanja bisa di tingkat mana pun.
-   - gram dan kg, serta ml dan liter, dikenali otomatis.
-   - Data tetap disimpan dalam satuan terkecil, jadi data lama dan laporan tidak berubah.
+1. **Satuan stok bertingkat.** Ditemukan Aswar saat mencoba di HP, 5 Desember 2026. Rancangan ini disusun dari riset aplikasi sejenis, yang ringkasannya ada di docs/riset/satuan-stok.md.
+   - **Satu satuan dasar per bahan,** dipakai untuk menyimpan stok dan resep. Data lama dan laporan tidak berubah. Cara memilihnya bisa dijelaskan dalam satu kalimat: pilih satuan yang paling sering dipakai untuk menghitung sisa barang.
+   - **Satuan baku dikenali otomatis:** gram, ons (100 gram), dan kg; ml dan liter. Kuintal dan ton dikenali bila diketik, tetapi tidak muncul di daftar pilihan utama supaya daftarnya pendek untuk pembaca layar.
+   - **Kemasan diatur per bahan,** misalnya botol, pak isi 6, dan dus isi 4 pak, atau karung isi 50 kg. Ditanyakan sekali saat pertama belanja dalam kemasan itu, lalu diingat. Paling banyak tiga tingkat kemasan. Kemasan yang sama dengan isi berbeda diberi nama berbeda, misalnya "karung 25 kg".
+   - **Satuan hitungan tanpa berat,** misalnya ikat, ekor, dan butir, untuk barang yang tidak perlu ditimbang.
+   - **Jembatan berat ke hitungan ditanyakan dalam bahasa pedagang:** "1 kilo tadi dapat berapa butir?", bukan "1 butir berapa gram?".
+     - Telur dan ayam: satuan dasar butir, ekor, atau potong. Jumlahnya ditanyakan setiap kali belanja per kilo, dengan jawaban belanja terakhir sebagai saran.
+     - Bawang dan cabai: stok tetap per berat (ons atau kg). Resep boleh memakai siung atau biji dengan satu angka perkiraan per ons, ditandai sebagai perkiraan.
+     - Ayam per ekor yang dipotong: "1 ekor jadi 8 potong", hitungan ke hitungan.
+     - Belum terbukti di aplikasi lain. Sebelum dibuat, tanyakan dulu ke beberapa pengguna bagaimana mereka biasa menghitung telur, bawang, dan cabai.
+   - **Stok ditampilkan dalam satuan yang mudah dibaca,** termasuk campuran: "1,97 kg", "2 dus dan 5 botol", "1 karung dan 12,5 kg". Desimal paling banyak dua angka. Untuk TalkBack, satuan dibacakan dengan kata lengkap, misalnya "kilogram" dan "mililiter".
+   - **Setiap kolom jumlah punya pilihan satuan:** belanja, hitung ulang stok, pindah stok, batas menipis, sisa barang, produksi, saldo awal, dan resep. Hitung ulang stok menerima beberapa tingkat dalam satu baris, misalnya "2 karung dan 10 kilo".
+   - **Kalimat pratinjau dibacakan sebelum disimpan,** misalnya "1 karung berisi 50 kilogram. Harga per kilogram Rp12.400."
+   - **Peringatan salah satuan:** bila harga per satuan jauh berbeda dari belanja sebelumnya, PeKa bertanya apakah satuannya sudah benar.
+   - **Bahan tanpa konversi tidak boleh diam-diam bermodal nol.** PeKa memberi tahu dan menawarkan mengisi angkanya saat itu juga.
+   - **Konversi boleh diubah setelah ada transaksi,** dengan penjelasan apakah berlaku mulai sekarang saja.
+   - **Angka disimpan dengan presisi cukup** dan dibulatkan hanya saat ditampilkan.
+   - **Uji khusus:** retur, pembatalan, diskon, dan jumlah desimal pada barang berkemasan. Di aplikasi lain bagian inilah yang paling sering bermasalah.
+   - **Bersama satuan jual:**
+     - Setiap produk dan jasa punya satuan jual, misalnya per kg, per meter, per jam, atau per sesi. Jumlah bisa diketik, termasuk desimal, di Kasir. Ini juga menyelesaikan keluhan mengetuk tambah berkali-kali.
+     - Resep jasa dikali jumlahnya, misalnya deterjen 30 ml per kg dikali 2,8 kg.
+     - Laundry punya pilihan berat minimum per layanan. Struk menulis berat nyata dan berat yang ditagih.
+     - Harga jual per kemasan diisi sendiri, misalnya air mineral per botol dan per dus. Hitungan otomatis hanya sebagai saran. Barang bervarian tetap bisa punya harga per kemasan.
+   - **Ditunda:** harga grosir per jumlah (harga turun bila beli banyak), varian durasi untuk pijat dan salon (sementara dibuat sebagai jasa terpisah), dan persentase susut seperti bawang dikupas atau tulang ayam.
 2. **Stok minus diberitahukan.** Menu dari resep tetap boleh dijual walau bahannya habis, karena penjualannya memang terjadi.
    - Kasir mendengar pesan sekali per bahan, misalnya "Bahan susu tercatat habis, nanti periksa stok".
    - Di tab Stok, stok minus ditandai "minus, perlu diperiksa", dengan pilihan catat belanja yang terlupa atau hitung ulang stok.
