@@ -78,7 +78,7 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Belanja bisa dalam kemasan apa pun, misalnya dus, karung, atau pak. Kemasan baru cukup diisi sekali saat belanja, misalnya 1 karung berisi 50 kilogram, lalu diingat. Satuan beli yang sudah ada tetap dipakai sebagai kemasan.
 - Sebelum disimpan, PeKa membacakan ringkasannya, misalnya 3 dus sama dengan 72 botol, harga per botol Rp3.500.
 - Bila harga per satuan jauh berbeda dari biasanya, PeKa bertanya apakah satuannya sudah benar.
-- Hitung Ulang Stok, Pindah Stok, dan Batas Menipis bisa diisi dalam satuan mana pun.
+- Hitung Ulang Stok, Pindah Stok, dan Batas Menipis bisa diisi dalam satuan mana pun. Bahan berkemasan dihitung ulang beberapa tingkat sekaligus, misalnya 2 dus dan 5 botol, atau 1 karung dan 12,5 kg, dengan isian awal sesuai stok tercatat.
 - Stok ditampilkan dalam satuan yang mudah dibaca, misalnya 1,97 kg, 2 dus dan 5 botol, atau 1 karung dan 12,5 kg. Pembaca layar membacakan satuannya lengkap, misalnya kilogram dan mililiter.
 - Bahan baru dengan satuan baku sekeluarga, misalnya kg dan gram, tidak perlu diisi angka konversinya.
 - Resep, Catat Produksi, Catat Rusak, dan stok di Saldo Awal juga bisa diisi dalam satuan mana pun. Contohnya resep 0,5 kg tepung, yang disimpan sebagai 500 gram.

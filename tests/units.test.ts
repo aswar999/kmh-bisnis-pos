@@ -74,3 +74,16 @@ test('satuan ukur boleh pecahan di Kasir, satuan hitungan tidak', () => {
   assert.equal(isMeasureUnit('porsi'), false);
   assert.equal(isMeasureUnit('botol'), false);
 });
+
+import { splitIntoPacks } from '../src/utils/units';
+
+test('stok dipecah ke kemasan untuk hitung ulang beberapa tingkat', () => {
+  const r = splitIntoPacks(air, 53);
+  assert.deepEqual(r.packs.map((p) => [p.name, p.count]), [['dus', 2]]);
+  assert.equal(r.rest, 5);
+  const b = splitIntoPacks(beras, 62_500);
+  assert.deepEqual(b.packs.map((p) => [p.name, p.count]), [['karung', 1]]);
+  assert.equal(b.rest, 12_500, 'sisa dalam gram: 12,5 kg');
+  // Dijumlahkan kembali sama dengan stok semula.
+  assert.equal(r.packs.reduce((a, p) => a + p.count * p.factor, 0) + r.rest, 53);
+});

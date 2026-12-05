@@ -212,3 +212,21 @@ export function isMeasureUnit(label: string): boolean {
   const n = cleanUnitName(label).toLowerCase();
   return !!findStd(n) || ['meter', 'm', 'cm', 'm2', 'meter persegi', 'jam', 'menit', 'hari'].includes(n);
 }
+
+/**
+ * Pecah jumlah ke kemasan dari yang terbesar, mis. 53 botol menjadi dus 2 dan sisa 5 botol.
+ * Dipakai hitung ulang stok yang diisi beberapa tingkat dalam satu baris.
+ */
+export function splitIntoPacks(m: UnitSource, baseQty: number): { packs: { name: string; count: number; factor: number }[]; rest: number } {
+  const packs = materialUnits(m)
+    .filter((u) => u.kind === 'kemasan')
+    .sort((a, b) => b.factor - a.factor)
+    .slice(0, 3);
+  let rest = Math.max(0, baseQty);
+  const out = packs.map((p) => {
+    const count = Math.floor(rest / p.factor + 1e-9);
+    rest = round2(rest - count * p.factor);
+    return { name: p.name, count, factor: p.factor };
+  });
+  return { packs: out, rest };
+}

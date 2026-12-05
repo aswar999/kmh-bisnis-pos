@@ -10,7 +10,7 @@ import {
   A11yText,
   useAccessibleTheme, A11yGroup, A11ySwitchRow } from '../components/A11yPrimitives';
 import { NEW_PACK, UnitQtyField } from '../components/UnitQtyField';
-import { baseUnitName, convertQtyText, defaultPurchaseUnit, describeUnit, findUnit, formatQty, materialUnits, priceUnit, standardFactor, toBaseQty, unitChoices } from '../utils/units';
+import { baseUnitName, convertQtyText, defaultPurchaseUnit, describeUnit, findUnit, formatQty, materialUnits, priceUnit, splitIntoPacks, standardFactor, toBaseQty, unitChoices } from '../utils/units';
 import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { describeIntermediate, isIntermediateMaterial, isLowStock, unitCostOfMaterial } from '../utils/bom';
@@ -72,6 +72,8 @@ export const SupplyChainScreen: React.FC = () => {
   const [opnameBoothInput, setOpnameBoothInput] = useState('0');
   const [opnameReasonInput, setOpnameReasonInput] = useState('');
   const [opnameUnit, setOpnameUnit] = useState('');
+  /** Hitung ulang beberapa tingkat dalam satu baris: jumlah per kemasan, per tempat. Sisanya di kolom utama. */
+  const [opnamePacks, setOpnamePacks] = useState<{ basecamp: Record<string, string>; booth: Record<string, string> }>({ basecamp: {}, booth: {} });
 
   // Modal Tambah Bahan Baru & Supplier Baru
   const [newMatOpen, setNewMatOpen] = useState(false);
@@ -189,10 +191,24 @@ export const SupplyChainScreen: React.FC = () => {
 
   const openOpname = (mat: RawMaterial) => {
     setOpnameTarget(mat);
-    setOpnameBaseInput(String(Math.round(mat.stockBasecamp * 10000) / 10000).replace('.', ','));
-    setOpnameBoothInput(String(Math.round(mat.stockBooth * 10000) / 10000).replace('.', ','));
+    // Stok sekarang dipecah ke kemasan, mis. 2 dus dan 5 botol, supaya tinggal dicocokkan dengan hitungan.
+    // Sisa ditulis dalam kg atau liter bila bahannya berat atau cair, mis. 12,5 kg, bukan 12.500 gram.
+    const restUnit = priceUnit(mat).name;
+    const fill = (qty: number) => {
+      const sp = splitIntoPacks(mat, qty);
+      const restBase = String(Math.round(sp.rest * 10000) / 10000).replace('.', ',');
+      return {
+        packs: Object.fromEntries(sp.packs.map((p) => [p.name, p.count ? String(p.count) : ''])),
+        rest: convertQtyText(mat, restBase, baseUnitName(mat), restUnit, parseDecimalInput),
+      };
+    };
+    const gb = fill(mat.stockBasecamp);
+    const tk = fill(mat.stockBooth);
+    setOpnameBaseInput(gb.rest);
+    setOpnameBoothInput(tk.rest);
+    setOpnamePacks({ basecamp: gb.packs, booth: tk.packs });
     setOpnameReasonInput('');
-    setOpnameUnit(baseUnitName(mat));
+    setOpnameUnit(restUnit);
   };
 
   const handleConfirmRestock = async () => {
@@ -313,8 +329,10 @@ export const SupplyChainScreen: React.FC = () => {
 
   const handleConfirmOpname = () => {
     if (!opnameTarget) return;
-    const actualBase = Math.max(0, toBaseQty(opnameTarget, parseDecimalInput(opnameBaseInput) || 0, opnameUnit));
-    const actualBooth = Math.max(0, toBaseQty(opnameTarget, parseDecimalInput(opnameBoothInput) || 0, opnameUnit));
+    const packsTotal = (loc: 'basecamp' | 'booth') =>
+      splitIntoPacks(opnameTarget, 0).packs.reduce((a, p) => a + (parseDecimalInput(opnamePacks[loc][p.name] || '') || 0) * p.factor, 0);
+    const actualBase = Math.max(0, packsTotal('basecamp') + toBaseQty(opnameTarget, parseDecimalInput(opnameBaseInput) || 0, opnameUnit));
+    const actualBooth = Math.max(0, packsTotal('booth') + toBaseQty(opnameTarget, parseDecimalInput(opnameBoothInput) || 0, opnameUnit));
     recordStockOpnameAdjustment(
       opnameTarget.id,
       actualBase,
@@ -869,17 +887,38 @@ export const SupplyChainScreen: React.FC = () => {
                       setOpnameBoothInput((t) => convertQtyText(opnameTarget, t, opnameUnit, u, parseDecimalInput));
                       setOpnameUnit(u);
                     }}
-                    options={unitChoices(opnameTarget, opnameUnit).map((u) => ({ value: u.name, label: u.spoken }))}
+                    // Kemasan sudah punya kolom sendiri; kolom sisa memakai satuan biasa.
+                    options={unitChoices(opnameTarget, opnameUnit)
+                      .filter((u) => !splitIntoPacks(opnameTarget, 0).packs.length || u.kind !== 'kemasan')
+                      .map((u) => ({ value: u.name, label: u.spoken }))}
                   />
                 ) : null}
+                {splitIntoPacks(opnameTarget, 0).packs.map((p) => (
+                  <A11yField
+                    key={`gudang-${p.name}`}
+                    label={`Stok di Gudang, berapa ${p.name}`}
+                    keyboardType="decimal-pad"
+                    value={opnamePacks.basecamp[p.name] || ''}
+                    onChangeText={(v) => setOpnamePacks((prev) => ({ ...prev, basecamp: { ...prev.basecamp, [p.name]: v } }))}
+                  />
+                ))}
                 <A11yField
-                  label={`Stok Sebenarnya di Gudang (dalam ${findUnit(opnameTarget, opnameUnit)?.spoken || opnameUnit})`}
+                  label={`${splitIntoPacks(opnameTarget, 0).packs.length ? 'Ditambah' : 'Stok Sebenarnya di Gudang'} (dalam ${findUnit(opnameTarget, opnameUnit)?.spoken || opnameUnit})`}
                   keyboardType="decimal-pad"
                   value={opnameBaseInput}
                   onChangeText={setOpnameBaseInput}
                 />
+                {splitIntoPacks(opnameTarget, 0).packs.map((p) => (
+                  <A11yField
+                    key={`toko-${p.name}`}
+                    label={`Stok di Toko, berapa ${p.name}`}
+                    keyboardType="decimal-pad"
+                    value={opnamePacks.booth[p.name] || ''}
+                    onChangeText={(v) => setOpnamePacks((prev) => ({ ...prev, booth: { ...prev.booth, [p.name]: v } }))}
+                  />
+                ))}
                 <A11yField
-                  label={`Stok Sebenarnya di Toko (dalam ${findUnit(opnameTarget, opnameUnit)?.spoken || opnameUnit})`}
+                  label={`${splitIntoPacks(opnameTarget, 0).packs.length ? 'Ditambah' : 'Stok Sebenarnya di Toko'} (dalam ${findUnit(opnameTarget, opnameUnit)?.spoken || opnameUnit})`}
                   keyboardType="decimal-pad"
                   value={opnameBoothInput}
                   onChangeText={setOpnameBoothInput}
