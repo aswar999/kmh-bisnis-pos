@@ -34,6 +34,7 @@ import { announceShort, confirmWalletShortfall, notify } from '../services/a11yF
 import { actorName, walletIdOfType } from '../utils/defaults';
 
 const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: string }[] = [
+  { id: 'belanja_harian', act: 'operasi', label: 'Belanja Bahan Harian (pasar, tanpa catat stok)' },
   { id: 'sewa_dan_bazar', act: 'operasi', label: 'Sewa Tempat' },
   { id: 'listrik_internet_air', act: 'operasi', label: 'Listrik, Air, dan Internet' },
   { id: 'gaji_karyawan', act: 'operasi', label: 'Gaji Karyawan' },
@@ -61,6 +62,8 @@ const INCOME_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: strin
 ];
 
 const CATEGORY_HELP: Partial<Record<CashCategory, string>> = {
+  belanja_harian:
+    'Untuk bahan yang langsung habis dipakai dan tidak dicatat stoknya, misalnya belanja pasar tiap pagi. Langsung mengurangi laba hari itu. Bila stok bahannya dicatat di tab Stok, catat belanjanya di sana supaya stok bertambah.',
   perbaikan_alat:
     'Servis atau ganti suku cadang alat yang sudah ada, misalnya kabel sealer putus atau servis mesin kopi. Mengurangi laba hari itu. Bila membeli alat baru yang awet lebih dari setahun, pilih Beli Alat Usaha.',
   prive_pemilik: 'Uang usaha yang dipakai untuk keperluan pribadi tidak mengurangi laba, tapi mengurangi modal usaha.',
@@ -157,7 +160,10 @@ export const FinanceAndSakScreen: React.FC = () => {
 
   // Modal Catat Uang Masuk / Keluar
   const [cashModalDir, setCashModalDir] = useState<'in' | 'out' | null>(null);
-  const [cashCategory, setCashCategory] = useState<CashCategory>('sewa_dan_bazar');
+  const [cashCategory, setCashCategory] = useState<CashCategory>('lainnya');
+  /** Jenis uang keluar harus dipilih sendiri: tanpa pilihan bawaan, supaya bensin tidak tercatat sebagai sewa. */
+  const [catChosen, setCatChosen] = useState(false);
+  const [catErr, setCatErr] = useState('');
   const [cashActivity, setCashActivity] = useState<CashFlowActivity>('operasi');
   const [cashUnitId, setCashUnitId] = useState<string>('all');
   const [cashWalletId, setCashWalletId] = useState<string>(() => walletIdOfType(state.wallets, 'tunai'));
@@ -247,10 +253,13 @@ export const FinanceAndSakScreen: React.FC = () => {
 
   const openCashEntryModal = (dir: 'in' | 'out') => {
     setCashModalDir(dir);
+    setCatErr('');
     if (dir === 'out') {
-      setCashCategory('sewa_dan_bazar');
+      setCashCategory('lainnya');
       setCashActivity('operasi');
+      setCatChosen(false);
     } else {
+      setCatChosen(true);
       setCashCategory('modal_dan_hibah');
       setCashActivity('pendanaan');
     }
@@ -272,6 +281,11 @@ export const FinanceAndSakScreen: React.FC = () => {
 
   const handleSaveCashEntry = async () => {
     if (!cashModalDir) return;
+    if (cashModalDir === 'out' && !catChosen) {
+      setCatErr('Pilih dulu untuk apa uang ini dikeluarkan');
+      notify('Pilih dulu untuk apa uang ini dikeluarkan', 'error');
+      return;
+    }
     const amt = parseInt(cashAmountInput.replace(/\D/g, '') || '0', 10);
     // Tanggal kejadian: kosong = sekarang. Tidak boleh setelah hari ini.
     let occurredAt: string | undefined;
@@ -1150,17 +1164,24 @@ export const FinanceAndSakScreen: React.FC = () => {
             </A11yText>
 
             <A11yText variant="body" bold style={{ marginBottom: 6 }}>
-              Kategori Transaksi:
+              {cashModalDir === 'out' ? 'Untuk apa uang ini dikeluarkan?' : 'Kategori Transaksi:'}
             </A11yText>
+            {catErr ? (
+              <A11yText variant="body" bold color={palette.dangerText} style={{ marginBottom: 6 }}>
+                {catErr}
+              </A11yText>
+            ) : null}
             {(cashModalDir === 'out' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES).map((c) => (
               <A11yButton
                 key={c.id + c.label}
                 compact
                 variant="secondary"
                 role="radio"
-                selected={cashCategory === c.id}
+                selected={catChosen && cashCategory === c.id}
                 label={c.label}
                 onPress={() => {
+                  setCatChosen(true);
+                  setCatErr('');
                   setCashCategory(c.id);
                   setCashActivity(c.act);
                   // Perbaikan alat biasanya sekali saja; pengguna tetap bisa mengubahnya.
@@ -1207,6 +1228,9 @@ export const FinanceAndSakScreen: React.FC = () => {
             </>
             )}
 
+            {/* Usaha dengan satu unit tidak perlu memilih unit: formulir jadi lebih pendek. */}
+            {state.units.length > 1 ? (
+            <>
             <A11yText variant="body" bold style={{ marginTop: 6, marginBottom: 6 }}>
               Unit Usaha Terkait:
             </A11yText>
@@ -1227,6 +1251,8 @@ export const FinanceAndSakScreen: React.FC = () => {
                 />
               ))}
             </View>
+            </>
+            ) : null}
 
             {cashCategory === 'pembelian_alat_aset' ? (
               <>
@@ -1272,7 +1298,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 ]}
               />
             ) : null}
-            {cashModalDir === 'out' && MAYBE_ONE_OFF.includes(cashCategory) ? (
+            {cashModalDir === 'out' && catChosen && MAYBE_ONE_OFF.includes(cashCategory) ? (
               <>
                 <A11yChoice<string>
                   label="Biaya ini rutin atau sekali saja?"
@@ -1290,7 +1316,7 @@ export const FinanceAndSakScreen: React.FC = () => {
                 ) : null}
               </>
             ) : null}
-            {cashModalDir === 'out' && !isOneOff && PREPAYABLE.includes(cashCategory) ? (
+            {cashModalDir === 'out' && catChosen && !isOneOff && PREPAYABLE.includes(cashCategory) ? (
               <A11yChoice<string>
                 label="Dibayar untuk berapa bulan?"
                 horizontal

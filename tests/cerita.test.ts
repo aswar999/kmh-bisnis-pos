@@ -804,3 +804,15 @@ test('penjualan yang lupa dicatat masuk laporan tanggal kejadian, di luar laci s
   assert.equal(computeSakReportFor(u.s, u.saldo(), 'all', day(9), u.now).netRevenue, 0, 'bukan laporan hari ini');
   neracaCocok(u);
 });
+
+test('belanja bahan harian tanpa catat stok mengurangi laba hari itu, bukan biaya lain bulanan', () => {
+  const u = new Usaha('Uji belanja pasar');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
+  u.commit((s) =>
+    applyManualCashEntry(s, { direction: 'out', activity: 'operasi', category: 'belanja_harian', unitId: 'all', walletId: u.wallet('bank'), amount: 150_000, description: 'Belanja pasar', recordedBy: 'Uji' }, u.ctx())
+  );
+  const r = u.laporan();
+  assert.equal(r.operatingExpenses, 150_000);
+  assert.equal(r.netProfit, -150_000);
+  neracaCocok(u);
+});

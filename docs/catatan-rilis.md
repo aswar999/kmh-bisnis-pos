@@ -68,6 +68,12 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Resep, Catat Produksi, Catat Rusak, dan stok di Saldo Awal juga bisa diisi dalam satuan mana pun. Contohnya resep 0,5 kg tepung, yang disimpan sebagai 500 gram.
 - Kemasan bisa diatur dari Pilihan bahan, Atur Kemasan: tambah, ubah isi, atau hapus. Stok tidak berubah, karena kemasan hanya cara menulis jumlah.
 
+### Catat Uang Keluar
+
+- Ada jenis baru Belanja Bahan Harian, untuk belanja pasar yang langsung habis dan tidak dicatat stoknya. Langsung mengurangi laba hari itu.
+- Tidak ada lagi jenis yang terpilih sejak awal. Dulu Sewa Tempat sudah terpilih, sehingga bensin bisa tercatat sebagai sewa. Sekarang PeKa meminta memilih dulu.
+- Pilihan Unit Usaha hanya muncul bila usaha punya lebih dari satu unit, jadi formulirnya lebih pendek.
+
 ### Perbaikan lain
 
 - Kosongkan Keranjang meminta konfirmasi dulu, supaya keranjang tidak hilang karena salah ketuk.

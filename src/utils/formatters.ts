@@ -148,6 +148,7 @@ export function labelKategoriKas(cat: CashCategory): string {
     selisih_kas: 'Selisih Kas Laci',
     prive_pemilik: 'Ambil Uang untuk Pribadi (Prive)',
     kemasan_umum: 'Perlengkapan dan Kemasan Umum',
+    belanja_harian: 'Belanja Bahan Harian',
     perbaikan_alat: 'Perbaikan dan Perawatan Alat',
     pembelian_alat_aset: 'Pembelian Alat Usaha',
     modal_dan_hibah: 'Setoran Modal Pemilik',

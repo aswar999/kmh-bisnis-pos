@@ -339,6 +339,8 @@ export type CashCategory =
   | 'penjualan_kasir'
   | 'pelunasan_piutang'
   | 'belanja_bahan_baku'
+  /** Belanja bahan yang langsung habis dan tidak dicatat stoknya, mis. belanja pasar tiap pagi. Biaya. */
+  | 'belanja_harian'
   | 'sewa_dan_bazar'
   | 'transport_logistik'
   | 'bagi_hasil_anggota'
