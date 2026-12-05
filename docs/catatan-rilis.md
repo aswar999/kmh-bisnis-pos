@@ -142,6 +142,10 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - APK rilis hanya membawa isi untuk prosesor HP, jadi ukurannya kira-kira setengah dari sebelumnya.
 - Rilis kini juga punya APK per jenis prosesor, sekitar 30 MB. Cek Pembaruan otomatis memilih APK yang cocok dengan HP, atau APK universal bila jenis prosesornya tidak diketahui.
 
+### Data contoh
+
+- Keenam usaha contoh berisi fitur baru supaya bisa langsung dicoba: pilihan produk dan permintaan cepat (Kedai Kopi, Laundry, Pijat, Salon, Bengkel), durasi sebagai pilihan (Pijat Tradisional, Facial), harga grosir dan harga per kemasan (Kedai Kopi, Toko Sembako, Bengkel), biaya lain seperti ongkos kirim dan ongkos jalan, jumlah minimal laundry, kemasan bahan, belanja bahan harian yang dibayar uang pribadi, dan satu penjualan yang lupa dicatat.
+
 ### Istilah
 
 - Tab Menu kini bernama Produk, karena PeKa dipakai untuk berbagai usaha, bukan hanya makanan dan minuman.

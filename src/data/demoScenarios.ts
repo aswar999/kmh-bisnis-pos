@@ -2,7 +2,9 @@ import {
   BusinessUnit,
   CashLedgerEntry,
   CatalogMenuItem,
+  ChosenOption,
   FixedAsset,
+  OptionGroup,
   KmhAppState,
   MemberOperator,
   CashierShift,
@@ -249,6 +251,72 @@ function item(
   };
 }
 
+/** Kelompok pilihan untuk data contoh. Pilihan: [nama, tambahan harga, bahan, lama kerja]. */
+function group(
+  id: string,
+  name: string,
+  mode: 'satu' | 'beberapa',
+  options: [string, number, { rawMaterialId: string; amount: number }[]?, number?][]
+): OptionGroup {
+  return {
+    id,
+    name,
+    multi: mode === 'beberapa',
+    required: mode === 'satu',
+    options: options.map(([n, price, materials, minutes], i) => ({
+      id: `${id}-${i + 1}`,
+      name: n,
+      priceDelta: price,
+      ...(materials?.length ? { materials } : {}),
+      ...(minutes ? { durationMinutes: minutes } : {}),
+    })),
+  };
+}
+
+/** Permintaan cepat untuk data contoh: tanpa harga dan bahan. */
+const requests = (...names: string[]): OptionGroup => group('permintaan', 'Permintaan', 'beberapa', names.map((n) => [n, 0]));
+
+/**
+ * Pilihan untuk nota contoh, bergiliran supaya Produk Terlaris dan Pilihan yang Terjual terisi:
+ * kelompok wajib memakai pilihan kedua setiap nota ketiga, tambahan setiap nota kelima, dan
+ * permintaan setiap nota keempat.
+ */
+function demoOptions(cat: CatalogMenuItem | undefined, n: number): ChosenOption[] | undefined {
+  if (!cat?.optionGroups?.length) return undefined;
+  const out: ChosenOption[] = [];
+  cat.optionGroups.forEach((g) => {
+    const pick = (i: number) => {
+      const o = g.options[i];
+      if (o) out.push({ group: g.name, name: o.name, priceDelta: o.priceDelta, ...(o.materials ? { materials: o.materials } : {}) });
+    };
+    if (g.required && !g.multi) pick(n % 3 === 0 && g.options.length > 1 ? 1 : 0);
+    else if (g.id === 'permintaan') {
+      if (n % 4 === 0) pick(n % 8 === 0 ? 1 : 0);
+    } else if (n % 5 === 0) pick(0);
+  });
+  return out.length ? out : undefined;
+}
+
+/** Tambahkan pengaturan fitur baru ke produk yang sudah ada di katalog contoh, lalu produk baru. */
+function patchCatalog(d: Draft, patches: Record<string, Partial<CatalogMenuItem>>, add: CatalogMenuItem[] = []): void {
+  d.catalog = [...d.catalog.map((c) => (patches[c.id] ? { ...c, ...patches[c.id] } : c)), ...add];
+}
+
+/**
+ * Catatan contoh untuk fitur 1.5.1 di semua usaha contoh: belanja bahan harian yang dibayar dengan
+ * uang pribadi (dicatat sebagai setoran modal), dan satu penjualan yang lupa dicatat kemarin.
+ */
+function newFeatureRecords(d: Draft, now: number, unitId: string, shopping: string, amount: number): void {
+  income(d, 'led-uangpribadi-1', at(2, 7, now), 'modal_dan_hibah', 'all', 'wal-tunai', amount, `Uang pribadi untuk belanja ${shopping}`);
+  expense(d, 'led-belanjaharian-1', at(2, 7, now), 'belanja_harian', unitId, 'wal-tunai', amount, `Belanja ${shopping} di pasar`);
+  const dayAgo = now - DAY;
+  const forgotten = d.sales.find((s) => !s.fulfillment && !s.voidedAt && Date.parse(s.createdAt) < dayAgo && Date.parse(s.createdAt) > dayAgo - DAY);
+  if (forgotten) {
+    forgotten.recordedAt = new Date(Date.parse(forgotten.createdAt) + 20 * 3600 * 1000).toISOString();
+    forgotten.notes = [forgotten.notes, 'Lupa dicatat, baru dicatat esok harinya'].filter(Boolean).join('. ');
+  }
+}
+
 /** Membuat satu nota lengkap dengan potongan stok, kas per unit, dan bagi hasil. */
 function sell(
   d: Draft,
@@ -275,7 +343,11 @@ function sell(
   const invoiceNumber = `INV-${date}-${String(seq.n).padStart(3, '0')}`;
   seq.n += 1;
 
-  const priceOf = (l: Line) => (l.staffFree ? 0 : l.unitPrice ?? (d.catalog.find((c) => c.id === l.itemId)?.sellingPrice || 0));
+  // Pilihan contoh (ukuran, tambahan, permintaan) untuk baris yang bukan jatah gratis.
+  const optsOf = lines.map((l) => (l.staffFree || l.unitPrice !== undefined ? undefined : demoOptions(d.catalog.find((c) => c.id === l.itemId), seq.n)));
+  const deltaOf = (i: number) => (optsOf[i] || []).reduce((a, o) => a + o.priceDelta, 0);
+  const priceOf = (l: Line, i = lines.indexOf(l)) =>
+    l.staffFree ? 0 : l.unitPrice ?? (d.catalog.find((c) => c.id === l.itemId)?.sellingPrice || 0) + deltaOf(i);
   const gross = lines.reduce((acc, l) => acc + priceOf(l) * l.qty, 0);
   const discLines = lines.map((l) => ({ catalogItemId: l.itemId, unitPrice: priceOf(l), quantity: l.qty, staffFree: l.staffFree }));
   const promo = payment.discount || payment.preorder || payment.staff ? undefined : pickPromo(d, seq.n, discLines);
@@ -298,7 +370,7 @@ function sell(
       kind: cat.kind,
       unitLabel: cat.unitLabel,
       unitPrice,
-      listPrice: unitPrice < cat.sellingPrice ? cat.sellingPrice : undefined,
+      listPrice: unitPrice < cat.sellingPrice + deltaOf(i) ? cat.sellingPrice + deltaOf(i) : undefined,
       staffFree: l.staffFree || undefined,
       effectiveUnitHpp: hpp.effectiveHpp,
       hppKnown: hpp.hppKnown,
@@ -306,6 +378,7 @@ function sell(
       operatorId: op?.id,
       operatorName: op?.name,
       operatorSharePercent: cat.operatorSharePercent,
+      ...(optsOf[i] ? { options: optsOf[i] } : {}),
       subtotal,
       totalHpp: hpp.hppKnown ? hpp.effectiveHpp * l.qty : 0,
       operatorShareAmount: Math.round((shareBaseAmount(subtotal, lineDiscount, undefined) * cat.operatorSharePercent) / 100),
@@ -368,6 +441,11 @@ function sell(
     }
     const rcp = cat.autoDeductBom ? d.recipes.find((r) => r.id === cat.recipeId) : undefined;
     rcp?.ingredients.forEach((ing) => usage.set(ing.rawMaterialId, (usage.get(ing.rawMaterialId) || 0) + ing.amount * sl.quantity));
+    // Bahan dari pilihan (mis. ukuran besar, extra shot). Di data contoh hanya produk berresep yang punya pilihan berbahan.
+    (sl.options || []).forEach((o) => (o.materials || []).forEach((m) => usage.set(m.rawMaterialId, (usage.get(m.rawMaterialId) || 0) + m.amount * sl.quantity)));
+  });
+  usage.forEach((v, k) => {
+    if (v <= 1e-9) usage.delete(k);
   });
   if (usage.size > 0) {
     // Sama seperti kasir di aplikasi: racikan hasil produksi dipakai dulu, toko dulu lalu gudang,
@@ -1016,7 +1094,7 @@ function buildProduk(now: number): KmhAppState {
 
   d.materials = [
     mat('mat-kopi', 'BHN-01', 'Biji Kopi', U, 'kg (1.000 gram)', 'gram', 1000, 180_000, 3000, 600, { supplierId: 'sup-kopi' }),
-    mat('mat-uht', 'BHN-02', 'Susu UHT', U, 'liter (1.000 ml)', 'ml', 1000, 18_000, 24000, 5000, { supplierId: 'sup-grosir' }),
+    mat('mat-uht', 'BHN-02', 'Susu UHT', U, 'liter (1.000 ml)', 'ml', 1000, 18_000, 24000, 5000, { supplierId: 'sup-grosir', packUnits: [{ name: 'dus', factor: 12_000, contains: 12, containsUnit: 'liter' }] }),
     mat('mat-creamer', 'BHN-03', 'Creamer Bubuk', U, 'kg (1.000 gram)', 'gram', 1000, 60_000, 2000, 400, { supplierId: 'sup-grosir' }),
     mat('mat-aren', 'BHN-04', 'Gula Aren Cair', U, 'liter (1.000 ml)', 'ml', 1000, 40_000, 4000, 800, { supplierId: 'sup-grosir' }),
     mat('mat-es', 'BHN-05', 'Es Batu', U, 'karung (10 kg)', 'gram', 10000, 15_000, 30000, 8000),
@@ -1038,12 +1116,32 @@ function buildProduk(now: number): KmhAppState {
     recipe('rcp-kopsuren-botol', U, 'Kopsuren Botol', d.materials, [['mat-espresso', 40], ['mat-susucreamer', 180], ['mat-aren', 30], ['mat-botol', 1]]),
   ];
   d.catalog = [
-    item('cat-kopsuren', 'KD-01', 'Kopsuren (Kopi Susu Gula Aren)', 'Kopsuren', U, 'racikan_resep', 18_000, 'gelas', { recipeId: 'rcp-kopsuren' }),
+    item('cat-kopsuren', 'KD-01', 'Kopsuren (Kopi Susu Gula Aren)', 'Kopsuren', U, 'racikan_resep', 18_000, 'gelas', {
+      recipeId: 'rcp-kopsuren',
+      optionGroups: [
+        group('ukuran', 'Ukuran', 'satu', [['Sedang', 0], ['Besar', 5_000, [{ rawMaterialId: 'mat-susucreamer', amount: 60 }, { rawMaterialId: 'mat-es', amount: 50 }]]]),
+        group('tambahan', 'Tambahan', 'beberapa', [['Extra shot', 5_000, [{ rawMaterialId: 'mat-espresso', amount: 40 }]], ['Gula aren ekstra', 2_000, [{ rawMaterialId: 'mat-aren', amount: 10 }]]]),
+        requests('Kurang gula', 'Kurang es', 'Tanpa es'),
+      ],
+    }),
     item('cat-americano', 'KD-02', 'Es Americano', 'Americano', U, 'racikan_resep', 15_000, 'gelas', { recipeId: 'rcp-americano' }),
-    item('cat-esteh', 'KD-03', 'Es Teh Manis', 'Es Teh', U, 'racikan_resep', 6_000, 'gelas', { recipeId: 'rcp-esteh' }),
-    item('cat-keripik', 'KD-04', 'Keripik Pisang 100 g', 'Keripik Pisang', U, 'barang_jadi', 12_000, 'bungkus', { hppMode: 'manual', manualHpp: 8_000, finishedStock: 40 }),
+    item('cat-esteh', 'KD-03', 'Es Teh Manis', 'Es Teh', U, 'racikan_resep', 6_000, 'gelas', { recipeId: 'rcp-esteh', optionGroups: [requests('Kurang manis', 'Tanpa es')] }),
+    item('cat-keripik', 'KD-04', 'Keripik Pisang 100 g', 'Keripik Pisang', U, 'barang_jadi', 12_000, 'bungkus', {
+      hppMode: 'manual',
+      manualHpp: 8_000,
+      finishedStock: 40,
+      // Harga grosir: mulai 5 bungkus lebih murah. Bisa dicoba di Kasir.
+      tierPrices: [{ minQty: 5, price: 11_000 }, { minQty: 10, price: 10_000 }],
+    }),
     item('cat-bubuk', 'KD-05', 'Kopi Bubuk 200 g', 'Kopi Bubuk', U, 'barang_jadi', 55_000, 'bungkus', { hppMode: 'manual', manualHpp: 38_000, finishedStock: 12 }),
-    item('cat-botol', 'KD-06', 'Kopsuren Botol 250 ml', 'Kopsuren Botol', U, 'barang_jadi', 25_000, 'botol', { recipeId: 'rcp-kopsuren-botol', autoDeductBom: false, shelfLifeDays: 7 }),
+    item('cat-botol', 'KD-06', 'Kopsuren Botol 250 ml', 'Kopsuren Botol', U, 'barang_jadi', 25_000, 'botol', {
+      recipeId: 'rcp-kopsuren-botol',
+      autoDeductBom: false,
+      shelfLifeDays: 7,
+      // Harga per kemasan: pak isi 6 lebih murah dari 6 botol satuan.
+      sellPacks: [{ name: 'pak', contains: 6, price: 135_000 }],
+    }),
+    item('cat-ongkir', 'KD-07', 'Ongkos Kirim', 'Ongkir', U, 'jasa_layanan', 5_000, 'kali', { feeItem: true }),
   ];
   d.fixedAssets = [
     { id: 'ast-mesin', name: 'Mesin Espresso dan Grinder', unitId: U, purchasedAt: past(120, now), cost: 6_000_000, usefulLifeMonths: 48 },
@@ -1121,6 +1219,7 @@ function buildProduk(now: number): KmhAppState {
     });
     depositCash(sim, day, 300_000);
   }
+  newFeatureRecords(d, now, U, 'es batu dan gula', 85000);
   return finish(d, now, 'Dina', 300_000, {
     extraMonthly: { lainnya: 100_000 },
     ownerWageMonthly: 3_000_000,
@@ -1150,11 +1249,16 @@ function buildJasa(now: number): KmhAppState {
     recipe('rcp-bedcover', U, 'Cuci Bedcover', d.materials, [['mat-deterjen', 120], ['mat-pewangi', 40], ['mat-plastik', 1]]),
   ];
   d.catalog = [
-    item('cat-ckl', 'LD-01', 'Cuci Kering Lipat', 'Cuci Lipat', U, 'jasa_layanan', 6_000, 'kg', { recipeId: 'rcp-ckl' }),
-    item('cat-cks', 'LD-02', 'Cuci Kering Setrika', 'Cuci Setrika', U, 'jasa_layanan', 8_000, 'kg', { recipeId: 'rcp-cks' }),
+    item('cat-ckl', 'LD-01', 'Cuci Kering Lipat', 'Cuci Lipat', U, 'jasa_layanan', 6_000, 'kg', {
+      recipeId: 'rcp-ckl',
+      minQty: 3,
+      optionGroups: [group('tambahan', 'Tambahan', 'beberapa', [['Pewangi ekstra', 1_000, [{ rawMaterialId: 'mat-pewangi', amount: 10 }]]]), requests('Pisahkan pakaian putih', 'Lipat terpisah per orang')],
+    }),
+    item('cat-cks', 'LD-02', 'Cuci Kering Setrika', 'Cuci Setrika', U, 'jasa_layanan', 8_000, 'kg', { recipeId: 'rcp-cks', minQty: 3, optionGroups: [requests('Pisahkan pakaian putih', 'Gantung, jangan dilipat')] }),
     item('cat-setrika', 'LD-03', 'Setrika Saja', 'Setrika', U, 'jasa_layanan', 5_000, 'kg'),
     item('cat-bedcover', 'LD-04', 'Cuci Bedcover', 'Bedcover', U, 'jasa_layanan', 30_000, 'buah', { recipeId: 'rcp-bedcover' }),
     item('cat-ekspres', 'LD-05', 'Tambahan Ekspres 6 Jam', 'Ekspres', U, 'jasa_layanan', 10_000, 'order'),
+    item('cat-antar', 'LD-06', 'Antar Jemput', 'Antar Jemput', U, 'jasa_layanan', 10_000, 'kali', { feeItem: true }),
   ];
   d.fixedAssets = [
     { id: 'ast-mesincuci', name: 'Mesin Cuci dan Pengering', unitId: U, purchasedAt: past(120, now), cost: 9_600_000, usefulLifeMonths: 60 },
@@ -1206,6 +1310,7 @@ function buildJasa(now: number): KmhAppState {
     collectDebts(sim, day, 2);
     depositCash(sim, day, 200_000);
   }
+  newFeatureRecords(d, now, U, 'pewangi dan plastik', 60000);
   return finish(d, now, 'Rudi', 150_000, {
     extraMonthly: { lainnya: 150_000 },
     ownerWageMonthly: 2_500_000,
@@ -1257,7 +1362,22 @@ function buildCampuran(now: number): KmhAppState {
   d.catalog = [
     item('cat-pijat30', 'PJ-01', 'Pijat Kebugaran 30 Menit', 'Pijat 30', J, 'jasa_layanan', 50_000, 'sesi', { durationMinutes: 30, recipeId: 'rcp-pijat30', operatorSharePercent: 50 }),
     item('cat-pijat60', 'PJ-02', 'Pijat Kebugaran 60 Menit', 'Pijat 60', J, 'jasa_layanan', 90_000, 'sesi', { durationMinutes: 60, recipeId: 'rcp-pijat60', operatorSharePercent: 50 }),
-    item('cat-refleksi', 'PJ-03', 'Refleksi Kaki 30 Menit', 'Refleksi', J, 'jasa_layanan', 45_000, 'sesi', { durationMinutes: 30, operatorSharePercent: 50 }),
+    item('cat-refleksi', 'PJ-03', 'Refleksi Kaki 30 Menit', 'Refleksi', J, 'jasa_layanan', 45_000, 'sesi', {
+      durationMinutes: 30,
+      operatorSharePercent: 50,
+      optionGroups: [requests('Tekanan lembut', 'Tekanan kuat')],
+    }),
+    // Satu jasa dengan pilihan durasi: harga, minyak, dan lama kerja mengikuti pilihannya.
+    item('cat-tradisional', 'PJ-04', 'Pijat Tradisional', 'Pijat Tradisional', J, 'jasa_layanan', 100_000, 'sesi', {
+      durationMinutes: 60,
+      recipeId: 'rcp-pijat60',
+      operatorSharePercent: 50,
+      optionGroups: [
+        group('durasi', 'Durasi', 'satu', [['60 menit', 0, undefined, 60], ['90 menit', 40_000, [{ rawMaterialId: 'mat-minyak', amount: 15 }], 90]]),
+        requests('Tekanan lembut', 'Tekanan kuat'),
+      ],
+    }),
+    item('cat-panggilan', 'PJ-05', 'Ongkos Jalan Panggilan', 'Ongkos Jalan', J, 'jasa_layanan', 20_000, 'kali', { feeItem: true, operatorSharePercent: 100 }),
     item('cat-jamu', 'HB-01', 'Jamu Kunyit Asam 250 ml', 'Jamu', P, 'racikan_resep', 10_000, 'botol', { recipeId: 'rcp-jamu' }),
     item('cat-minyakbotol', 'HB-02', 'Minyak Urut Botol 60 ml', 'Minyak Urut', P, 'barang_jadi', 25_000, 'botol', { hppMode: 'manual', manualHpp: 13_000, finishedStock: 30 }),
     item('cat-koyo', 'HB-03', 'Koyo Herbal isi 10', 'Koyo', P, 'barang_jadi', 15_000, 'pak', { hppMode: 'manual', manualHpp: 9_000, finishedStock: 30 }),
@@ -1307,7 +1427,7 @@ function buildCampuran(now: number): KmhAppState {
     staffTake(sim, day, 12, staffs[day % 3], [{ itemId: 'cat-jamu', qty: 1, staffFree: true }], 'Bu Wati');
     restock(sim, day, 'Bu Wati');
     hoursOfDay(sim, dailyCount(sim, day, 6, 1.4), 9, 20).forEach((hm) => {
-      const cart: Line[] = [{ itemId: weighted(sim.r, [['cat-pijat60', 35], ['cat-pijat30', 35], ['cat-refleksi', 30]]), qty: 1, operatorId: choose(sim.r, therapists) }];
+      const cart: Line[] = [{ itemId: weighted(sim.r, [['cat-pijat60', 30], ['cat-pijat30', 30], ['cat-refleksi', 25], ['cat-tradisional', 15]]), qty: 1, operatorId: choose(sim.r, therapists) }];
       if (sim.r() < 0.3) {
         const h = herbal();
         if (inStock(d, h.itemId, h.qty, cart)) cart.push(h);
@@ -1321,6 +1441,7 @@ function buildCampuran(now: number): KmhAppState {
     if (day % 7 === 1) payShares(sim, day);
     depositCash(sim, day, 250_000);
   }
+  newFeatureRecords(d, now, d.units[0].id, 'kunyit dan gula merah', 70000);
   return finish(d, now, 'Bu Wati', 200_000, {
     extraMonthly: { lainnya: 100_000 },
     ownerWageMonthly: 2_500_000,
@@ -1371,6 +1492,17 @@ function buildProdukBesar(now: number): KmhAppState {
     bj('cat-miD', 'GR-04', 'Mi Instan Dus isi 40', 'Mi dus', G, 116_000, 108_000, 60, 'dus'),
     bj('cat-airD', 'GR-05', 'Air Mineral Dus isi 24', 'Air dus', G, 48_000, 40_000, 60, 'dus'),
   ];
+  // Fitur 1.5.1: harga grosir per jumlah, harga per kemasan, dan ongkos antar.
+  patchCatalog(
+    d,
+    {
+      'cat-mi': { tierPrices: [{ minQty: 10, price: 3_300 }], sellPacks: [{ name: 'dus', contains: 40, price: 120_000 }] },
+      'cat-air': { tierPrices: [{ minQty: 12, price: 3_700 }], sellPacks: [{ name: 'dus', contains: 24, price: 85_000 }] },
+      'cat-telur': { tierPrices: [{ minQty: 5, price: 28_000 }] },
+      'cat-sabun': { tierPrices: [{ minQty: 6, price: 4_200 }] },
+    },
+    [item('cat-antar', 'EC-11', 'Ongkos Antar', 'Ongkos antar', R, 'jasa_layanan', 10_000, 'kali', { feeItem: true })]
+  );
   d.fixedAssets = [
     { id: 'ast-pikap', name: 'Mobil Pikap Antar Barang', unitId: G, purchasedAt: past(400, now), cost: 135_000_000, usefulLifeMonths: 96 },
     { id: 'ast-kulkas', name: 'Kulkas Pajang Minuman', unitId: R, purchasedAt: past(300, now), cost: 7_500_000, usefulLifeMonths: 60 },
@@ -1454,6 +1586,7 @@ function buildProdukBesar(now: number): KmhAppState {
     collectDebts(sim, day, 7);
     depositCash(sim, day, 1_000_000);
   }
+  newFeatureRecords(d, now, R, 'kantong plastik dan karet', 50000);
   return finish(d, now, 'Rina', 1_000_000, {
     extraMonthly: { lainnya: 300_000 },
     ownerWageMonthly: 6_000_000,
@@ -1530,6 +1663,16 @@ function buildJasaBesar(now: number): KmhAppState {
     js('cat-wisuda', 'RS-01', 'Rias Wisuda', 'Rias wisuda', W, 350_000, 'orang', 30, 'rcp-rias', 60),
     js('cat-pengantin', 'RS-02', 'Paket Rias Pengantin', 'Rias pengantin', W, 3_500_000, 'paket', 30, 'rcp-rias', 240),
   ];
+  // Fitur 1.5.1: durasi sebagai pilihan, permintaan cepat, dan biaya transport rias.
+  patchCatalog(
+    d,
+    {
+      'cat-facial': { optionGroups: [group('durasi', 'Durasi', 'satu', [['60 menit', 0, undefined, 60], ['90 menit', 60_000, undefined, 90]]), requests('Kulit sensitif', 'Tanpa pijat wajah')] },
+      'cat-potongW': { optionGroups: [group('tambahan', 'Tambahan', 'beberapa', [['Cuci dan blow', 25_000]]), requests('Rapikan poni saja', 'Jangan terlalu pendek')] },
+      'cat-creambath': { optionGroups: [requests('Tekanan lembut', 'Tanpa pijat bahu')] },
+    },
+    [item('cat-transportrias', 'RS-03', 'Transport Rias ke Rumah', 'Transport rias', W, 'jasa_layanan', 150_000, 'kali', { feeItem: true, operatorSharePercent: 50 })]
+  );
   d.fixedAssets = [
     { id: 'ast-kursi', name: 'Kursi Salon dan Wastafel Keramas', unitId: S, purchasedAt: past(365, now), cost: 18_000_000, usefulLifeMonths: 60 },
     { id: 'ast-bed', name: 'Bed Spa dan Alat Steamer Wajah', unitId: K, purchasedAt: past(240, now), cost: 12_500_000, usefulLifeMonths: 60 },
@@ -1596,6 +1739,7 @@ function buildJasaBesar(now: number): KmhAppState {
     if (day % 7 === 1) payShares(sim, day);
     depositCash(sim, day, 500_000);
   }
+  newFeatureRecords(d, now, S, 'handuk kecil dan masker', 120000);
   return finish(d, now, 'Kasir Salon', 300_000, {
     extraMonthly: { lainnya: 400_000 },
     ownerWageMonthly: 5_000_000,
@@ -1662,6 +1806,17 @@ function buildCampuranBesar(now: number): KmhAppState {
     bj('cat-rantai', 'SC-07', 'Rantai dan Gir Set', 'Rantai set', 180_000, 140_000, 25, 'set'),
     bj('cat-lampu', 'SC-08', 'Lampu Depan LED', 'Lampu depan', 35_000, 24_000, 40, 'pcs'),
   ];
+  // Fitur 1.5.1: pilihan oli, permintaan cepat, harga grosir busi, oli per dus, dan jasa panggilan.
+  patchCatalog(
+    d,
+    {
+      'cat-oli': { optionGroups: [group('jenis', 'Jenis Oli', 'satu', [['Oli curah', 0], ['Oli sintetis', 40_000]])] },
+      'cat-ringan': { optionGroups: [requests('Cek rem juga', 'Cuci motor', 'Ditunggu')] },
+      'cat-busi': { tierPrices: [{ minQty: 4, price: 22_500 }] },
+      'cat-olibotol': { sellPacks: [{ name: 'dus', contains: 12, price: 680_000 }] },
+    },
+    [item('cat-panggilanmogok', 'SV-07', 'Jasa Panggilan Motor Mogok', 'Panggilan mogok', V, 'jasa_layanan', 50_000, 'kali', { feeItem: true, operatorSharePercent: 50 })]
+  );
   d.fixedAssets = [
     { id: 'ast-lift', name: 'Lift Motor Hidrolik (3 unit)', unitId: V, purchasedAt: past(120, now), cost: 21_000_000, usefulLifeMonths: 96 },
     { id: 'ast-kompresor', name: 'Kompresor dan Peralatan Bengkel', unitId: V, purchasedAt: past(120, now), cost: 14_000_000, usefulLifeMonths: 60 },
@@ -1731,6 +1886,7 @@ function buildCampuranBesar(now: number): KmhAppState {
     if (day % 7 === 1) payShares(sim, day);
     depositCash(sim, day, 500_000);
   }
+  newFeatureRecords(d, now, V, 'majun dan sabun cuci tangan', 75000);
   return finish(d, now, 'Sari', 400_000, {
     extraMonthly: { lainnya: 250_000 },
     ownerWageMonthly: 5_000_000,
