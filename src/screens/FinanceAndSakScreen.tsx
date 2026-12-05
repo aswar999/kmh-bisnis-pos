@@ -31,7 +31,7 @@ import {
   labelKategoriKas,
 } from '../utils/formatters';
 import { announceShort, confirmWalletShortfall, notify } from '../services/a11yFeedback';
-import { actorName, walletIdOfType } from '../utils/defaults';
+import { actorName, PERSONAL_WALLET, PERSONAL_WALLET_LABEL, walletIdOfType } from '../utils/defaults';
 
 const EXPENSE_CATEGORIES: { id: CashCategory; act: CashFlowActivity; label: string }[] = [
   { id: 'belanja_harian', act: 'operasi', label: 'Belanja Bahan Harian (pasar, tanpa catat stok)' },
@@ -319,7 +319,7 @@ export const FinanceAndSakScreen: React.FC = () => {
         return;
       }
       const desc = cashDescInput.trim() || 'Cicilan pinjaman';
-      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId, recordedBy: actorName(state), occurredAt };
+      const base = { direction: 'out' as const, unitId: cashUnitId, walletId: cashWalletId === PERSONAL_WALLET ? walletIdOfType(state.wallets, 'tunai') : cashWalletId, recordedBy: actorName(state), occurredAt };
       if (amt > 0) addManualCashEntry({ ...base, activity: 'pendanaan', category: 'cicilan_pinjaman', amount: amt, description: `${desc} (pokok)` });
       if (interest > 0) addManualCashEntry({ ...base, activity: 'operasi', category: 'bunga_pinjaman', amount: interest, description: `${desc} (bunga)` });
       setCashModalDir(null);
@@ -331,8 +331,25 @@ export const FinanceAndSakScreen: React.FC = () => {
       notify('Nominal rupiah wajib lebih dari nol', 'error');
       return;
     }
+    // Uang pribadi: dicatat sebagai setoran modal ke laci tunai, lalu biaya dibayar dari sana.
+    const personal = cashModalDir === 'out' && cashActivity === 'operasi' && !unpaidOn && cashWalletId === PERSONAL_WALLET;
+    // Pilihan uang pribadi yang tertinggal di jenis lain (mis. uang masuk) memakai laci tunai.
+    const payWalletId = cashWalletId === PERSONAL_WALLET ? walletIdOfType(state.wallets, 'tunai') : cashWalletId;
+    if (personal) {
+      addManualCashEntry({
+        direction: 'in',
+        activity: 'pendanaan',
+        category: 'modal_dan_hibah',
+        unitId: 'all',
+        walletId: payWalletId,
+        amount: amt,
+        description: `Uang pribadi untuk ${cashDescInput.trim() || labelKategoriKas(cashCategory)}`,
+        recordedBy: actorName(state),
+        occurredAt,
+      });
+    }
     // Biaya yang belum dibayar tidak mengurangi dompet, jadi tidak perlu diperiksa.
-    if (cashModalDir === 'out' && !unpaidOn) {
+    if (cashModalDir === 'out' && !unpaidOn && !personal) {
       const w = state.wallets.find((x) => x.id === cashWalletId);
       if (w && !(await confirmWalletShortfall(w.name, walletBalances[w.id] || 0, amt))) return;
     }
@@ -341,7 +358,7 @@ export const FinanceAndSakScreen: React.FC = () => {
       activity: cashActivity,
       category: cashCategory,
       unitId: cashUnitId,
-      walletId: cashWalletId,
+      walletId: payWalletId,
       amount: amt,
       description: cashDescInput.trim() || labelKategoriKas(cashCategory),
       recordedBy: actorName(state),
@@ -1212,7 +1229,10 @@ export const FinanceAndSakScreen: React.FC = () => {
               Dompet Kas:
             </A11yText>
             <View style={styles.wrapRow}>
-              {state.wallets.map((w) => (
+              {[
+                ...state.wallets.map((w) => ({ id: w.id, name: w.name })),
+                ...(cashModalDir === 'out' && cashActivity === 'operasi' ? [{ id: PERSONAL_WALLET, name: PERSONAL_WALLET_LABEL }] : []),
+              ].map((w) => (
                 <A11yButton
                   key={w.id}
                   compact

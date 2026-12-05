@@ -3,7 +3,7 @@ import { Modal, ScrollView, View } from 'react-native';
 
 import { A11yButton, A11yChoice, A11yField, A11ySheetBackdrop, A11yText, useAccessibleTheme } from './A11yPrimitives';
 import { useKmhStore } from '../context/KmhStoreContext';
-import { notify } from '../services/a11yFeedback';
+import { confirmAction, notify } from '../services/a11yFeedback';
 import { actorName } from '../utils/defaults';
 import { formatAngka, formatRp, parseDecimalInput } from '../utils/formatters';
 import { formatQty } from '../utils/units';
@@ -20,7 +20,9 @@ export const ProductionSheet: React.FC<{ visible: boolean; initial?: Target | nu
   visible ? <ProductionForm key={initial ? `${initial.kind}:${initial.id}` : 'semua'} initial={initial || null} onClose={onClose} /> : null;
 
 const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> = ({ initial, onClose }) => {
-  const { state, recordProduction } = useKmhStore();
+  const { state, recordProduction, makeProducedGood } = useKmhStore();
+  /** Racikan dengan resep yang bisa dijadikan barang yang dibuat lebih dulu. */
+  const mixable = state.catalog.filter((c) => c.active && c.kind === 'racikan_resep' && c.recipeId);
   const { palette } = useAccessibleTheme();
   const targets = useMemo(() => productionTargets(state), [state]);
   const [picked, setPicked] = useState(initial ? `${initial.kind}:${initial.id}` : targets.length === 1 ? `${targets[0].kind}:${targets[0].id}` : '');
@@ -93,7 +95,40 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
                 Belum ada yang bisa diproduksi. Buat dulu bahan olahan di tab Stok, misalnya Susu Cream dari susu UHT dan
                 creamer. Atau isi bahan per satu botol di produk berjenis barang jadi buatan sendiri.
               </A11yText>
-            ) : (
+            ) : null}
+            {mixable.length > 0 ? (
+              <View style={{ marginBottom: 12 }}>
+                <A11yText variant="subheading" isHeader style={{ marginBottom: 6 }}>
+                  Racikan yang ingin dibuat lebih dulu
+                </A11yText>
+                <A11yText variant="caption" style={{ marginBottom: 8 }}>
+                  Racikan dibuat saat dipesan. Bila dibuat lebih dulu lalu disimpan, misalnya kopi botol untuk pesanan, jadikan barang yang
+                  dibuat lebih dulu. Resepnya tetap, dan stoknya bertambah lewat Catat Produksi.
+                </A11yText>
+                {mixable.map((c) => (
+                  <A11yButton
+                    key={c.id}
+                    compact
+                    variant="outline"
+                    label={`Buat ${c.name} Lebih Dulu`}
+                    onPress={async () => {
+                      const ok = await confirmAction(
+                        `Buat ${c.name} lebih dulu?`,
+                        `${c.name} akan punya stok sendiri. Bahan terpotong saat produksi dicatat, bukan saat terjual.`,
+                        'Ya, Ubah',
+                        false
+                      );
+                      if (!ok) return;
+                      makeProducedGood(c.id);
+                      setPicked(`item:${c.id}`);
+                      notify(`${c.name} sekarang dibuat lebih dulu. Isi jumlah yang dibuat.`, 'success');
+                    }}
+                    style={{ marginBottom: 6 }}
+                  />
+                ))}
+              </View>
+            ) : null}
+            {targets.length === 0 ? null : (
               <A11yChoice<string>
                 label="Yang dibuat"
                 value={picked}

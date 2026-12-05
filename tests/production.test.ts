@@ -168,3 +168,20 @@ test('batas simpan tidak punya angka bawaan; yang terakhir diisi diingat', () =>
   const s = applyProduction(kedai(), { kind: 'material', id: 'cream', quantity: 1100, location: 'basecamp', by: 'Uji' }, iso(0), makeId).state;
   assert.equal(shelfStatus(s.stockMutations, { kind: 'material', id: 'cream', shelfLifeDays: get(s, 'cream').shelfLifeDays }, T0 + 30 * DAY), null);
 });
+
+import { applyMakeProducedGood } from '../src/store/ops';
+import { createDemoState } from '../src/data/demoScenarios';
+import { productionTargets as targetsOf } from '../src/utils/production';
+
+test('racikan bisa dijadikan barang yang dibuat lebih dulu, resepnya tetap', () => {
+  const s = createDemoState('campuran');
+  const mix = s.catalog.find((c) => c.kind === 'racikan_resep' && c.recipeId)!;
+  assert.ok(mix, 'ada racikan berresep di data contoh');
+  assert.ok(!targetsOf(s).some((t) => t.id === mix.id));
+  const after = applyMakeProducedGood(s, mix.id);
+  const item = after.catalog.find((c) => c.id === mix.id)!;
+  assert.equal(item.kind, 'barang_jadi');
+  assert.equal(item.recipeId, mix.recipeId);
+  assert.equal(item.autoDeductBom, false);
+  assert.ok(targetsOf(after).some((t) => t.id === mix.id), 'muncul di Catat Produksi');
+});

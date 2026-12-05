@@ -816,3 +816,17 @@ test('belanja bahan harian tanpa catat stok mengurangi laba hari itu, bukan biay
   assert.equal(r.netProfit, -150_000);
   neracaCocok(u);
 });
+
+test('belanja dengan uang pribadi: modal bertambah, saldo laci tidak berubah, neraca cocok', () => {
+  const u = new Usaha('Uji uang pribadi');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
+  const gula = u.bahan({ name: 'Gula', purchaseUnit: 'kg', recipeUnit: 'gram', conversionFactor: 1000, packPrice: 15_000 });
+  const tunai = u.wallet('tunai');
+  const sebelum = u.saldo()[tunai] || 0;
+  u.commit((s) => applyManualCashEntry(s, { direction: 'in', activity: 'pendanaan', category: 'modal_dan_hibah', unitId: 'all', walletId: tunai, amount: 30_000, description: 'Uang pribadi untuk belanja Gula', recordedBy: 'Uji' }, u.ctx()));
+  u.commit((s) => applyRestockMaterial(s, { rawMaterialId: gula, packCount: 2, pricePerPack: 15_000, destination: 'basecamp', paymentMode: 'lunas_kas', walletId: tunai, supplierName: 'Pasar', recordedBy: 'Uji' }, u.ctx()));
+  assert.equal(u.saldo()[tunai] || 0, sebelum);
+  const eq = checkEquity(u.s, u.saldo(), u.now)!;
+  assert.equal(eq.ownerIn, 30_000);
+  neracaCocok(u);
+});

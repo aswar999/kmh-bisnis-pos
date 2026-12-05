@@ -80,6 +80,7 @@ import {
   applyEventShareSettings,
   applyLeftoverWaste,
   applyManualCashEntry,
+  applyMakeProducedGood,
   applyMaterialMinStock,
   applyOpenShift,
   applyOrderSchedule,
@@ -195,6 +196,8 @@ interface KmhContextValue {
   /** Cara menghitung bagi hasil saat ada diskon, untuk nota berikutnya. */
   setDiscountShareBasis: (basis: DiscountShareBasis) => void;
   setBlockSaleWhenOut: (on: boolean) => void;
+  /** Racikan dijadikan barang yang dibuat lebih dulu, supaya bisa dicatat lewat Catat Produksi. */
+  makeProducedGood: (itemId: string) => void;
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
   /** Membatalkan pencairan bagi hasil acara: uangnya dicatat kembali ke dompet asal. */
   cancelEventPayout: (ledgerId: string, recordedBy: string) => void;
@@ -784,6 +787,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const makeProducedGood = useCallback(
+    (itemId: string) => {
+      commitState((prev) => applyMakeProducedGood(prev, itemId), true);
+    },
+    [commitState]
+  );
+
   const deletePromo = useCallback(
     (id: string) => {
       commitState((prev) => applyDeletePromo(prev, id), true);
@@ -931,6 +941,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deletePromo,
       setDiscountShareBasis,
       setBlockSaleWhenOut,
+      makeProducedGood,
       setMaterialMinStock,
       addMaterialPackUnit,
       removeMaterialPackUnit,
@@ -993,6 +1004,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deletePromo,
       setDiscountShareBasis,
       setBlockSaleWhenOut,
+      makeProducedGood,
       setMaterialMinStock,
       addMaterialPackUnit,
       removeMaterialPackUnit,

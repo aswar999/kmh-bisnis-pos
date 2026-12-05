@@ -40,13 +40,13 @@ const KIND_OPTIONS: { id: CatalogItemKind; label: string; hint: string; unit: st
   {
     id: 'racikan_resep',
     label: 'Racikan / Olahan',
-    hint: 'Dibuat dari bahan, mis. minuman, makanan. Stok bahan terpotong otomatis.',
+    hint: 'Dibuat saat dipesan dari bahan, mis. kopi seduh, nasi goreng. Stok bahan terpotong saat terjual.',
     unit: 'porsi',
   },
   {
     id: 'barang_jadi',
     label: 'Produk Jadi',
-    hint: 'Dibeli/dibuat jadi lalu dijual per buah, mis. keripik kemasan, kaos.',
+    hint: 'Punya stok sendiri: dibeli jadi (keripik kemasan, kaos) atau dibuat lebih dulu lalu disimpan (kopi botol, kue). Yang dibuat lebih dulu dicatat lewat Catat Produksi.',
     unit: 'pcs',
   },
   {

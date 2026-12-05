@@ -74,6 +74,13 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Tidak ada lagi jenis yang terpilih sejak awal. Dulu Sewa Tempat sudah terpilih, sehingga bensin bisa tercatat sebagai sewa. Sekarang PeKa meminta memilih dulu.
 - Pilihan Unit Usaha hanya muncul bila usaha punya lebih dari satu unit, jadi formulirnya lebih pendek.
 
+### Pesanan, produksi, dan uang pribadi
+
+- Layar Pesanan punya tombol Buat Pesanan. Kasir terbuka dalam mode pesanan: setiap nota otomatis dicatat sebagai pesanan sampai Selesai Mencatat Pesanan ditekan. Tanggal ambil terakhir dipakai lagi untuk pesanan berikutnya.
+- Racikan yang dibuat lebih dulu, misalnya kopi botol untuk pesanan, bisa dijadikan barang buatan sendiri langsung dari Catat Produksi. Resepnya tetap.
+- Penjelasan jenis produk diperjelas: racikan dibuat saat dipesan, produk jadi punya stok sendiri, termasuk yang dibuat lebih dulu.
+- Belanja dan uang keluar bisa dibayar dengan Uang Pribadi. PeKa mencatatnya sebagai setoran modal, jadi saldo dompet tidak minus dan modal usaha benar.
+
 ### Perbaikan lain
 
 - Kosongkan Keranjang meminta konfirmasi dulu, supaya keranjang tidak hilang karena salah ketuk.

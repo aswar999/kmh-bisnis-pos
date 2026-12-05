@@ -174,3 +174,16 @@ export function applyDeleteMenuItem(prev: KmhAppState, itemId: string): KmhAppSt
     recipes: target.recipeId && !recipeStillUsed ? prev.recipes.filter((r) => r.id !== target.recipeId) : prev.recipes,
   };
 }
+
+/**
+ * Racikan yang ternyata dibuat lebih dulu lalu disimpan (mis. kopi botol untuk PO): dijadikan barang
+ * jadi buatan sendiri. Resepnya tetap; stok bertambah lewat Catat Produksi, bukan dipotong saat terjual.
+ */
+export function applyMakeProducedGood(prev: KmhAppState, itemId: string): KmhAppState {
+  const item = prev.catalog.find((c) => c.id === itemId);
+  if (!item || item.kind !== 'racikan_resep' || !item.recipeId) return prev;
+  return {
+    ...prev,
+    catalog: prev.catalog.map((c) => (c.id !== itemId ? c : { ...c, kind: 'barang_jadi' as const, autoDeductBom: false, finishedStock: 0 })),
+  };
+}

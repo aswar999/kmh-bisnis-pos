@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 
 import { A11yButton, A11yCard, A11yChoice, A11yField, A11ySheetBackdrop, A11yText, useAccessibleTheme } from '../components/A11yPrimitives';
@@ -33,6 +34,7 @@ const DAY_WORDS: Record<DayChoice, string> = { '0': 'hari ini', '1': 'besok', '2
  * ditambah rekap yang perlu dibuat dan bahan yang kurang untuk satu hari.
  */
 export default function PesananScreen() {
+  const router = useRouter();
   const { state, markSaleDelivered, settleCustomerReceivable, voidSale, updateOrderSchedule } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const actionSheet = useActionSheet();
@@ -84,8 +86,14 @@ export default function PesananScreen() {
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
         <A11yText variant="caption" color={palette.textSecondary} style={{ marginBottom: 12 }}>
           Barang atau jasa yang diserahkan nanti. Uang yang sudah masuk dicatat sebagai titipan pelanggan, dan penjualan
-          dihitung saat pesanan diserahkan. Pesanan baru dicatat di Kasir dengan menyalakan Diserahkan Nanti.
+          dihitung saat pesanan diserahkan.
         </A11yText>
+        <A11yButton
+          label="Buat Pesanan"
+          accessibilityHint="Membuka Kasir dalam mode pesanan: setiap nota dicatat sebagai pesanan sampai mode ini dimatikan"
+          onPress={() => router.push({ pathname: '/', params: { pesanan: String(Date.now()) } })}
+          style={{ marginBottom: 12 }}
+        />
 
         <A11yCard>
           <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>

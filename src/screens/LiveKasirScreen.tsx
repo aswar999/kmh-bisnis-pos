@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Modal,
@@ -64,6 +64,14 @@ export const LiveKasirScreen: React.FC = () => {
     addPlannedEvent,
   } = useKmhStore();
   const router = useRouter();
+  // Mode pesanan dari tombol Buat Pesanan di layar Pesanan: setiap nota dicatat sebagai pesanan.
+  const params = useLocalSearchParams<{ pesanan?: string }>();
+  const [orderMode, setOrderMode] = useState(false);
+  const [lastOrderParam, setLastOrderParam] = useState<string | undefined>(undefined);
+  if (params.pesanan && params.pesanan !== lastOrderParam) {
+    setLastOrderParam(params.pesanan);
+    setOrderMode(true);
+  }
   const { palette, scale, fontBold } = useAccessibleTheme();
 
   const [unitFilter, setUnitFilter] = useState<string>('all');
@@ -425,6 +433,7 @@ export const LiveKasirScreen: React.FC = () => {
     setPaidInput('');
     setPaidTouched(false);
     setPaidErr('');
+    if (orderMode) setIsPreorder(true);
     setCheckoutOpen(true);
   };
 
@@ -559,8 +568,7 @@ export const LiveKasirScreen: React.FC = () => {
     setCart([]);
     setIsPreorder(false);
     setOrderPlace('');
-    setDueChoice('1');
-    setDueDateText('');
+    // Tanggal ambil terakhir dipertahankan, supaya pesanan berikutnya cukup memakai tanggal yang sama.
     setDueTimeText('');
     setDeliveryNoteText('');
     setCustomerName('');
@@ -687,6 +695,24 @@ export const LiveKasirScreen: React.FC = () => {
               }}
             />
           </View>
+
+          {orderMode ? (
+            <A11yCard style={{ backgroundColor: palette.warnBg, borderColor: palette.warnBorder }}>
+              <A11yText bold color={palette.warnText}>
+                Mode pesanan: setiap nota dicatat sebagai pesanan yang diserahkan nanti.
+              </A11yText>
+              <A11yButton
+                compact
+                variant="outline"
+                label="Selesai Mencatat Pesanan"
+                onPress={() => {
+                  setOrderMode(false);
+                  notify('Kembali ke penjualan biasa', 'success');
+                }}
+                style={{ marginTop: 8 }}
+              />
+            </A11yCard>
+          ) : null}
 
           {lastRecordedSale ? (
             <View style={[styles.reprintBar, { borderTopColor: palette.border }]}>

@@ -15,7 +15,7 @@ import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { describeIntermediate, isIntermediateMaterial, isLowStock, unitCostOfMaterial } from '../utils/bom';
 import { confirmAction, confirmWalletShortfall, notify } from '../services/a11yFeedback';
-import { actorName, walletIdOfType } from '../utils/defaults';
+import { actorName, PERSONAL_WALLET, PERSONAL_WALLET_LABEL, walletIdOfType } from '../utils/defaults';
 import { MUTATION_LABELS } from '../utils/stockLedger';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
 import { ProductionSheet } from '../components/ProductionSheet';
@@ -35,6 +35,7 @@ export const SupplyChainScreen: React.FC = () => {
     addMaterialPackUnit,
     removeMaterialPackUnit,
     setBlockSaleWhenOut,
+    addManualCashEntry,
   } = useKmhStore();
   const mutPage = usePaged(state.stockMutations);
   const actionSheet = useActionSheet();
@@ -235,9 +236,24 @@ export const SupplyChainScreen: React.FC = () => {
       );
       if (!free) return;
     }
-    if (restockPayMode === 'lunas_kas') {
+    // Uang pribadi: dicatat sebagai setoran modal ke laci tunai, lalu belanja dibayar dari sana.
+    const personal = restockPayMode === 'lunas_kas' && restockWalletId === PERSONAL_WALLET;
+    const payWalletId = personal ? walletIdOfType(state.wallets, 'tunai') : restockWalletId;
+    if (restockPayMode === 'lunas_kas' && !personal) {
       const w = state.wallets.find((x) => x.id === restockWalletId);
       if (w && !(await confirmWalletShortfall(w.name, walletBalances[w.id] || 0, Math.round(count * price)))) return;
+    }
+    if (personal && count * price > 0) {
+      addManualCashEntry({
+        direction: 'in',
+        activity: 'pendanaan',
+        category: 'modal_dan_hibah',
+        unitId: 'all',
+        walletId: payWalletId,
+        amount: Math.round(count * price),
+        description: `Uang pribadi untuk belanja ${restockTarget.name}`,
+        recordedBy: actorName(state),
+      });
     }
     const sup = state.suppliers.find((s) => s.id === restockTarget.supplierId);
     if (restockUnit === NEW_PACK) {
@@ -255,7 +271,7 @@ export const SupplyChainScreen: React.FC = () => {
       pricePerPack: price,
       destination: restockDest,
       paymentMode: restockPayMode,
-      walletId: restockWalletId,
+      walletId: payWalletId,
       supplierName: sup?.name || 'Pemasok Umum',
       fifoNote: restockFifoNote,
       recordedBy: actorName(state),
@@ -703,7 +719,7 @@ export const SupplyChainScreen: React.FC = () => {
 
                 {restockPayMode === 'lunas_kas' ? (
                   <View style={styles.wrapRow}>
-                    {state.wallets.map((w) => (
+                    {[...state.wallets.map((w) => ({ id: w.id, name: w.name })), { id: PERSONAL_WALLET, name: PERSONAL_WALLET_LABEL }].map((w) => (
                       <A11yButton
                         key={w.id}
                         compact

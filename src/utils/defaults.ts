@@ -22,3 +22,7 @@ export const DEFAULT_ACTOR = 'Pengguna';
 export function actorName(state: Pick<KmhAppState, 'shifts'>): string {
   return state.shifts.find((s) => s.status === 'open')?.cashierName?.trim() || DEFAULT_ACTOR;
 }
+
+/** Pilihan dompet "uang pribadi pemilik": belanja dibayar dari kantong sendiri, dicatat sebagai setoran modal. */
+export const PERSONAL_WALLET = '__uang_pribadi__';
+export const PERSONAL_WALLET_LABEL = 'Uang Pribadi (dicatat sebagai setoran modal)';
