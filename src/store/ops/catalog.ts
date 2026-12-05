@@ -1,4 +1,4 @@
-import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, OptionGroup, RecipeSop, SellPack, StockMutation } from '../../types/models';
+import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, OptionGroup, RecipeSop, SellPack, StockMutation, TierPrice } from '../../types/models';
 import { actorName } from '../../utils/defaults';
 import { resolveMenuItemHppAndRecommendation } from '../../utils/formatters';
 import { OpCtx } from './types';
@@ -21,6 +21,7 @@ export interface MenuItemDraft {
   sellPacks?: SellPack[]; // harga jual per kemasan, khusus barang jadi
   optionGroups?: OptionGroup[]; // pilihan produk, mis. permintaan kurang gula
   feeItem?: boolean; // biaya lain, mis. ongkos jalan
+  tierPrices?: TierPrice[]; // harga grosir per jumlah
   staffPrice?: number; // harga tetap untuk karyawan
   staffFreePerShift?: number; // jatah gratis karyawan per shift
 }
@@ -131,6 +132,11 @@ export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemI
       .map((g) => ({ ...g, name: g.name.trim(), options: g.options.filter((o) => o.name.trim()).map((o) => ({ ...o, name: o.name.trim(), priceDelta: 0 })) }))
       .filter((g) => g.name && g.options.length > 0),
     feeItem: draft.feeItem ?? existing?.feeItem ?? undefined,
+    // Harga grosir yang masuk akal saja: mulai lebih dari 1 dan lebih murah dari harga biasa. Urut dari jumlah terkecil.
+    tierPrices: (draft.tierPrices ?? existing?.tierPrices ?? [])
+      .filter((t) => t.minQty > 1 && t.price > 0 && t.price < Math.max(0, Math.round(draft.sellingPrice || 0)))
+      .map((t) => ({ minQty: Math.round(t.minQty * 100) / 100, price: Math.round(t.price) }))
+      .sort((a, b) => a.minQty - b.minQty),
     sellPacks:
       draft.kind === 'barang_jadi'
         ? (draft.sellPacks || []).filter((p) => p.name.trim() && p.contains > 0 && p.price > 0).map((p) => ({ ...p, name: p.name.trim() }))

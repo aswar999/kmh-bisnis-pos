@@ -48,6 +48,11 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
 - Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
+### Harga grosir
+
+- Ubah Produk punya Harga grosir: harga per satuan turun bila beli banyak, misalnya mulai 10 botol Rp3.500 dan mulai 24 botol Rp3.000. Kasir memakainya otomatis dari jumlah produk itu di seluruh keranjang, dan jendela bayar menuliskan harga grosir yang dipakai.
+- Harga grosir tidak berlaku untuk baris per kemasan, harga karyawan, dan jatah gratis, yang punya harga sendiri.
+
 ### Biaya lain dan permintaan cepat
 
 - Jendela bayar punya tombol Tambah Biaya Lain, untuk ongkos jalan, ongkos kirim, atau biaya bungkus. Biaya baru cukup diisi nama, harga, dan apakah uangnya untuk usaha atau dibagi ke petugas, lalu lain kali tinggal dipilih. Biaya lain tercatat sebagai baris sendiri di struk dan laporan, tanpa stok dan tanpa modal, dan tidak muncul di daftar produk Kasir.

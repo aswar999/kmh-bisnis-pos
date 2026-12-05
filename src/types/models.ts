@@ -181,6 +181,11 @@ export interface CatalogMenuItem {
    * dan tanpa bahan (catatan cepat); bentuknya sudah siap untuk ukuran, tambahan, dan durasi.
    */
   optionGroups?: OptionGroup[];
+  /**
+   * Harga grosir: harga per satuan turun bila jumlah beli mencapai batas, mis. mulai 10 botol Rp3.500.
+   * Dihitung dari jumlah produk ini di seluruh keranjang (tidak termasuk baris per kemasan).
+   */
+  tierPrices?: TierPrice[];
   /** Biaya lain, mis. ongkos jalan atau ongkos kirim: jasa tanpa stok, tampil lewat Tambah Biaya Lain, bukan di daftar produk. */
   feeItem?: boolean;
   /** Harga tetap untuk karyawan. Kosong = tidak ada harga karyawan. */
@@ -223,6 +228,13 @@ export interface CartLine {
   packContains?: number;
   /** Pilihan produk yang dipilih kasir, mis. kurang gula. */
   options?: ChosenOption[];
+}
+
+export interface TierPrice {
+  /** Mulai jumlah ini (dalam satuan jual). */
+  minQty: number;
+  /** Harga per satuan untuk jumlah ini ke atas. */
+  price: number;
 }
 
 export interface ProductOption {

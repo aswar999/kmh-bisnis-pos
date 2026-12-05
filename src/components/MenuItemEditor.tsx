@@ -101,6 +101,8 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [packRows, setPackRows] = useState<{ key: string; name: string; contains: string; price: string }[]>([]);
   /** Permintaan cepat, mis. kurang gula: dipilih kasir tanpa mengetik, tanpa mengubah harga. */
   const [requestRows, setRequestRows] = useState<{ key: string; name: string }[]>([]);
+  /** Harga grosir: mulai beli berapa, harga per satuan. */
+  const [tierRows, setTierRows] = useState<{ key: string; minQty: string; price: string }[]>([]);
   const [kind, setKind] = useState<CatalogItemKind>('racikan_resep');
   const [unitId, setUnitId] = useState('');
   const [unitLabel, setUnitLabel] = useState('porsi');
@@ -152,6 +154,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
     setMinQtyText(item?.minQty ? String(item.minQty).replace('.', ',') : '');
     setPackRows((item?.sellPacks || []).map((p) => ({ key: makeUid('pk'), name: p.name, contains: String(p.contains), price: String(p.price) })));
+    setTierRows((item?.tierPrices || []).map((t) => ({ key: makeUid('tier'), minQty: String(t.minQty).replace('.', ','), price: String(t.price) })));
     setRequestRows(
       (item?.optionGroups?.find((g) => g.id === REQUEST_GROUP_ID)?.options || []).map((o) => ({ key: o.id, name: o.name }))
     );
@@ -356,6 +359,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           options: requestRows.filter((r) => r.name.trim()).map((r) => ({ id: r.key, name: r.name.trim(), priceDelta: 0 })),
         },
       ],
+      tierPrices: tierRows.map((r) => ({ minQty: parseDecimalInput(r.minQty), price: parseInt(r.price.replace(/\D/g, '') || '0', 10) })),
       sellPacks: packRows.map((r) => ({ name: r.name, contains: parseDecimalInput(r.contains), price: parseInt(r.price.replace(/\D/g, '') || '0', 10) })),
       staffPrice: parseDecimalInput(staffPriceText) || undefined,
       staffFreePerShift: parseDecimalInput(staffFreeText) || undefined,
@@ -519,6 +523,43 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               variant="secondary"
               label="Tambah Permintaan"
               onPress={() => setRequestRows((prev) => [...prev, { key: makeUid('opt'), name: '' }])}
+            />
+          </A11yCard>
+
+          <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+            <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
+              Harga grosir (opsional)
+            </A11yText>
+            <A11yText variant="caption" style={{ marginBottom: 8 }}>
+              Harga per {unitLabel || 'pcs'} lebih murah bila beli banyak, misalnya mulai 10 {unitLabel || 'pcs'} jadi Rp3.500 per {unitLabel || 'pcs'}.
+              Kasir memakainya otomatis sesuai jumlah di keranjang.
+            </A11yText>
+            {tierRows.map((r, i) => (
+              <View key={r.key} style={{ marginBottom: 8 }}>
+                <A11yField
+                  label={`Mulai beli berapa ${unitLabel || 'pcs'} (harga grosir ${i + 1})`}
+                  keyboardType="decimal-pad"
+                  value={r.minQty}
+                  onChangeText={(v) => setTierRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, minQty: v } : x)))}
+                />
+                <A11yField
+                  label={`Harga per ${unitLabel || 'pcs'} (Rp)`}
+                  keyboardType="number-pad"
+                  value={r.price}
+                  onChangeText={(v) => setTierRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, price: v } : x)))}
+                />
+                <A11yButton
+                  compact
+                  variant="outline"
+                  label={`Hapus Harga Grosir ${i + 1}`}
+                  onPress={() => setTierRows((prev) => prev.filter((x) => x.key !== r.key))}
+                />
+              </View>
+            ))}
+            <A11yButton
+              variant="secondary"
+              label="Tambah Harga Grosir"
+              onPress={() => setTierRows((prev) => [...prev, { key: makeUid('tier'), minQty: '', price: '' }])}
             />
           </A11yCard>
 

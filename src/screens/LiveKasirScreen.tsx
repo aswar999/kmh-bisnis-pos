@@ -29,6 +29,7 @@ import {
 } from '../utils/formatters';
 import { formatQty, isMeasureUnit } from '../utils/units';
 import { FeeSheet } from '../components/FeeSheet';
+import { priceCart } from '../utils/cartPricing';
 import { addOneToCart, applyLineEdit, isPlainLine, keyOf, newLineKey, removeOneFromCart } from '../utils/cartLines';
 import { QtyStepper } from '../components/QtyStepper';
 import { estimatePortions, newShortages, PortionEstimate } from '../utils/ledgerOps';
@@ -191,20 +192,19 @@ export const LiveKasirScreen: React.FC = () => {
     () => cart.reduce((acc, c) => acc + (Number.isInteger(c.quantity) ? c.quantity : 1), 0),
     [cart]
   );
-  const cartSubtotal = useMemo(
-    () => cart.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0),
-    [cart]
-  );
+  // Harga grosir dan harga pilihan dihitung dari katalog di satu tempat (utils/cartPricing.ts).
+  const priced = useMemo(() => priceCart(cart, state.catalog), [cart, state.catalog]);
+  const cartSubtotal = useMemo(() => priced.lines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0), [priced]);
   const cartHasStaffTerms = cart.some((l) => hasStaffTerms(state.catalog.find((c) => c.id === l.catalogItemId)));
   const staffBuyer = staffBuyerId ? state.operators.find((o) => o.id === staffBuyerId) : undefined;
   const staffPricing = useMemo(
     () =>
       staffBuyer && cartHasStaffTerms
-        ? applyStaffPricing(cart, state.catalog, usedFreeAllowance(state.sales, staffBuyer.id, activeShift?.id))
+        ? applyStaffPricing(priced.lines, state.catalog, usedFreeAllowance(state.sales, staffBuyer.id, activeShift?.id))
         : null,
-    [staffBuyer, cartHasStaffTerms, cart, state.catalog, state.sales, activeShift?.id]
+    [staffBuyer, cartHasStaffTerms, priced, state.catalog, state.sales, activeShift?.id]
   );
-  const billLines = staffPricing?.lines ?? cart;
+  const billLines = staffPricing?.lines ?? priced.lines;
   const billSubtotal = billLines.reduce((acc, c) => acc + c.unitPrice * c.quantity, 0);
   const activePromos = useMemo(() => (state.promos || []).filter((p) => p.active), [state.promos]);
   const discountSpec = useMemo((): DiscountSpec | null => {
@@ -1344,6 +1344,15 @@ export const LiveKasirScreen: React.FC = () => {
             </View>
           ) : null}
 
+          {priced.notes.length ? (
+            <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+              {priced.notes.map((t) => (
+                <A11yText key={t} variant="body">
+                  {t}
+                </A11yText>
+              ))}
+            </A11yCard>
+          ) : null}
           <A11yButton
             variant="secondary"
             label="Tambah Biaya Lain"
