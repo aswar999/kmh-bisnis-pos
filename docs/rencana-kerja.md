@@ -34,7 +34,7 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
      - Laundry punya pilihan berat minimum per layanan. Struk menulis berat nyata dan berat yang ditagih.
      - Harga jual per kemasan diisi sendiri, misalnya air mineral per botol dan per dus. Hitungan otomatis hanya sebagai saran. Barang bervarian tetap bisa punya harga per kemasan.
    - **Ditunda:** harga grosir per jumlah (harga turun bila beli banyak), varian durasi untuk pijat dan salon (sementara dibuat sebagai jasa terpisah), dan persentase susut seperti bawang dikupas atau tulang ayam.
-2. **Stok minus diberitahukan.** Menu dari resep tetap boleh dijual walau bahannya habis, karena penjualannya memang terjadi.
+2. **Stok minus diberitahukan.** Selesai 5 Desember 2026 (1.5.1), belum dicoba di HP. Menu dari resep tetap boleh dijual walau bahannya habis, karena penjualannya memang terjadi.
    - Kasir mendengar pesan sekali per bahan, misalnya "Bahan susu tercatat habis, nanti periksa stok".
    - Di tab Stok, stok minus ditandai "minus, perlu diperiksa", dengan pilihan catat belanja yang terlupa atau hitung ulang stok.
    - Stok minus ikut masuk pengingat harian.

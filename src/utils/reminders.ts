@@ -157,7 +157,7 @@ export function planReminders(state: KmhAppState, s: NotificationSettings, now =
       .map((m) => m.name);
     const at = nextAt(s.reminderTime, now);
     if (low.length && at !== null) {
-      push({ key: 'stok', at, title: 'Stok menipis', body: `Stok hampir habis: ${list(low)}. Catat belanja setelah membeli.`, route: '/stok' });
+      push({ key: 'stok', at, title: 'Stok menipis', body: `Stok hampir habis atau minus: ${list(low)}. Catat belanja setelah membeli, atau hitung ulang stok bila minus.`, route: '/stok' });
     }
   }
 

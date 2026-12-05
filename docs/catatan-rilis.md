@@ -48,6 +48,12 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Bahan resep ikut dikali jumlahnya, misalnya deterjen 30 ml per kg untuk cucian 2,5 kg.
 - Barang jadi bisa punya harga per kemasan, misalnya air mineral per botol Rp4.000 dan per dus isi 24 Rp85.000. Atur di Ubah Produk, Harga per kemasan, lalu di Kasir pilih lewat Pilihan, Ketik jumlah. Stok berkurang sesuai isi kemasan.
 
+### Stok habis
+
+- Saat penjualan membuat stok bahan atau barang menjadi minus, Kasir memberi tahu sekali, misalnya Stok susu tercatat habis, nanti periksa stok. Penjualan tetap dicatat.
+- Pemilik bisa memilih Tolak penjualan bila bahan habis di tab Stok. Bawaannya mati.
+- Di tab Stok, stok minus ditandai minus, perlu diperiksa, dan ikut masuk pengingat harian.
+
 ### Satuan bertingkat, tahap pertama
 
 - Satuan baku dikenali otomatis: gram, ons, kilogram, mililiter, dan liter. Bahan bersatuan gram bisa dibelanjakan dalam kilogram tanpa mengisi konversi.

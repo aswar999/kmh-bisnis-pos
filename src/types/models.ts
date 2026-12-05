@@ -517,6 +517,8 @@ export interface KmhAppState {
   openingBalances?: OpeningBalances;
   openingReceivables?: OpeningReceivable[];
   openingDeposits?: OpeningDeposit[];
+  /** Tolak penjualan bila bahan atau barang tercatat habis. Bawaannya mati: penjualan tetap dicatat. */
+  blockSaleWhenOut?: boolean;
   /** Provinsi dan daerah usaha, dipakai Hitung Gaji Karyawan. */
   businessLocation?: { provinceId: string; area: 'kota' | 'desa' };
   /** Isian tim Bagi Hasil Acara yang belum dicatat, per nama acara. */

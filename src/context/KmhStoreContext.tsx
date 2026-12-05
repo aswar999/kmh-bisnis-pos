@@ -194,6 +194,7 @@ interface KmhContextValue {
   deletePromo: (id: string) => void;
   /** Cara menghitung bagi hasil saat ada diskon, untuk nota berikutnya. */
   setDiscountShareBasis: (basis: DiscountShareBasis) => void;
+  setBlockSaleWhenOut: (on: boolean) => void;
   saveEventDraft: (eventName: string, draft: EventDraft | null) => void;
   /** Membatalkan pencairan bagi hasil acara: uangnya dicatat kembali ke dompet asal. */
   cancelEventPayout: (ledgerId: string, recordedBy: string) => void;
@@ -772,6 +773,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const setBlockSaleWhenOut = useCallback(
+    (on: boolean) => {
+      commitState((prev) => ({ ...prev, blockSaleWhenOut: on || undefined }), true);
+    },
+    [commitState]
+  );
+
   const deletePromo = useCallback(
     (id: string) => {
       commitState((prev) => applyDeletePromo(prev, id), true);
@@ -918,6 +926,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       savePromo,
       deletePromo,
       setDiscountShareBasis,
+      setBlockSaleWhenOut,
       setMaterialMinStock,
       addMaterialPackUnit,
       removeMaterialPackUnit,
@@ -979,6 +988,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       savePromo,
       deletePromo,
       setDiscountShareBasis,
+      setBlockSaleWhenOut,
       setMaterialMinStock,
       addMaterialPackUnit,
       removeMaterialPackUnit,

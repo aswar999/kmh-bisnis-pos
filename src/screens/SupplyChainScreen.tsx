@@ -8,7 +8,7 @@ import {
   A11yChoice,
   A11yField,
   A11yText,
-  useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
+  useAccessibleTheme, A11yGroup, A11ySwitchRow } from '../components/A11yPrimitives';
 import { NEW_PACK, UnitQtyField } from '../components/UnitQtyField';
 import { baseUnitName, convertQtyText, defaultPurchaseUnit, describeUnit, findUnit, formatQty, materialUnits, priceUnit, standardFactor, toBaseQty, unitChoices } from '../utils/units';
 import { RawMaterial } from '../types/models';
@@ -34,6 +34,7 @@ export const SupplyChainScreen: React.FC = () => {
     setMaterialMinStock,
     addMaterialPackUnit,
     removeMaterialPackUnit,
+    setBlockSaleWhenOut,
   } = useKmhStore();
   const mutPage = usePaged(state.stockMutations);
   const actionSheet = useActionSheet();
@@ -330,6 +331,16 @@ export const SupplyChainScreen: React.FC = () => {
       keyboardShouldPersistTaps="handled"
     >
 
+      <A11ySwitchRow
+        label="Tolak penjualan bila bahan habis"
+        description="Bawaannya mati: penjualan tetap dicatat walau stok tercatat habis, lalu Kasir memberi tahu supaya stok diperiksa."
+        value={Boolean(state.blockSaleWhenOut)}
+        onValueChange={(on) => {
+          setBlockSaleWhenOut(on);
+          notify(on ? 'Penjualan ditolak bila bahan tercatat habis' : 'Penjualan tetap dicatat walau bahan tercatat habis', 'success');
+        }}
+      />
+
       {/* PERINGATAN REORDER POINT (STOK MENIPIS) */}
       {lowStockMaterials.length > 0 ? (
         <A11yCard
@@ -457,7 +468,7 @@ export const SupplyChainScreen: React.FC = () => {
                 <Pressable
                   accessible
                   accessibilityRole="button"
-                  accessibilityLabel={`${mat.name}, stok ${formatQty(mat, totalQty, { spoken: true })}${isLow ? ', stok menipis' : ''}. Gudang ${formatQty(mat, mat.stockBasecamp, { spoken: true })}, toko ${formatQty(mat, mat.stockBooth, { spoken: true })}`}
+                  accessibilityLabel={`${mat.name}, stok ${formatQty(mat, totalQty, { spoken: true })}${totalQty < 0 ? ', minus, perlu diperiksa' : isLow ? ', stok menipis' : ''}. Gudang ${formatQty(mat, mat.stockBasecamp, { spoken: true })}, toko ${formatQty(mat, mat.stockBooth, { spoken: true })}`}
                   accessibilityHint="Ketuk dua kali untuk mencatat belanja"
                   onPress={() => openRestockModal(mat)}
                   {...actionProps(actionSheet, mat.name, matActions(mat))}
@@ -477,7 +488,7 @@ export const SupplyChainScreen: React.FC = () => {
                 <View style={[styles.stockBox, { backgroundColor: palette.bgElevated }]}>
                   <A11yText variant="body" bold>
                     Total Stok: {formatQty(mat, totalQty)}{' '}
-                    {isLow ? '(stok menipis)' : ''}
+                    {totalQty < 0 ? '(minus, perlu diperiksa)' : isLow ? '(stok menipis)' : ''}
                   </A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
                     Gudang: {formatQty(mat, mat.stockBasecamp)}. Toko atau stan: {formatQty(mat, mat.stockBooth)}

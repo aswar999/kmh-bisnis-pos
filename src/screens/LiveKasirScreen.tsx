@@ -19,7 +19,7 @@ import {
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
 import { eventRunningToday, listPlaces, parseDayInput, placeKind } from '../utils/eventShare';
 import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
-import { CartLine, CatalogMenuItem, PaymentMethod, SaleTransaction } from '../types/models';
+import { CartLine, CatalogMenuItem, PaymentMethod, SaleLineRecord, SaleTransaction } from '../types/models';
 import {
   formatAngka,
   formatRp,
@@ -28,6 +28,8 @@ import {
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
 import { isMeasureUnit } from '../utils/units';
+import { newShortages } from '../utils/ledgerOps';
+
 import { combineDiscounts, computeDiscount, describePromo, DiscountSpec, itemDiscountAmount, specFromPromo } from '../utils/promo';
 import { suggestCashAmounts } from '../utils/cash';
 import { cue } from '../services/sounds';
@@ -45,6 +47,10 @@ import { MenuItemEditor } from '../components/MenuItemEditor';
 import { WasteSheet } from '../components/WasteSheet';
 import { SalesHistorySheet } from '../components/SalesHistorySheet';
 import { DEFAULT_PLACE, walletIdOfType } from '../utils/defaults';
+
+/** Daftar nama pendek untuk pesan: paling banyak tiga, sisanya disebut jumlahnya. */
+const listNames = (names: string[]) =>
+  names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')}, dan ${names.length - 3} lainnya`;
 
 export const LiveKasirScreen: React.FC = () => {
   const {
@@ -498,6 +504,18 @@ export const LiveKasirScreen: React.FC = () => {
         ? poDpWalletId
         : walletIdOfType(state.wallets, 'bank');
 
+    // Stok yang baru menjadi minus karena nota ini: diberitahukan sekali, atau ditolak bila pemilik memilihnya.
+    const saleStockSource = activeShift && saleEventName !== activeShift.eventName ? 'basecamp' : activeShift?.stockSource || 'booth';
+    const shortages = isPreorder ? [] : newShortages(state, billLines as unknown as SaleLineRecord[], saleStockSource);
+    if (shortages.length && state.blockSaleWhenOut) {
+      notify(
+        `Penjualan belum disimpan. Stok ${listNames(shortages)} tercatat habis. Catat belanja dulu, atau matikan pilihan Tolak penjualan bila bahan habis di tab Stok.`,
+        'error'
+      );
+      return;
+    }
+    const shortNote = shortages.length ? ` Stok ${listNames(shortages)} tercatat habis, nanti periksa stok.` : '';
+
     const sale = recordCheckoutSale({
       lines: billLines,
       discountAmount: discountNum,
@@ -515,7 +533,7 @@ export const LiveKasirScreen: React.FC = () => {
       cashierName: activeShift?.cashierName || 'Kasir',
       eventName: saleEventName,
       // Pesanan untuk tempat lain diambil dari stok gudang, bukan stok yang dibawa ke acara.
-      stockSource: activeShift && saleEventName !== activeShift.eventName ? 'basecamp' : activeShift?.stockSource || 'booth',
+      stockSource: saleStockSource,
       isPreorder,
       dueAt,
       dueTime: isPreorder ? cleanDueTime(dueTimeText) || undefined : undefined,
@@ -555,14 +573,14 @@ export const LiveKasirScreen: React.FC = () => {
     } else if (sale.paymentStatus !== 'lunas') {
       // Belum lunas (bayar nanti atau pesanan dengan uang muka): suara Tersimpan, bukan Lunas
       notify(
-        `Transaksi bayar nanti disimpan. Sisa tagihan ${formatRpLisan(sale.remainingDebt)}`,
+        `Transaksi bayar nanti disimpan. Sisa tagihan ${formatRpLisan(sale.remainingDebt)}.${shortNote}`,
         'success',
         'saved'
       );
     } else if (sale.paymentMethod === 'tunai' && sale.changeAmount > 0) {
-      notify(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}`, 'success', 'paid');
+      notify(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}.${shortNote}`, 'success', 'paid');
     } else {
-      notify('Transaksi berhasil disimpan', 'success', 'paid');
+      notify(`Transaksi berhasil disimpan.${shortNote}`, 'success', 'paid');
     }
 
     if (printer.autoPrintOnCheckout) {

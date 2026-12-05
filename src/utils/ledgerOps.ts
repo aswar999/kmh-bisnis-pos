@@ -233,3 +233,21 @@ export function applyMarkDelivered(
     ),
   };
 }
+
+/**
+ * Bahan dan barang jadi yang stoknya baru menjadi minus karena nota ini (sebelumnya belum minus).
+ * Dipakai Kasir untuk memberi tahu sekali per bahan, atau menolak penjualan bila pemilik memilihnya.
+ */
+export function newShortages(prev: KmhAppState, lines: SaleLineRecord[], stockSource: 'booth' | 'basecamp'): string[] {
+  const after = deductStockForSale(prev, lines, stockSource, { saleId: 'cek', invoiceNumber: 'cek', by: '' }, new Date(0).toISOString(), () => 'cek');
+  const out: string[] = [];
+  after.materials.forEach((m) => {
+    const old = prev.materials.find((x) => x.id === m.id);
+    if (old && old.stockBasecamp + old.stockBooth >= 0 && m.stockBasecamp + m.stockBooth < -1e-6) out.push(m.name);
+  });
+  after.catalog.forEach((c) => {
+    const old = prev.catalog.find((x) => x.id === c.id);
+    if (c.kind === 'barang_jadi' && old && old.finishedStock >= 0 && c.finishedStock < -1e-6) out.push(c.name);
+  });
+  return out;
+}

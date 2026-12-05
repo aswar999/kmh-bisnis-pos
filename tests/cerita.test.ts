@@ -769,3 +769,16 @@ test('menjual barang jadi per dus memotong stok sesuai isi dan modalnya benar', 
   assert.equal(u.s.catalog.find((c) => c.id === kopi)!.finishedStock, 8, 'batal mengembalikan 4');
   neracaCocok(u);
 });
+
+import { newShortages } from '../src/utils/ledgerOps';
+
+test('stok yang baru menjadi minus karena nota dikenali sekali', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.hari(2);
+  const sepuluh = [{ ...u.baris(kopi, 10), subtotal: 0, totalHpp: 0, operatorShareAmount: 0 }];
+  assert.deepEqual(newShortages(u.s, sepuluh, 'booth'), ['Kopi susu literan'], 'stok 8, jual 10');
+  const dua = [{ ...u.baris(kopi, 2), subtotal: 0, totalHpp: 0, operatorShareAmount: 0 }];
+  assert.deepEqual(newShortages(u.s, dua, 'booth'), [], 'masih cukup');
+  u.jual([u.baris(kopi, 10)], { paymentMethod: 'tunai' });
+  assert.deepEqual(newShortages(u.s, dua, 'booth'), [], 'sudah minus sebelumnya: tidak diberitahukan lagi');
+});
