@@ -46,7 +46,7 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
 6. **Build GitHub, untuk 1.5.1.** Batas waktu 90 menit dan APK rilis tanpa x86 sudah dipasang di build-android.yml, 5 Desember 2026. Ukuran APK baru dipastikan saat build rilis berikutnya.
    - Batas waktu dinaikkan dari 45 menit. Merakit APK rilis dan Dev Client sekaligus melewati batas itu, sehingga rilis 1.4.0 dan 1.5.0 sempat batal.
    - APK rilis tidak lagi membawa isi untuk prosesor x86 dan x86_64, yang hanya dipakai komputer dan emulator. Ukurannya turun dari 106 MB menjadi sekitar 55 MB. Dev Client tetap membawa x86 untuk emulator.
-   - Nanti: satu APK per jenis prosesor, sekitar 30 MB, dengan pembaruan dalam aplikasi yang memilih APK yang cocok.
+   - Satu APK per jenis prosesor, sekitar 30 MB, dengan pembaruan dalam aplikasi yang memilih APK yang cocok: dipasang 5 Desember 2026 (plugins/withAbiSplits.js dan expo-device). APK universal tetap diterbitkan lebih dulu untuk versi lama. Dev Client perlu dirakit ulang karena expo-device modul native.
 7. **Pindah ke InfiArtt, bersama 1.5.1.** Menunggu Rafli menyiapkan server build. Rinciannya ada di rancangan-sistem-akun.md, bagian Build aplikasi dan repo.
    - Repo kode pindah ke organisasi InfiArtt, lalu dijadikan privat dan memakai server build InfiArtt.
    - APK rilis diletakkan di repo publik terpisah, dan pembaruan dalam aplikasi diarahkan ke sana.

@@ -122,6 +122,7 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 ### Ukuran aplikasi
 
 - APK rilis hanya membawa isi untuk prosesor HP, jadi ukurannya kira-kira setengah dari sebelumnya.
+- Rilis kini juga punya APK per jenis prosesor, sekitar 30 MB. Cek Pembaruan otomatis memilih APK yang cocok dengan HP, atau APK universal bila jenis prosesornya tidak diketahui.
 
 ### Istilah
 
