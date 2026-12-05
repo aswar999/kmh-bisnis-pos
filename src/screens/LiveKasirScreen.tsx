@@ -80,6 +80,9 @@ export const LiveKasirScreen: React.FC = () => {
   const [itemQtyErr, setItemQtyErr] = useState('');
   /** Dijual per kemasan: nama kemasan, kosong = per satuan biasa. */
   const [itemPackDraft, setItemPackDraft] = useState('');
+  /** Penjualan yang lupa dicatat: hari ini, kemarin, atau tanggal lain. */
+  const [saleDay, setSaleDay] = useState<'0' | '1' | 'lain'>('0');
+  const [saleDateText, setSaleDateText] = useState('');
   const [itemDiscValueDraft, setItemDiscValueDraft] = useState<string>('');
   const [itemDiscErr, setItemDiscErr] = useState('');
 
@@ -483,6 +486,15 @@ export const LiveKasirScreen: React.FC = () => {
         return;
       }
     }
+    let occurredAt: string | undefined;
+    if (!isPreorder && saleDay === '1') occurredAt = dueDateFromToday(-1);
+    if (!isPreorder && saleDay === 'lain') {
+      occurredAt = parseDayInput(saleDateText);
+      if (!occurredAt || occurredAt > new Date().toISOString()) {
+        notify('Tanggal penjualan belum sesuai. Tulis tanggal yang sudah lewat, seperti 09-12-2026.', 'error');
+        return;
+      }
+    }
     if (isCashUnderpaid) {
       setPaidErr('Uang tunai diterima kurang dari total tagihan');
       notify('Uang tunai diterima kurang dari total tagihan', 'error');
@@ -538,7 +550,11 @@ export const LiveKasirScreen: React.FC = () => {
       dueAt,
       dueTime: isPreorder ? cleanDueTime(dueTimeText) || undefined : undefined,
       deliveryNote: isPreorder ? deliveryNoteText : undefined,
+      occurredAt,
     });
+    const backdatedNote = occurredAt ? ` Dicatat untuk ${saleDay === '1' ? 'kemarin' : describeDueDay(occurredAt)}.` : '';
+    setSaleDay('0');
+    setSaleDateText('');
 
     setCart([]);
     setIsPreorder(false);
@@ -573,14 +589,14 @@ export const LiveKasirScreen: React.FC = () => {
     } else if (sale.paymentStatus !== 'lunas') {
       // Belum lunas (bayar nanti atau pesanan dengan uang muka): suara Tersimpan, bukan Lunas
       notify(
-        `Transaksi bayar nanti disimpan. Sisa tagihan ${formatRpLisan(sale.remainingDebt)}.${shortNote}`,
+        `Transaksi bayar nanti disimpan. Sisa tagihan ${formatRpLisan(sale.remainingDebt)}.${backdatedNote}${shortNote}`,
         'success',
         'saved'
       );
     } else if (sale.paymentMethod === 'tunai' && sale.changeAmount > 0) {
-      notify(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}.${shortNote}`, 'success', 'paid');
+      notify(`Transaksi berhasil. Kembalian ${formatRpLisan(sale.changeAmount)}.${backdatedNote}${shortNote}`, 'success', 'paid');
     } else {
-      notify(`Transaksi berhasil disimpan.${shortNote}`, 'success', 'paid');
+      notify(`Transaksi berhasil disimpan.${backdatedNote}${shortNote}`, 'success', 'paid');
     }
 
     if (printer.autoPrintOnCheckout) {
@@ -1439,6 +1455,30 @@ export const LiveKasirScreen: React.FC = () => {
               onChangeText={setCustomerPhone}
             />
           )}
+
+          {!isPreorder ? (
+            <>
+              <A11yChoice<'0' | '1' | 'lain'>
+                label="Tanggal penjualan"
+                horizontal
+                value={saleDay}
+                onChange={setSaleDay}
+                options={[
+                  { value: '0', label: 'Hari ini' },
+                  { value: '1', label: 'Kemarin, lupa dicatat' },
+                  { value: 'lain', label: 'Tanggal lain' },
+                ]}
+              />
+              {saleDay === 'lain' ? (
+                <A11yField label="Tanggal penjualan" placeholder="Misal: 09-12-2026" value={saleDateText} onChangeText={setSaleDateText} />
+              ) : null}
+              {saleDay !== '0' ? (
+                <A11yText variant="caption" style={{ marginBottom: 8 }}>
+                  Nota masuk laporan tanggal itu dan tidak dihitung di laci shift sekarang. Waktu pencatatannya tetap disimpan.
+                </A11yText>
+              ) : null}
+            </>
+          ) : null}
 
           <A11yField
             label="Catatan Transaksi (Opsional)"

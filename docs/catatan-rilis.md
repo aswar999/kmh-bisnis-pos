@@ -15,6 +15,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Diskon per produk tidak lagi membuat kembalian palsu saat jendela bayar dibuka.
 - Uang muka lewat QRIS, Transfer, atau Bayar Nanti yang melebihi total ditolak dengan pesan yang jelas, karena kelebihannya tidak bisa dikembalikan dari laci.
 - Setelah pesanan disimpan, PeKa menjelaskan bahwa uangnya dicatat sebagai titipan pelanggan, dan penjualan dihitung saat pesanan diserahkan.
+- Penjualan yang lupa dicatat bisa diberi tanggal kemarin atau tanggal lain di jendela bayar. Nota masuk laporan tanggal itu, tidak dihitung di laci shift sekarang, dan tetap tampil di Riwayat Nota hari ini dengan waktu pencatatannya.
+- Riwayat Nota menampilkan catatan transaksi.
 - Bayar Nanti tidak bisa disimpan tanpa nama pelanggan, supaya jelas siapa yang belum membayar. Pesannya tampil di kolom nama.
 
 ### Keamanan data

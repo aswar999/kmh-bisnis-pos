@@ -243,6 +243,8 @@ export interface DebtInstallment {
 }
 
 export interface SaleTransaction {
+  /** Kapan nota ini benar-benar dicatat, bila tanggal penjualannya diisi mundur (lupa dicatat). */
+  recordedAt?: string;
   id: string;
   invoiceNumber: string;
   createdAt: string;

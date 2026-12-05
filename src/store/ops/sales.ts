@@ -30,6 +30,8 @@ export interface CheckoutPayload {
   dueAt?: string;
   dueTime?: string;
   deliveryNote?: string;
+  /** Penjualan yang lupa dicatat: tanggal kejadiannya, bila lebih awal dari sekarang. */
+  occurredAt?: string;
 }
 
 /** Selisih uang tunai masuk - keluar pada dompet laci (jenis "tunai") sejak waktu tertentu. */
@@ -141,6 +143,22 @@ export function buildCheckoutSale(
         : [],
     syncedToSheets: false,
   };
+}
+
+/**
+ * Menyusun nota beserta waktu pencatatannya. Penjualan yang lupa dicatat (occurredAt lebih awal):
+ * nota, uang, dan stok bertanggal kejadian, waktu pencatatan disimpan di recordedAt, dan nota tidak
+ * masuk shift yang sedang buka karena uangnya tidak masuk laci hari ini.
+ */
+export function prepareCheckout(
+  state: KmhAppState,
+  payload: CheckoutPayload,
+  opts: { recordedNow: string; makeId: (prefix: string) => string; invoiceNumber: string }
+): { sale: SaleTransaction; ctx: OpCtx } {
+  const backdated = payload.occurredAt && payload.occurredAt < opts.recordedNow ? payload.occurredAt : undefined;
+  const ctx = { nowIso: backdated || opts.recordedNow, makeId: opts.makeId };
+  const built = buildCheckoutSale(state, payload, { ...ctx, invoiceNumber: opts.invoiceNumber });
+  return { sale: backdated ? { ...built, shiftId: undefined, recordedAt: opts.recordedNow } : built, ctx };
 }
 
 /** Uang yang benar-benar diterima saat nota dibuat. */

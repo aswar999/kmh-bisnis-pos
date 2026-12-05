@@ -27,6 +27,7 @@ import {
   CheckoutPayload,
   MenuItemDraft,
   netDrawerCashSince,
+  prepareCheckout,
 } from '../src/store/ops';
 import { CartLine, KmhAppState, RawMaterial } from '../src/types/models';
 import { checkEquity, applyOpeningBalances, OpeningPayload } from '../src/utils/openingBalances';
@@ -781,4 +782,25 @@ test('stok yang baru menjadi minus karena nota dikenali sekali', () => {
   assert.deepEqual(newShortages(u.s, dua, 'booth'), [], 'masih cukup');
   u.jual([u.baris(kopi, 10)], { paymentMethod: 'tunai' });
   assert.deepEqual(newShortages(u.s, dua, 'booth'), [], 'sudah minus sebelumnya: tidak diberitahukan lagi');
+});
+
+test('penjualan yang lupa dicatat masuk laporan tanggal kejadian, di luar laci shift', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.hari(3, '09:00');
+  u.commit((s) => applyOpenShift(s, { cashierName: 'Dimas', eventName: 'Toko', openingCash: 0, stockSource: 'booth' }, u.ctx()));
+  const kemarin = new Date(2026, 11, 8, 12).toISOString();
+  const payload: CheckoutPayload = {
+    lines: [u.baris(kopi, 1)], discountAmount: 0, paymentMethod: 'tunai', walletId: u.wallet('tunai'), amountPaid: 45_000,
+    cashierName: 'Dimas', eventName: 'Toko', stockSource: 'booth', occurredAt: kemarin,
+  };
+  const { sale, ctx } = prepareCheckout(u.s, payload, { recordedNow: u.now, makeId: u.makeId, invoiceNumber: 'INV-MUNDUR' });
+  u.commit((s) => applyCheckoutSale(s, sale, payload, ctx));
+  assert.equal(sale.createdAt, kemarin);
+  assert.equal(sale.recordedAt, u.now);
+  assert.equal(sale.shiftId, undefined, 'tidak masuk shift yang sedang buka');
+  assert.equal(u.laci(), 0, 'uang kemarin tidak dihitung di laci shift sekarang');
+  const day = (d: number) => ({ from: new Date(2026, 11, d).toISOString(), to: new Date(2026, 11, d, 23, 59).toISOString() });
+  assert.equal(computeSakReportFor(u.s, u.saldo(), 'all', day(8), u.now).netRevenue, 45_000, 'masuk laporan kemarin');
+  assert.equal(computeSakReportFor(u.s, u.saldo(), 'all', day(9), u.now).netRevenue, 0, 'bukan laporan hari ini');
+  neracaCocok(u);
 });

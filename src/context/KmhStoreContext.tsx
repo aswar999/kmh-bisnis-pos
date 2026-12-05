@@ -98,7 +98,7 @@ import {
   applyUseOpeningDeposit,
   applyVoidSale,
   applyWalletTransfer,
-  buildCheckoutSale,
+  prepareCheckout,
   checkVoidSale,
   placeNameTaken,
 } from '../store/ops';
@@ -415,8 +415,12 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const recordCheckoutSale = useCallback(
     (payload: CheckoutPayload): SaleTransaction => {
-      const ctx = { nowIso: new Date().toISOString(), makeId: makeUid };
-      const newSale = buildCheckoutSale(stateRef.current, payload, { ...ctx, invoiceNumber: nextInvoiceNumber() });
+      // Penjualan yang lupa dicatat diberi tanggal kejadian; lihat prepareCheckout.
+      const { sale: newSale, ctx } = prepareCheckout(stateRef.current, payload, {
+        recordedNow: new Date().toISOString(),
+        makeId: makeUid,
+        invoiceNumber: nextInvoiceNumber(),
+      });
       commitState((prev) => applyCheckoutSale(prev, newSale, payload, ctx), true);
       return newSale;
     },
