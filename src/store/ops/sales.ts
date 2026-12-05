@@ -32,6 +32,8 @@ export interface CheckoutPayload {
   deliveryNote?: string;
   /** Penjualan yang lupa dicatat: tanggal kejadiannya, bila lebih awal dari sekarang. */
   occurredAt?: string;
+  /** Shift acara: bahan hanya dari stok stan, tidak diambil dari gudang. */
+  strictSource?: boolean;
 }
 
 /** Selisih uang tunai masuk - keluar pada dompet laci (jenis "tunai") sejak waktu tertentu. */
@@ -180,7 +182,8 @@ export function applyCheckoutSale(prev: KmhAppState, sale: SaleTransaction, payl
         payload.stockSource,
         { saleId: sale.id, invoiceNumber: sale.invoiceNumber, by: payload.cashierName },
         nowIso,
-        makeId
+        makeId,
+        { strictSource: payload.strictSource }
       );
 
   const updatedLedger = [...prev.cashLedger];

@@ -57,6 +57,10 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Saat penjualan membuat stok bahan atau barang menjadi minus, Kasir memberi tahu sekali, misalnya Stok susu tercatat habis, nanti periksa stok. Penjualan tetap dicatat.
 - Pemilik bisa memilih Tolak penjualan bila bahan habis di tab Stok. Bawaannya mati.
 - Di tab Stok, stok minus ditandai minus, perlu diperiksa, dan ikut masuk pengingat harian.
+- Kartu produk di Kasir menulis perkiraan sisa, misalnya Cukup sekitar 65 gelas, dihitung dari stok bahan dengan cara yang sama seperti pemotongan stok. Bila tinggal sedikit, TalkBack ikut membacakannya bersama bahan yang hampir habis.
+- Saat shift acara dengan stok dari stan, perkiraan dan pemotongan bahan hanya dari stok di stan. Bahan yang habis di stan dicatat minus di stan, tidak diam-diam diambil dari gudang.
+- Stok produk jadi ditulis dengan satuan dan kemasannya, misalnya 2 dus dan 5 botol. Saat acara ditandai semua tempat, karena stok produk jadi belum dipisah per tempat.
+- Produk jadi yang tercatat habis tetap bisa dijual, lalu diberi tahu saat bayar, sama seperti bahan. Penjualan ditolak hanya bila Tolak penjualan bila bahan habis dinyalakan.
 
 ### Satuan bertingkat, tahap pertama
 

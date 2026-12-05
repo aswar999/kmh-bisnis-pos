@@ -39,7 +39,8 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
    - Di tab Stok, stok minus ditandai "minus, perlu diperiksa", dengan pilihan catat belanja yang terlupa atau hitung ulang stok.
    - Stok minus ikut masuk pengingat harian.
    - Ada pilihan pemilik "Tolak penjualan bila bahan habis", yang bawaannya mati.
-3. **Stok barang jadi per tempat.** Contohnya bawa 20 botol ke stan bazar. Saat shift bazar, kasir mendengar sisa stok di stan, dan stok outlet tidak ikut terpotong.
+3. **Stok per tempat, dirancang bersama sistem akun dan sinkron.** Setiap tempat (gudang, outlet, acara) punya stok sendiri untuk bahan dan barang jadi, pindah stok antar tempat, dan setiap shift memotong stok tempatnya. Sementara itu (1.5.1), shift acara memotong bahan hanya dari stan, dan stok barang jadi di Kasir ditandai semua tempat.
+   - Semula: **Stok barang jadi per tempat.** Contohnya bawa 20 botol ke stan bazar. Saat shift bazar, kasir mendengar sisa stok di stan, dan stok outlet tidak ikut terpotong.
 4. **Perbaikan dari laporan uji.** Ringkasan gabungan dan usulan isi 1.5.1 ada di docs/uji/ringkasan-temuan.md. Folder docs/uji belum masuk repo selama repo masih publik, karena berisi kunci jawaban uji.
 5. **Daftar periksa tampilan setiap rilis,** dicoba manusia di HP. Smoke test (typecheck, lint, dan semua tes) sudah berjalan otomatis setiap kali kode dikirim ke GitHub, sejak 5 Desember 2026. Uji dengan penguji Claude di emulator tidak lagi dipakai rutin.
 6. **Build GitHub, untuk 1.5.1.** Batas waktu 90 menit dan APK rilis tanpa x86 sudah dipasang di build-android.yml, 5 Desember 2026. Ukuran APK baru dipastikan saat build rilis berikutnya.

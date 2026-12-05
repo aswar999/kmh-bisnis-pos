@@ -140,7 +140,8 @@ export function deductStockForSale(
   stockSource: 'booth' | 'basecamp',
   ref: { saleId: string; invoiceNumber: string; by: string },
   nowIso: string,
-  makeId: (prefix: string) => string
+  makeId: (prefix: string) => string,
+  opts: { strictSource?: boolean } = {}
 ): Pick<KmhAppState, 'catalog' | 'materials' | 'stockMutations'> & { recipeCost: number } {
   const newMutations: StockMutation[] = [];
   const catalog = prev.catalog.map((cat) => {
@@ -187,6 +188,7 @@ export function deductStockForSale(
     mutationType: 'pakai_kasir_resep',
     note: `Pemakaian resep otomatis Nota ${ref.invoiceNumber}`,
     referenceId: ref.saleId,
+    strictSource: opts.strictSource,
   });
   newMutations.push(...used.mutations);
   const materials = used.materials;
@@ -238,16 +240,59 @@ export function applyMarkDelivered(
  * Bahan dan barang jadi yang stoknya baru menjadi minus karena nota ini (sebelumnya belum minus).
  * Dipakai Kasir untuk memberi tahu sekali per bahan, atau menolak penjualan bila pemilik memilihnya.
  */
-export function newShortages(prev: KmhAppState, lines: SaleLineRecord[], stockSource: 'booth' | 'basecamp'): string[] {
-  const after = deductStockForSale(prev, lines, stockSource, { saleId: 'cek', invoiceNumber: 'cek', by: '' }, new Date(0).toISOString(), () => 'cek');
+export function newShortages(
+  prev: KmhAppState,
+  lines: Pick<SaleLineRecord, 'catalogItemId' | 'quantity' | 'packContains'>[],
+  stockSource: 'booth' | 'basecamp',
+  opts: { strictSource?: boolean } = {}
+): string[] {
+  const after = deductStockForSale(prev, lines, stockSource, { saleId: 'cek', invoiceNumber: 'cek', by: '' }, new Date(0).toISOString(), () => 'cek', opts);
+  // Saat acara hanya stok di stan yang dihitung; selain itu gudang dan toko dijumlah.
+  const level = (m: { stockBasecamp: number; stockBooth: number }) =>
+    opts.strictSource ? (stockSource === 'booth' ? m.stockBooth : m.stockBasecamp) : m.stockBasecamp + m.stockBooth;
   const out: string[] = [];
   after.materials.forEach((m) => {
     const old = prev.materials.find((x) => x.id === m.id);
-    if (old && old.stockBasecamp + old.stockBooth >= 0 && m.stockBasecamp + m.stockBooth < -1e-6) out.push(m.name);
+    if (old && level(old) >= 0 && level(m) < -1e-6) out.push(m.name);
   });
   after.catalog.forEach((c) => {
     const old = prev.catalog.find((x) => x.id === c.id);
     if (c.kind === 'barang_jadi' && old && old.finishedStock >= 0 && c.finishedStock < -1e-6) out.push(c.name);
   });
   return out;
+}
+
+export interface PortionEstimate {
+  /** Perkiraan jumlah yang masih bisa dibuat dari stok bahan. */
+  count: number;
+  /** Bahan yang paling cepat habis. */
+  limiting: string[];
+}
+
+/**
+ * Perkiraan berapa porsi atau sesi produk berresep yang masih bisa dibuat, dengan cara pemotongan
+ * stok yang sama seperti Kasir (racikan yang kosong dipecah ke bahan dasarnya). Kosong bila produk
+ * tidak memotong bahan.
+ */
+export function estimatePortions(
+  prev: KmhAppState,
+  itemId: string,
+  stockSource: 'booth' | 'basecamp',
+  opts: { strictSource?: boolean } = {},
+  max = 9999
+): PortionEstimate | null {
+  const cat = prev.catalog.find((c) => c.id === itemId);
+  if (!cat || cat.kind === 'barang_jadi' || !cat.autoDeductBom || !cat.recipeId) return null;
+  const recipe = prev.recipes.find((r) => r.id === cat.recipeId);
+  if (!recipe || recipe.ingredients.length === 0) return null;
+  const short = (n: number) => newShortages(prev, [{ catalogItemId: itemId, quantity: n }], stockSource, opts);
+  // Bahan yang sudah minus tidak dihitung sebagai pembatas baru; jumlahnya dicari dengan pembagian dua.
+  let lo = 0;
+  let hi = max;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (short(mid).length === 0) lo = mid;
+    else hi = mid - 1;
+  }
+  return { count: lo, limiting: lo >= max ? [] : short(lo + 1) };
 }

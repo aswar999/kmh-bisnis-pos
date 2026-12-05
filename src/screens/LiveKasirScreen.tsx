@@ -19,7 +19,7 @@ import {
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
 import { eventRunningToday, listPlaces, parseDayInput, placeKind } from '../utils/eventShare';
 import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
-import { CartLine, CatalogMenuItem, PaymentMethod, SaleLineRecord, SaleTransaction } from '../types/models';
+import { CartLine, CatalogMenuItem, lineBaseQty, PaymentMethod, SaleLineRecord, SaleTransaction } from '../types/models';
 import {
   formatAngka,
   formatRp,
@@ -27,8 +27,8 @@ import {
   parseDecimalInput,
   resolveMenuItemHppAndRecommendation,
 } from '../utils/formatters';
-import { isMeasureUnit } from '../utils/units';
-import { newShortages } from '../utils/ledgerOps';
+import { formatQty, isMeasureUnit } from '../utils/units';
+import { estimatePortions, newShortages, PortionEstimate } from '../utils/ledgerOps';
 
 import { combineDiscounts, computeDiscount, describePromo, DiscountSpec, itemDiscountAmount, specFromPromo } from '../utils/promo';
 import { suggestCashAmounts } from '../utils/cash';
@@ -248,10 +248,13 @@ export const LiveKasirScreen: React.FC = () => {
     const hppInfo = resolveMenuItemHppAndRecommendation(item, state.recipes, state.materials);
     const defaultOperator = state.operators.find((o) => o.unitId === item.unitId);
 
-    // Produk jadi tidak boleh terjual melebihi stok yang tercatat.
-    if (item.kind === 'barang_jadi') {
-      const inCartQty = cart.find((p) => p.catalogItemId === item.id)?.quantity || 0;
-      if (inCartQty + 1 > item.finishedStock) {
+    // Produk jadi melebihi stok tercatat: aturannya sama dengan bahan. Bawaannya tetap boleh dijual,
+    // karena barangnya ada di tangan kasir, lalu diberi tahu saat bayar. Ditolak hanya bila pemilik
+    // menyalakan Tolak penjualan bila bahan habis.
+    if (item.kind === 'barang_jadi' && state.blockSaleWhenOut) {
+      const inCartLine = cart.find((p) => p.catalogItemId === item.id);
+      const inCartQty = inCartLine ? lineBaseQty(inCartLine) : 0;
+      if (inCartQty + (inCartLine?.packContains || 1) > item.finishedStock) {
         notify(
           item.finishedStock <= 0
             ? `${item.shortSpokenName} habis`
@@ -464,6 +467,39 @@ export const LiveKasirScreen: React.FC = () => {
   const preorderPartial = isPreorder && paymentMethod !== 'piutang_po' && paidAmountNum < finalBillTotal;
 
   const shiftIsEvent = Boolean(activeShift && placeKind(state, activeShift.eventName) === 'acara');
+
+  // Perkiraan porsi dari stok bahan. Di acara dengan stok dari stan, hanya stok di stan yang dihitung.
+  const cardSource: 'booth' | 'basecamp' = activeShift?.stockSource || 'booth';
+  const cardStrict = shiftIsEvent && cardSource === 'booth';
+  const portionEstimates = useMemo(() => {
+    const out = new Map<string, PortionEstimate>();
+    state.catalog.forEach((c) => {
+      if (!c.active) return;
+      const e = estimatePortions(state, c.id, cardSource, { strictSource: cardStrict });
+      if (e) out.set(c.id, e);
+    });
+    return out;
+    // Hanya bergantung pada stok dan resep, bukan seluruh data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.catalog, state.materials, state.recipes, cardSource, cardStrict]);
+  /** Ringkasan stok produk untuk kartu Kasir: dilihat dan dibacakan. */
+  const stockText = (item: CatalogMenuItem, spoken: boolean): string => {
+    if (item.kind === 'barang_jadi') {
+      if (item.finishedStock <= 0) return spoken ? ', stok habis' : ' • Stok habis';
+      const goods = { recipeUnit: item.unitLabel, purchaseUnit: '', conversionFactor: 0, packUnits: (item.sellPacks || []).map((p) => ({ name: p.name, factor: p.contains })) };
+      const where = shiftIsEvent ? ' semua tempat' : '';
+      // Dibacakan hanya bila hampir habis, supaya label tetap pendek.
+      if (spoken) return item.finishedStock < 5 ? `, stok tinggal ${formatQty(goods, item.finishedStock, { spoken: true })}${where}` : '';
+      return ` • Stok${where}: ${formatQty(goods, item.finishedStock)}`;
+    }
+    const e = portionEstimates.get(item.id);
+    if (!e) return '';
+    const at = cardStrict ? ' di stan' : '';
+    const lim = e.limiting.slice(0, 2).join(' dan ');
+    if (e.count <= 0) return spoken ? `, bahan habis${lim ? `: ${lim}` : ''}` : ` • Bahan habis${lim ? `: ${lim}` : ''}`;
+    if (spoken) return e.count < 5 ? `, cukup sekitar ${formatAngka(e.count)} ${item.unitLabel}${at}${lim ? `, ${lim} hampir habis` : ''}` : '';
+    return ` • Cukup sekitar ${formatAngka(e.count)} ${item.unitLabel}${at}`;
+  };
   const fixedPlaces = useMemo(() => {
     const names = listPlaces(state)
       .filter((p) => p.kind === 'lokasi')
@@ -527,7 +563,9 @@ export const LiveKasirScreen: React.FC = () => {
 
     // Stok yang baru menjadi minus karena nota ini: diberitahukan sekali, atau ditolak bila pemilik memilihnya.
     const saleStockSource = activeShift && saleEventName !== activeShift.eventName ? 'basecamp' : activeShift?.stockSource || 'booth';
-    const shortages = isPreorder ? [] : newShortages(state, billLines as unknown as SaleLineRecord[], saleStockSource);
+    // Di acara dengan stok dari stan, gudang tidak terjangkau: bahan tidak diambil dari gudang.
+    const strictSource = shiftIsEvent && saleEventName === activeShift?.eventName && saleStockSource === 'booth';
+    const shortages = isPreorder ? [] : newShortages(state, billLines as unknown as SaleLineRecord[], saleStockSource, { strictSource });
     if (shortages.length && state.blockSaleWhenOut) {
       notify(
         `Penjualan belum disimpan. Stok ${listNames(shortages)} tercatat habis. Catat belanja dulu, atau matikan pilihan Tolak penjualan bila bahan habis di tab Stok.`,
@@ -555,6 +593,7 @@ export const LiveKasirScreen: React.FC = () => {
       eventName: saleEventName,
       // Pesanan untuk tempat lain diambil dari stok gudang, bukan stok yang dibawa ke acara.
       stockSource: saleStockSource,
+      strictSource,
       isPreorder,
       dueAt,
       dueTime: isPreorder ? cleanDueTime(dueTimeText) || undefined : undefined,
@@ -842,7 +881,7 @@ export const LiveKasirScreen: React.FC = () => {
                 accessible={true}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.name}, harga ${formatRpLisan(item.sellingPrice)}${
-                  item.kind === 'barang_jadi' && item.finishedStock <= 0 ? ', stok habis' : ''
+                  stockText(item, true)
                 }${qty > 0 ? `, di keranjang ${formatAngka(qty)} ${item.unitLabel}` : ''}${
                   inCart && needsWorker(item) && inCart.operatorName ? `, dikerjakan ${inCart.operatorName}` : ''
                 }${inCart?.itemDiscount ? `, diskon ${formatRpLisan(itemDiscountAmount(inCart))}` : ''}`}
@@ -860,11 +899,7 @@ export const LiveKasirScreen: React.FC = () => {
                   <A11yText variant="subheading">{item.name}</A11yText>
                   <A11yText variant="caption" color={palette.textSecondary}>
                     {formatRp(item.sellingPrice)} / {item.unitLabel}
-                    {item.kind === 'barang_jadi'
-                      ? item.finishedStock <= 0
-                        ? ' • Stok habis'
-                        : ` • Stok: ${item.finishedStock}`
-                      : ''}
+                    {stockText(item, false)}
                     {item.kind === 'jasa_layanan' ? ' • Jasa Layanan' : ''}
                   </A11yText>
                 </View>

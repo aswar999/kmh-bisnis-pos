@@ -830,3 +830,31 @@ test('belanja dengan uang pribadi: modal bertambah, saldo laci tidak berubah, ne
   assert.equal(eq.ownerIn, 30_000);
   neracaCocok(u);
 });
+
+import { estimatePortions } from '../src/utils/ledgerOps';
+import { createDemoState } from '../src/data/demoScenarios';
+
+test('perkiraan porsi: di outlet dari gudang dan toko, di acara hanya dari stan', () => {
+  const u = new Usaha('Uji perkiraan');
+  const susu = u.bahan({ name: 'Susu', purchaseUnit: 'liter', recipeUnit: 'ml', conversionFactor: 1000, packPrice: 20_000 });
+  u.commit((s) => applyRestockMaterial(s, { rawMaterialId: susu, packCount: 1, pricePerPack: 20_000, destination: 'basecamp', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Toko', recordedBy: 'Uji' }, u.ctx()));
+  u.commit((s) => applyRestockMaterial(s, { rawMaterialId: susu, packCount: 0.3, pricePerPack: 20_000, destination: 'booth', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Toko', recordedBy: 'Uji' }, u.ctx()));
+  const kopi = u.menu({ name: 'Kopi susu', kind: 'racikan_resep', sellingPrice: 18_000, operatorSharePercent: 0, ingredients: [{ rawMaterialId: susu, amount: 150 }] });
+  assert.deepEqual(estimatePortions(u.s, kopi, 'booth'), { count: 8, limiting: ['Susu'] }, '1.300 ml / 150 ml');
+  assert.equal(estimatePortions(u.s, kopi, 'booth', { strictSource: true })!.count, 2, 'di stan hanya 300 ml');
+
+  // Jual 3 gelas di acara: stan jadi minus, gudang tidak tersentuh.
+  u.commit((s) => applyOpenShift(s, { cashierName: 'Uji', eventName: 'Bazar', openingCash: 0, stockSource: 'booth' }, u.ctx()));
+  u.jual([u.baris(kopi, 3)], { paymentMethod: 'tunai', eventName: 'Bazar', stockSource: 'booth', strictSource: true });
+  const m = u.s.materials.find((x) => x.id === susu)!;
+  assert.equal(m.stockBooth, -150);
+  assert.equal(m.stockBasecamp, 1000);
+});
+
+test('perkiraan porsi data contoh kedai kopi memakai bahan dasar espresso', () => {
+  const s = createDemoState('produk');
+  const kopsuren = s.catalog.find((c) => c.name.startsWith('Kopsuren (Kopi'))!;
+  const e = estimatePortions(s, kopsuren.id, 'booth')!;
+  assert.ok(e.count > 0, `espresso kosong dipecah ke biji kopi, dapat ${e.count}`);
+  assert.ok(e.limiting.length > 0);
+});
