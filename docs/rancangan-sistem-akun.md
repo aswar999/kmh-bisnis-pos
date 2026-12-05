@@ -160,6 +160,16 @@ Server InfiArtt punya RAM 24 GB dan 12 core, dipakai bersama layanan InfiArtt la
 
 Foto bukti transaksi paling banyak memakan tempat, sekitar 200 KB per foto. Usulan: tahap pertama, foto tetap hanya di HP. Sinkron foto ditambahkan setelah ruang disk dipastikan.
 
+### Build aplikasi dan repo
+
+Keputusan 5 Desember 2026, setelah membandingkan dengan cara infiApp:
+- **Sekarang,** repo PeKa (aswar999/peka) publik dan ada di akun pribadi. Build memakai server GitHub, yang gratis tanpa batas menit untuk repo publik. Batas waktu build cukup dinaikkan, sebab server GitHub mengizinkan sampai 6 jam.
+- **Server build InfiArtt (self-hosted) belum dipakai,** karena dua alasan:
+  - GitHub memperingatkan bahwa repo publik yang memakai server sendiri bisa menjalankan kode orang lain di server itu. InfiArtt hanya memakai server sendiri untuk repo privat di organisasi.
+  - Pembaruan dalam aplikasi mengambil APK dari halaman rilis GitHub tanpa masuk akun. Repo privat akan membuat pembaruan itu berhenti bekerja.
+- **Nanti, bersama sistem akun:** bila PeKa sudah resmi menjadi proyek InfiArtt dan pembaruan aplikasi bisa diambil dari server InfiArtt, repo dipindah ke organisasi InfiArtt, dijadikan privat, lalu memakai server build InfiArtt seperti infiApp.
+- **Pengujian mengikuti cara infiApp:** smoke test berupa typecheck, lint, tes otomatis, dan build. Tidak ada uji rutin dengan emulator. Tampilan dan pembaca layar diuji manusia lewat daftar periksa singkat setiap rilis.
+
 ### Yang perlu disiapkan tim IT InfiArtt
 
 1. API sesuai dokumen kebutuhan-api.md.

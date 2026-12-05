@@ -4,6 +4,27 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
 
 ## Berikutnya
 
+### Setelah uji persona selesai
+
+1. **Satuan stok bertingkat.** Ditemukan Aswar saat mencoba di HP, 5 Desember 2026.
+   - Stok ditampilkan dalam satuan yang mudah dibaca: "2,35 kg", atau "3 karton, 2 pak, dan 5 botol".
+   - Setiap kolom jumlah punya pilihan satuan: hitung ulang stok, pindah stok, batas menipis, sisa barang, produksi, saldo awal, dan resep.
+   - Satuan bertingkat diatur per bahan, misalnya botol, pak isi 6, dan karton isi 4 pak. Belanja bisa di tingkat mana pun.
+   - gram dan kg, serta ml dan liter, dikenali otomatis.
+   - Data tetap disimpan dalam satuan terkecil, jadi data lama dan laporan tidak berubah.
+2. **Stok minus diberitahukan.** Menu dari resep tetap boleh dijual walau bahannya habis, karena penjualannya memang terjadi.
+   - Kasir mendengar pesan sekali per bahan, misalnya "Bahan susu tercatat habis, nanti periksa stok".
+   - Di tab Stok, stok minus ditandai "minus, perlu diperiksa", dengan pilihan catat belanja yang terlupa atau hitung ulang stok.
+   - Stok minus ikut masuk pengingat harian.
+   - Ada pilihan pemilik "Tolak penjualan bila bahan habis", yang bawaannya mati.
+3. **Stok barang jadi per tempat.** Contohnya bawa 20 botol ke stan bazar. Saat shift bazar, kasir mendengar sisa stok di stan, dan stok outlet tidak ikut terpotong.
+4. **Perbaikan dari laporan uji.** Laporan ada di docs/uji/laporan, diurutkan dari yang paling berat.
+5. **Smoke test setiap kali kode dikirim,** mengikuti cara infiApp: typecheck, lint, dan semua tes, tanpa merakit APK. Uji dengan penguji Claude di emulator tidak lagi dipakai rutin. Tampilan diuji manusia lewat daftar periksa singkat setiap rilis.
+6. **Build GitHub, untuk 1.5.1.**
+   - Batas waktu dinaikkan dari 45 menit. Merakit APK rilis dan Dev Client sekaligus melewati batas itu, sehingga rilis 1.4.0 dan 1.5.0 sempat batal.
+   - APK rilis tidak lagi membawa isi untuk prosesor x86 dan x86_64, yang hanya dipakai komputer dan emulator. Ukurannya turun dari 106 MB menjadi sekitar 55 MB. Dev Client tetap membawa x86 untuk emulator.
+   - Nanti: satu APK per jenis prosesor, sekitar 30 MB, dengan pembaruan dalam aplikasi yang memilih APK yang cocok.
+
 ### Konsep UI dan UX
 
 PeKa masih beta karena tampilan dan cara pakainya belum dirancang menyeluruh. Fitur bertambah satu per satu, jadi perlu ditinjau sebagai satu kesatuan sebelum keluar dari masa beta. Setiap keputusan tampilan diuji terhadap tujuan, pengguna, dan prinsip di bawah ini.
@@ -40,12 +61,26 @@ PeKa masih beta karena tampilan dan cara pakainya belum dirancang menyeluruh. Fi
 5. Samakan pola di semua layar: letak tombol utama, lembar Pilihan, pesan hasil, dan cara mengisi tanggal dan jam.
 6. Periksa bahasa: istilah yang masih teknis dan teks penjelasan yang terlalu panjang.
 
+**Saran usaha, dirancang bersama konsep UI dan UX.** Setiap saran dihitung dari catatan usaha itu sendiri, menyebut asal hitungannya, dan berupa saran, bukan perintah. Saran baru muncul bila catatannya cukup, dan jumlahnya dibatasi supaya pemula tidak bingung.
+- Saran stok untuk dibawa ke bazar, dari penjualan bazar sebelumnya.
+- Target jual supaya tidak rugi, per bazar (sewa stan dan bagi hasil panitia) dan per hari untuk outlet.
+- Saran memperbaiki rugi dan menambah untung:
+  - Menu di bawah modal penuh.
+  - Harga bahan yang naik.
+  - Bahan yang paling banyak terbuang.
+  - Promo yang memakan untung.
+  - Stok yang tidak terjual 30 hari.
+  - Piutang lama.
+- Ide tambahan: saran paket dari menu yang sering dibeli bersama, hari dan jam ramai atau sepi, dan laporan singkat setelah bazar.
+
 **Hasil yang diharapkan:** daftar masalah yang diurutkan menurut dampaknya bagi pengguna, rancangan perbaikan per layar, lalu dikerjakan bertahap sebagai pembaruan 1.5.x atau 1.6.
 
 ## Setelah sistem akun dan sinkron berjalan
 
 - Notifikasi per peran (tahap 2). Rinciannya ada di rancangan-sistem-akun.md.
 - Pelanggan dan member: daftar pelanggan, kartu member digital, dan paket bayar di muka.
+- Repo pindah ke organisasi InfiArtt, privat, dengan server build InfiArtt. Syaratnya PeKa sudah resmi menjadi proyek InfiArtt dan pembaruan aplikasi diambil dari server InfiArtt. Alasannya ada di rancangan-sistem-akun.md, bagian Build aplikasi dan repo.
+- Outlet dan stan bazar buka bersamaan, dengan dua HP yang datanya tersambung. Satu HP hanya bisa membuka satu shift.
 - Keputusan akhir soal pemakaian tanpa internet. Arahnya: catatan disimpan dulu di HP, lalu dikirim saat internet kembali.
 
 ## Menunggu
