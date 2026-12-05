@@ -27,12 +27,15 @@ import { nextShopHeader } from '../utils/escpos';
 import type { EventDraft, EventShareSettings } from '../utils/eventShare';
 import { applyOpeningBalances, OpeningPayload } from '../utils/openingBalances';
 import { setFeedbackPrefs } from '../services/sounds';
+import { notify } from '../services/a11yFeedback';
 import {
   loadA11ySettings,
   loadGoogleSheetsConfig,
   loadKmhState,
   loadDeviceCode,
   onStorageMigration,
+  onStorageProblem,
+  migrateKmhState,
   loadPrinterSettings,
   saveA11ySettings,
   saveGoogleSheetsConfig,
@@ -44,6 +47,7 @@ import {
   nextInvoiceSeq,
   cleanDeviceCode,
   makeUid,
+  formatWaktuSingkat,
 } from '../utils/formatters';
 import {
   isGoogleTokenExpired,
@@ -148,7 +152,10 @@ interface KmhContextValue {
   // Laporan SAK EMKM & Google Sheets Sync
   computeSakReport: (unitFilter: string, period?: ReportPeriod) => SakReportSummary;
   pushSyncToGoogleSheets: () => Promise<{ ok: boolean; message: string }>;
-  pullSyncFromGoogleSheets: () => Promise<{ ok: boolean; message: string }>;
+  /** confirm menerima ringkasan isi cadangan; data HP hanya diganti bila jawabannya ya. */
+  pullSyncFromGoogleSheets: (
+    confirm?: (summary: string) => Promise<boolean>
+  ) => Promise<{ ok: boolean; message: string; cancelled?: boolean }>;
   resetDemoOrEmpty: (mode: 'demo' | 'clean', scenario?: DemoScenario) => void;
   // Profil usaha umum (bukan hanya KMH)
   needsSetup: boolean;
@@ -192,6 +199,20 @@ interface KmhContextValue {
 
 const KmhContext = createContext<KmhContextValue | null>(null);
 
+/** Ringkasan isi cadangan dibandingkan data di HP, untuk konfirmasi sebelum Tarik Data. */
+export function describePulledBackup(pulled: KmhAppState, current: KmhAppState): string {
+  const count = (st: KmhAppState) => st.sales.filter((x) => !x.voidedAt).length;
+  const latest = [...pulled.sales.map((x) => x.createdAt), ...pulled.cashLedger.map((c) => c.createdAt)]
+    .filter(Boolean)
+    .sort()
+    .pop();
+  return [
+    `Cadangan di Spreadsheet: ${pulled.businessName || 'tanpa nama usaha'}, ${count(pulled)} nota${latest ? `, catatan terakhir ${formatWaktuSingkat(latest)}` : ''}.`,
+    `Data di HP sekarang: ${count(current)} nota.`,
+    'Semua data di HP akan diganti dengan isi cadangan. Catatan di HP yang belum ada di cadangan akan hilang.',
+  ].join(' ');
+}
+
 export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ready, setReady] = useState(false);
   const [preparingData, setPreparingData] = useState(false);
@@ -211,6 +232,8 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     let mounted = true;
     onStorageMigration((busy) => mounted && setPreparingData(busy));
+    // Gagal simpan atau catatan rusak: tampil di layar dan diumumkan; pesan gagal tetap tampil sampai ditutup.
+    onStorageProblem((p) => notify(p.message, p.tone, undefined, { sticky: p.tone === 'error' }));
     (async () => {
       const [loadedState, loadedPrinter, loadedA11y, loadedSheets] = await Promise.all([
         loadKmhState(),
@@ -240,6 +263,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       mounted = false;
       onStorageMigration(null);
+      onStorageProblem(null);
     };
   }, []);
 
@@ -567,7 +591,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { ok: res.ok, message: res.message };
   }, [state, sheetsConfig, updateSheetsConfig]);
 
-  const pullSyncFromGoogleSheets = useCallback(async () => {
+  const pullSyncFromGoogleSheets = useCallback(async (confirm?: (summary: string) => Promise<boolean>) => {
     if ((sheetsConfig.pendingSyncCount || 0) > 0 && sheetsConfig.drivePermissionRole !== 'reader') {
       return {
         ok: false,
@@ -576,8 +600,19 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const res = await syncPullFromGoogleSheetsV4(sheetsConfig);
     if (res.ok && res.state) {
-      setState(res.state);
-      await saveKmhState(res.state);
+      // Lewat jalur yang sama dengan memuat dari database: nilai bawaan dilengkapi, stok disamakan.
+      const migrated = migrateKmhState(res.state);
+      const pulled = reconcileStockFull(migrated, {
+        nowIso: new Date().toISOString(),
+        by: actorName(migrated),
+        note: 'Penyesuaian awal: stok disamakan dengan catatan mutasi',
+        makeId: makeUid,
+      });
+      if (confirm && !(await confirm(describePulledBackup(pulled, stateRef.current)))) {
+        return { ok: false, cancelled: true, message: 'Tarik data dibatalkan. Data di HP tidak diubah.' };
+      }
+      setState(pulled);
+      await saveKmhState(pulled);
       updateSheetsConfig({
         pendingSyncCount: 0,
         lastSyncedAt: new Date().toISOString(),

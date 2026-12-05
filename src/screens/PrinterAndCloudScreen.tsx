@@ -637,9 +637,11 @@ export const PrinterAndCloudScreen: React.FC<{ section?: SettingsSection }> = ({
             label="Tarik Data Terbaru"
             onPress={async () => {
               setSyncBusy(true);
-              const res = await pullSyncFromGoogleSheets();
+              const res = await pullSyncFromGoogleSheets((summary) =>
+                confirmAction('Ganti data di HP?', summary, 'Ganti Data di HP')
+              );
               setSyncStatusMsg(res.message);
-              notify(res.message, res.ok ? 'success' : 'error');
+              notify(res.message, res.ok ? 'success' : res.cancelled ? 'info' : 'error');
               setSyncBusy(false);
             }}
             style={{ flex: 1, marginBottom: 8 }}

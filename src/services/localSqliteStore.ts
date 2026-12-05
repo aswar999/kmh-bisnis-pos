@@ -16,6 +16,7 @@ import {
   CREATE_ROWS_SQL,
   loadStateRows,
   META_KEY,
+  quarantineBrokenRows,
   RowDb,
   RowStateSaver,
 } from './stateRowStore';
@@ -137,7 +138,7 @@ async function readRawKey(key: string): Promise<string | null> {
   return AsyncStorage.getItem(key);
 }
 
-function migrateKmhState(raw: Partial<KmhAppState>): KmhAppState {
+export function migrateKmhState(raw: Partial<KmhAppState>): KmhAppState {
   const base = createCleanProductionState();
   const merged = { ...base, ...raw } as KmhAppState;
   if (!merged.businessName) {
@@ -156,10 +157,32 @@ async function requireRowDb(): Promise<RowDb> {
 
 declare const __DEV__: boolean | undefined;
 
+/**
+ * Kabar masalah penyimpanan untuk ditampilkan di layar: gagal simpan, tersimpan kembali,
+ * atau catatan rusak yang dilewati saat memuat. tone 'error' tetap tampil sampai ditutup.
+ */
+export type StorageProblem = { message: string; tone: 'error' | 'success' | 'warning' };
+let problemListener: ((p: StorageProblem) => void) | null = null;
+const queuedProblems: StorageProblem[] = [];
+export function onStorageProblem(cb: ((p: StorageProblem) => void) | null): void {
+  problemListener = cb;
+  if (cb) queuedProblems.splice(0).forEach(cb);
+}
+function reportProblem(p: StorageProblem): void {
+  if (problemListener) problemListener(p);
+  else queuedProblems.push(p);
+}
+
+let saveFailing = false;
+
 const rowSaver = new RowStateSaver(
   requireRowDb,
   undefined,
   (ms, stats) => {
+    if (saveFailing) {
+      saveFailing = false;
+      reportProblem({ message: 'Data sudah tersimpan kembali di HP.', tone: 'success' });
+    }
     if (typeof __DEV__ !== 'undefined' && __DEV__) {
       console.log(
         `[PeKa simpan] ${ms} ms, ${stats.rowsWritten} baris ditulis, ${stats.rowsDeleted} dihapus` +
@@ -169,7 +192,18 @@ const rowSaver = new RowStateSaver(
   },
   (e) => {
     recordError(e, false);
-  }
+    if (!saveFailing) {
+      saveFailing = true;
+      const full = /full|penuh|SQLITE_FULL|disk/i.test(String(e));
+      reportProblem({
+        tone: 'error',
+        message: full
+          ? 'Data belum tersimpan karena memori HP penuh. Kosongkan sebagian memori HP. PeKa akan mencoba menyimpan lagi, jangan tutup PeKa dulu.'
+          : 'Data belum tersimpan di HP. PeKa akan mencoba menyimpan lagi, jangan tutup PeKa dulu.',
+      });
+    }
+  },
+  5000
 );
 
 /**
@@ -194,6 +228,26 @@ export async function loadKmhState(): Promise<KmhAppState | null> {
     try {
       const loaded = await loadStateRows(rowDb);
       if (loaded) {
+        if (loaded.broken.length || loaded.metaBroken) {
+          const nowIso = new Date().toISOString();
+          // Salinan apa adanya disimpan dulu, baru baris rusak dikeluarkan dari tabel catatan.
+          if (loaded.metaBroken) {
+            const metaRawCopy = await readRawKey(META_KEY).catch(() => null);
+            if (metaRawCopy) await writeJsonKey(`${META_KEY}_rusak_${Date.now()}`, metaRawCopy);
+          }
+          await quarantineBrokenRows(rowDb, loaded.broken, nowIso).catch((e) => recordError(e, false));
+          recordError(new Error(`Memuat data: ${loaded.broken.length} catatan rusak dilewati${loaded.metaBroken ? ', info usaha rusak' : ''}`), false);
+          reportProblem({
+            tone: 'error',
+            message: [
+              loaded.broken.length ? `${loaded.broken.length} catatan tidak bisa dibaca dan dilewati. Catatan lainnya tetap ada.` : '',
+              loaded.metaBroken ? 'Nama usaha dan sebagian pengaturan tidak bisa dibaca, jadi perlu diisi ulang di Pengaturan.' : '',
+              'Salinan catatan yang rusak disimpan di HP untuk diperiksa lewat Tiket Bantuan.',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          });
+        }
         rowSaver.setSnapshot(loaded.snapshot);
         return migrateKmhState(loaded.state);
       }

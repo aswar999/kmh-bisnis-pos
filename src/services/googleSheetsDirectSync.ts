@@ -27,6 +27,46 @@ const REQUIRED_TABS = [
   'Backup_State_JSON',
 ];
 
+const BACKUP_HEADER = ['Chunk_Index', 'Payload_JSON'];
+const BACKUP_COUNT_LABEL = 'Jumlah_Potongan';
+const BACKUP_LENGTH_LABEL = 'Panjang_JSON';
+
+/**
+ * Menyusun JSON cadangan dari isi tab Backup_State_JSON, termasuk baris judul.
+ * Cadangan baru menyimpan jumlah potongan dan panjang JSON di baris judul, jadi potongan sisa
+ * kiriman lama diabaikan, dan cadangan yang tidak utuh ditolak sebelum data HP diganti.
+ */
+export function assembleBackupJson(values: string[][]): { ok: true; json: string } | { ok: false; message: string } {
+  const header = values[0] || [];
+  const hasHeader = header[0] === BACKUP_HEADER[0];
+  const dataRows = (hasHeader ? values.slice(1) : values).filter((r) => r && r[0] !== undefined && r[0] !== '');
+  if (dataRows.length === 0) {
+    return { ok: false, message: 'Spreadsheet masih kosong. Silakan lakukan Kirim/Push pertama dari HP Pengurus.' };
+  }
+  const byIndex = new Map<number, string>();
+  for (const r of dataRows) byIndex.set(Number(r[0]), r[1] || '');
+
+  if (hasHeader && header[2] === BACKUP_COUNT_LABEL) {
+    const count = Number(header[3]);
+    const length = Number(header[5]);
+    const parts: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const part = byIndex.get(i);
+      if (part === undefined) return { ok: false, message: INCOMPLETE_BACKUP_MESSAGE };
+      parts.push(part);
+    }
+    const json = parts.join('');
+    if (!(count > 0) || json.length !== length) return { ok: false, message: INCOMPLETE_BACKUP_MESSAGE };
+    return { ok: true, json };
+  }
+  // Cadangan lama, sebelum ada jumlah potongan: pakai semua potongan menurut urutannya.
+  const json = [...byIndex.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]).join('');
+  return { ok: true, json };
+}
+
+const INCOMPLETE_BACKUP_MESSAGE =
+  'Cadangan di Spreadsheet belum utuh, mungkin karena kiriman terakhir terputus. Data di HP tidak diubah. Kirim ulang dari HP yang datanya paling baru.';
+
 async function fetchWithRetry(
   url: string,
   options: RequestInit,
@@ -189,14 +229,53 @@ async function ensureTabsExist(accessToken: string, spreadsheetId: string): Prom
   });
 }
 
+export type PushResult = { ok: boolean; message: string; syncedAt?: string; tokenExpired?: boolean };
+
+type PendingPush = {
+  state: KmhAppState;
+  config: GoogleSheetsDirectConfig;
+  promise: Promise<PushResult>;
+  resolve: (r: PushResult) => void;
+};
+let runningPush: Promise<PushResult> | null = null;
+let pendingPush: PendingPush | null = null;
+
+/**
+ * Kirim cadangan ke Google Sheets, satu per satu. Bila sebuah kiriman masih berjalan, permintaan
+ * berikutnya menunggu, dan beberapa permintaan yang menunggu digabung menjadi satu kiriman dengan
+ * data paling baru. Dulu kiriman bisa tumpang tindih dan potongan JSON-nya saling menimpa.
+ */
+export function syncPushToGoogleSheetsV4(state: KmhAppState, config: GoogleSheetsDirectConfig): Promise<PushResult> {
+  if (!runningPush) return startPush(state, config);
+  if (pendingPush) {
+    pendingPush.state = state;
+    pendingPush.config = config;
+    return pendingPush.promise;
+  }
+  let resolve!: (r: PushResult) => void;
+  const promise = new Promise<PushResult>((r) => (resolve = r));
+  pendingPush = { state, config, promise, resolve };
+  return promise;
+}
+
+function startPush(state: KmhAppState, config: GoogleSheetsDirectConfig): Promise<PushResult> {
+  const run = pushOnce(state, config)
+    .catch((err): PushResult => ({ ok: false, message: `Gagal mengirim cadangan: ${String(err)}` }))
+    .finally(() => {
+      runningPush = null;
+      const next = pendingPush;
+      pendingPush = null;
+      if (next) startPush(next.state, next.config).then(next.resolve);
+    });
+  runningPush = run;
+  return run;
+}
+
 /**
  * Sinkronisasi Cepat (Push BatchUpdate ~0,2–0,4 detik) langsung ke Google Sheets REST API v4.
  * Seluruh 7 tabel pembukuan + snapshot JSON utuh dikirim dalam SATU panggilan `values:batchUpdate`!
  */
-export async function syncPushToGoogleSheetsV4(
-  state: KmhAppState,
-  config: GoogleSheetsDirectConfig
-): Promise<{ ok: boolean; message: string; syncedAt?: string; tokenExpired?: boolean }> {
+async function pushOnce(state: KmhAppState, config: GoogleSheetsDirectConfig): Promise<PushResult> {
   const token = config.accessToken.trim();
   const spreadsheetId = extractSpreadsheetId(config.spreadsheetId);
 
@@ -420,10 +499,16 @@ export async function syncPushToGoogleSheetsV4(
     };
     const fullJson = JSON.stringify(cleanState);
     const chunkSize = 40_000;
-    const jsonChunks: string[][] = [['Chunk_Index', 'Payload_JSON']];
+    const payloadChunks: string[][] = [];
     for (let i = 0, idx = 0; i < fullJson.length; i += chunkSize, idx++) {
-      jsonChunks.push([String(idx), fullJson.slice(i, i + chunkSize)]);
+      payloadChunks.push([String(idx), fullJson.slice(i, i + chunkSize)]);
     }
+    // Baris judul juga menyimpan jumlah potongan dan panjang JSON, supaya Tarik Data hanya memakai
+    // potongan kiriman ini dan bisa memastikan cadangannya utuh.
+    const jsonChunks: (string | number)[][] = [
+      [...BACKUP_HEADER, BACKUP_COUNT_LABEL, payloadChunks.length, BACKUP_LENGTH_LABEL, fullJson.length],
+      ...payloadChunks,
+    ];
 
     const activeSales = state.sales.filter((s) => !s.voidedAt);
     const totalOmzet = activeSales.reduce((acc, s) => acc + s.totalAmount, 0);
@@ -437,23 +522,19 @@ export async function syncPushToGoogleSheetsV4(
       ['Jumlah Daftar Resep & SOP', state.recipes.length],
     ];
 
-    // Kosongkan isi lama dulu, supaya baris/potongan JSON lama tidak tertinggal
-    // saat data sekarang lebih sedikit dari kiriman sebelumnya.
-    const clearRes = await fetchWithRetry(
-      `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ ranges: REQUIRED_TABS }),
-      }
-    );
-    if (clearRes.status === 401) {
-      return { ok: false, tokenExpired: true, message: TOKEN_EXPIRED_MESSAGE };
-    }
+    const tabData: { tab: string; values: (string | number)[][] }[] = [
+      { tab: 'Ringkasan_KMH', values: summaryRows },
+      { tab: 'Transaksi_Penjualan', values: salesRows },
+      { tab: 'Item_Terjual', values: lineRows },
+      { tab: 'Buku_Arus_Kas', values: ledgerRows },
+      { tab: 'Supply_Chain_Bahan', values: materialRows },
+      { tab: 'Daftar_Resep_SOP', values: recipeRows },
+      { tab: 'Katalog_Menu', values: catalogRows },
+      { tab: 'Backup_State_JSON', values: jsonChunks },
+    ];
 
+    // Tulis dulu, baru bersihkan sisa baris lama di bawahnya. Dulu semua tab dikosongkan lebih dulu,
+    // sehingga kiriman yang gagal di tengah jalan meninggalkan Spreadsheet kosong.
     const batchRes = await fetchWithRetry(
       `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
       {
@@ -464,16 +545,7 @@ export async function syncPushToGoogleSheetsV4(
         },
         body: JSON.stringify({
           valueInputOption: 'RAW',
-          data: [
-            { range: 'Ringkasan_KMH!A1', values: summaryRows },
-            { range: 'Transaksi_Penjualan!A1', values: salesRows },
-            { range: 'Item_Terjual!A1', values: lineRows },
-            { range: 'Buku_Arus_Kas!A1', values: ledgerRows },
-            { range: 'Supply_Chain_Bahan!A1', values: materialRows },
-            { range: 'Daftar_Resep_SOP!A1', values: recipeRows },
-            { range: 'Katalog_Menu!A1', values: catalogRows },
-            { range: 'Backup_State_JSON!A1', values: jsonChunks },
-          ],
+          data: tabData.map((t) => ({ range: `${t.tab}!A1`, values: t.values })),
         }),
       }
     );
@@ -489,10 +561,26 @@ export async function syncPushToGoogleSheetsV4(
       };
     }
 
+    // Sisa baris kiriman lama yang lebih panjang. Bila gagal dibersihkan, cadangan tetap utuh:
+    // Tarik Data hanya memakai potongan sebanyak yang tertulis di baris judul.
+    const clearRes = await fetchWithRetry(
+      `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ranges: tabData.map((t) => `${t.tab}!A${t.values.length + 1}:ZZ`) }),
+      }
+    );
+
     return {
       ok: true,
       syncedAt,
-      message: 'Berhasil mengirim seluruh data ke Google Spreadsheet.',
+      message: clearRes.ok
+        ? 'Berhasil mengirim seluruh data ke Google Spreadsheet.'
+        : 'Cadangan terkirim. Baris lama di bawahnya belum terhapus, tetapi tidak memengaruhi Tarik Data.',
     };
   } catch (err) {
     return {
@@ -525,7 +613,7 @@ export async function syncPullFromGoogleSheetsV4(
 
   try {
     const res = await fetchWithRetry(
-      `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values/Backup_State_JSON!A2:B`,
+      `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}/values/Backup_State_JSON!A1:F`,
       {
         headers: { Authorization: `Bearer ${token}` },
       }
@@ -540,17 +628,9 @@ export async function syncPullFromGoogleSheetsV4(
       };
     }
     const body = (await res.json()) as { values?: string[][] };
-    const rows = body.values || [];
-    if (rows.length === 0) {
-      return {
-        ok: false,
-        message: 'Spreadsheet masih kosong. Silakan lakukan Kirim/Push pertama dari HP Pengurus.',
-      };
-    }
-    const joined = rows
-      .sort((a, b) => Number(a[0] || 0) - Number(b[0] || 0))
-      .map((r) => r[1] || '')
-      .join('');
+    const assembled = assembleBackupJson(body.values || []);
+    if (!assembled.ok) return { ok: false, message: assembled.message };
+    const joined = assembled.json;
 
     const parsed = JSON.parse(joined) as KmhAppState;
     if (!parsed || !Array.isArray(parsed.sales) || !Array.isArray(parsed.cashLedger)) {

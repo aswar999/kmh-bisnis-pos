@@ -11,6 +11,14 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Jendela Buka Shift, Tutup Shift, dan pengaturan produk di keranjang bisa digulir, jadi kolom paling atas tetap terlihat saat keyboard muncul atau huruf diperbesar.
 - Bilah tab di bawah disembunyikan saat keyboard muncul, supaya tidak menutupi kolom yang sedang diisi.
 
+### Keamanan data
+
+- Kirim ke Spreadsheet tidak lagi mengosongkan cadangan lama lebih dulu. Bila kiriman terputus di tengah jalan, cadangan sebelumnya tetap utuh.
+- Kiriman cadangan otomatis diantre satu per satu, jadi dua kiriman berdekatan tidak lagi saling menimpa.
+- Tarik Data Terbaru memeriksa cadangan utuh sebelum mengganti data di HP, lalu meminta konfirmasi dengan ringkasan isinya: jumlah nota dan waktu catatan terakhir.
+- Bila ada catatan yang rusak di HP, PeKa melewatinya dan tetap memuat catatan lainnya, lalu memberi tahu. Dulu satu catatan rusak membuat PeKa tampil seperti baru dipasang.
+- Bila data gagal disimpan, misalnya karena memori HP penuh, PeKa menampilkan pesan yang tetap terlihat dan mencoba menyimpan lagi otomatis.
+
 ### Istilah
 
 - Tab Menu kini bernama Produk, karena PeKa dipakai untuk berbagai usaha, bukan hanya makanan dan minuman.
