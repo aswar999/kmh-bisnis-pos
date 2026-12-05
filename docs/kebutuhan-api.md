@@ -192,7 +192,8 @@ GET /businesses/{id}/sync/pull?since={server_seq}&limit=500
 - Catatan uang dan barang, yaitu sales, cashLedger, stockMutations, shifts, payables, dan fixedAssets:
   - tidak boleh dihapus lewat sinkron;
   - catatan baru selalu diterima kalau pengirimnya berhak;
-  - catatan lama hanya boleh diubah pada kolom tertentu: pembatalan struk, yaitu voidedAt, voidedBy, dan alasan; penutupan shift; pelunasan utang dan piutang. Perubahan kolom lain ditolak dengan kode CONFLICT.
+  - catatan lama hanya boleh diubah pada kolom tertentu: pembatalan struk, yaitu voidedAt, voidedBy, dan alasan; penutupan shift; pelunasan utang dan piutang; dan pelunasan nota dari uang muka lama (lihat di bawah). Perubahan kolom lain ditolak dengan kode CONFLICT.
+  - Pelunasan nota dari uang muka lama: nota (sales) bertambah amountPaid dan installments serta berkurang remainingDebt, tanpa catatan uang masuk baru, dan meta bagian openingDeposits bertambah usedAmount sebesar yang sama. Keduanya dikirim bersama dan diperlakukan sebagai satu pelunasan.
 
 ## 6. Hak akses per peran
 
@@ -202,7 +203,11 @@ Server memeriksa dua hal: siapa yang boleh mengirim catatan, dan siapa yang bole
 
 - **Pemilik:** semua.
 - **Manajer:** semua kecuali meta bagian saldo awal dan pengaturan usaha, perubahan harga dan harga pokok di catalog, serta stockMutations jenis stok opname.
+  - Saldo awal termasuk uang muka pelanggan dari sebelum memakai PeKa (openingDeposits) dan piutang lama (openingReceivables).
+  - Harga di catalog mencakup harga jual (sellingPrice), harga pilihan produk (optionGroups, kolom priceDelta), harga grosir (tierPrices), dan harga per kemasan (sellPacks). Kemasan bahan (packUnits di materials) tidak mengubah harga, jadi boleh diubah.
 - **Kasir:** sales, shifts, dan stockMutations yang berasal dari penjualan. Pembatalan struk hanya untuk shift miliknya yang masih buka.
+  - Penjualan yang lupa dicatat (sales dengan recordedAt lebih lambat dari createdAt) boleh dikirim kasir. Batas mundurnya, misalnya hanya kemarin atau hanya pada periode yang belum ditutup, akan diputuskan bersama aturan pembatalan nota bulan lalu. Untuk tahap pertama, server cukup menolak createdAt yang lebih lambat dari waktu server.
+  - Kasir boleh menambah catalog jenis biaya lain (feeItem), misalnya ongkos jalan, dari Kasir. Ini catalog baru, bukan perubahan harga produk yang ada.
 - **Petugas stok:** stockMutations, kecuali stok opname, serta materials tanpa mengubah harga.
 - **Pembukuan:** cashLedger dan payables.
 - **Pengamat:** tidak boleh mengirim apa pun.
@@ -213,6 +218,16 @@ Server memeriksa dua hal: siapa yang boleh mengirim catatan, dan siapa yang bole
 - **Kasir dan Petugas stok:** semua catatan kecuali cashLedger, payables, fixedAssets, dan meta bagian saldo awal. Kolom harga pokok di catalog dan recipes dikosongkan sebelum dikirim.
 
 Aturan detail per kolom boleh menyusul. Untuk tahap pertama, cukup aturan per collection di atas.
+
+### Isi baru di 1.5.1
+
+Semua isi baru ini ada di kolom data (JSON) pada collection yang sudah ada, jadi tidak perlu tabel atau collection baru. Dicatat di sini supaya penyaringan per peran tidak terlewat:
+- catalog: optionGroups (pilihan produk dengan priceDelta, materials, dan durationMinutes), tierPrices, sellPacks, minQty, feeItem.
+- materials: packUnits (kemasan bahan, mis. dus isi 12 liter).
+- sales, di setiap baris (lines): lineKey, options (pilihan yang dibeli, termasuk salinan materials), packName dan packContains (dijual per kemasan). Di tingkat nota: recordedAt (penjualan yang lupa dicatat).
+- cashLedger: kategori baru belanja_harian (belanja bahan tanpa catat stok).
+- meta: openingDeposits (uang muka pelanggan dari saldo awal) dan blockSaleWhenOut (tolak penjualan bila bahan habis, pengaturan usaha).
+- Harga pokok yang dikosongkan untuk Kasir dan Petugas stok juga mencakup bahan di optionGroups, karena jumlah bahan bisa dipakai menebak modal.
 
 ## 6a. Notifikasi
 

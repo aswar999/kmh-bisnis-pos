@@ -182,6 +182,24 @@ Keputusan yang diperbarui, 5 Desember 2026, setelah Rafli menyarankan pindah sek
   - Rahasia GitHub untuk keystore dibuat baru di InfiArtt. Keystore baru dan kata sandinya disimpan juga di dua tempat aman di luar GitHub, karena rahasia GitHub tidak bisa diunduh kembali.
 - **Memindahkan data dari PeKa lama ke PeKa baru** lewat cadangan Google Sheets: Kirim di aplikasi lama, lalu Tarik di aplikasi baru. Perbaikan keamanan cadangan (temuan A di ringkasan uji) perlu selesai sebelum pengguna memindahkan datanya. Nanti bisa ditambah pilihan ekspor dan impor berkas, supaya pengguna yang tidak memakai Google Sheets juga bisa pindah.
 
+### Kebutuhan build di server InfiArtt (per 1.5.1)
+
+- **Satu kali build menghasilkan empat APK:**
+  - APK universal, untuk semua HP.
+  - APK untuk prosesor arm64-v8a.
+  - APK untuk prosesor armeabi-v7a.
+  - Dev Client.
+- **APK rilis dirakit dengan** `./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a -PpekaAbiSplits`. Pemecahan per prosesor diatur plugins/withAbiSplits.js dan hanya aktif dengan -PpekaAbiSplits. Dev Client tetap satu APK dan masih membawa x86 untuk emulator.
+- **Sebelum merakit,** build menjalankan typecheck, lint, dan semua tes otomatis, dan berhenti bila salah satunya gagal.
+- **Lama build:** di runner GitHub, rilis dan Dev Client sekaligus bisa lebih dari 45 menit, jadi batasnya 90 menit. Server InfiArtt sebaiknya menyimpan cache Gradle antar-build, beberapa GB.
+- **Nama berkas di repo rilis publik wajib tetap,** karena pembaruan dalam aplikasi memilih APK dari namanya (src/utils/apkSelect.ts):
+  - peka-release-v[versi].apk: APK universal, diunggah paling awal, karena versi PeKa lama memilih APK pertama yang bukan dev-client.
+  - peka-release-v[versi]-arm64-v8a.apk dan peka-release-v[versi]-armeabi-v7a.apk.
+  - peka-dev-client.apk.
+- **Modul native expo-device** dipakai untuk mengenali prosesor HP. Setiap modul native baru membutuhkan Dev Client baru.
+- **Catatan rilis** diambil dari docs/catatan-rilis.md oleh scripts/release-notes.js.
+- **Repo kode lama masih publik.** Folder uji dengan kunci jawaban sempat terkirim ke salah satu commit lama, lalu dikeluarkan dari cabang. Commit itu baru benar-benar tertutup setelah repo dijadikan privat, jadi repo sebaiknya tidak dibiarkan publik terlalu lama setelah pindah.
+
 ### Yang perlu disiapkan tim IT InfiArtt
 
 1. API sesuai dokumen kebutuhan-api.md.
@@ -190,6 +208,9 @@ Keputusan yang diperbarui, 5 Desember 2026, setelah Rafli menyarankan pindah sek
 4. Pemantauan server. Ini sudah dijalankan Divisi Teknologi InfiArtt.
 5. Akun Google Cloud untuk masuk dengan Google.
 6. Kebijakan privasi yang bisa dibuka dari aplikasi.
+7. Server build dan repo rilis publik sesuai bagian Kebutuhan build di atas.
+8. Tempat menyimpan keystore baru dan kata sandinya, beserta cadangannya, di luar GitHub.
+9. Konfirmasi nama identitas aplikasi, usulannya com.infiartt.peka.
 
 ## Notifikasi per peran (tahap 2)
 
