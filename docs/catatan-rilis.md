@@ -11,6 +11,10 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Jendela Buka Shift, Tutup Shift, dan pengaturan produk di keranjang bisa digulir, jadi kolom paling atas tetap terlihat saat keyboard muncul atau huruf diperbesar.
 - Bilah tab di bawah disembunyikan saat keyboard muncul, supaya tidak menutupi kolom yang sedang diisi.
 - Pesanan dengan uang muka kini bisa dicatat lewat Tunai, QRIS, atau Transfer. Nyalakan Diserahkan nanti, lalu ketik uang yang diterima sekarang. Sisanya dibayar saat pesanan diambil. Dulu uang muka hanya bisa lewat Bayar Nanti.
+- Uang diterima yang sudah diketik tidak lagi berubah sendiri saat diskon diubah. Yang dihitung ulang hanya kembalian atau sisa tagihan.
+- Diskon per produk tidak lagi membuat kembalian palsu saat jendela bayar dibuka.
+- Uang muka lewat QRIS, Transfer, atau Bayar Nanti yang melebihi total ditolak dengan pesan yang jelas, karena kelebihannya tidak bisa dikembalikan dari laci.
+- Setelah pesanan disimpan, PeKa menjelaskan bahwa uangnya dicatat sebagai titipan pelanggan, dan penjualan dihitung saat pesanan diserahkan.
 - Bayar Nanti tidak bisa disimpan tanpa nama pelanggan, supaya jelas siapa yang belum membayar. Pesannya tampil di kolom nama.
 
 ### Keamanan data

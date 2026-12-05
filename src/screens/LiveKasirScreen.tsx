@@ -81,6 +81,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [discountLabelInput, setDiscountLabelInput] = useState<string>('');
   const [paidInput, setPaidInput] = useState<string>('');
   const [paidErr, setPaidErr] = useState('');
+  /** Kasir sudah mengetik atau memilih nominal. Sebelum itu kolom uang diterima mengikuti total. */
+  const [paidTouched, setPaidTouched] = useState(false);
   const [nameErr, setNameErr] = useState('');
   const [isPreorder, setIsPreorder] = useState(false);
   // Pesanan yang diterima saat shift acara: dicatat untuk tempat tetap atau untuk acara itu.
@@ -197,13 +199,15 @@ export const LiveKasirScreen: React.FC = () => {
   const saleDiscountLabel =
     discountCalc.itemTotal > 0 ? (notaLabel ? `${notaLabel} dan diskon per produk` : 'Diskon per produk') : notaLabel;
 
-  // Total berubah karena diskon atau pembeli: uang diterima ikut disesuaikan (kecuali bayar nanti).
-  // Disesuaikan saat render (bukan efek), mengikuti pola React untuk state turunan.
-  const [lastBillTotal, setLastBillTotal] = useState(finalBillTotal);
-  if (lastBillTotal !== finalBillTotal) {
-    setLastBillTotal(finalBillTotal);
-    if (checkoutOpen && paymentMethod !== 'piutang_po') setPaidInput(String(finalBillTotal));
-  }
+  // Uang diterima mengikuti total (bayar nanti: 0) sampai kasir mengetik atau memilih nominal.
+  // Sesudah itu angkanya dipertahankan: diskon hanya mengubah kembalian atau sisa tagihan.
+  const autoPaid = paymentMethod === 'piutang_po' ? 0 : finalBillTotal;
+  const paidShown = paidTouched ? paidInput : String(autoPaid);
+  const typePaid = (v: string) => {
+    setPaidInput(v);
+    setPaidTouched(true);
+    setPaidErr('');
+  };
 
   /** Ganti pembeli mengubah total: uang diterima ikut disesuaikan. */
   const chooseBuyer = (buyerId: string) => {
@@ -353,7 +357,9 @@ export const LiveKasirScreen: React.FC = () => {
     setManualKind('rupiah');
     setDiscountInput('');
     setDiscountLabelInput('');
-    setPaidInput(String(cartSubtotal));
+    setPaidInput('');
+    setPaidTouched(false);
+    setPaidErr('');
     setCheckoutOpen(true);
   };
 
@@ -364,18 +370,22 @@ export const LiveKasirScreen: React.FC = () => {
   };
 
   const handleQuickCashSelect = (amount: number) => {
-    setPaidInput(String(amount));
-    setPaidErr('');
+    typePaid(String(amount));
     triggerHaptic('tap', a11y.hapticFeedback);
     const change = Math.max(0, amount - finalBillTotal);
     announceShort(`Kembalian ${formatRpLisan(change)}`);
   };
 
-  const paidAmountNum = parseInt(paidInput.replace(/\D/g, '') || '0', 10);
+  const paidAmountNum = parseInt(paidShown.replace(/\D/g, '') || '0', 10);
   const calculatedChange =
     paymentMethod === 'tunai' ? Math.max(0, paidAmountNum - finalBillTotal) : 0;
   // Pesanan boleh dibayar sebagian: yang kurang menjadi sisa tagihan saat diambil.
   const isCashUnderpaid = paymentMethod === 'tunai' && !isPreorder && paidAmountNum < finalBillTotal;
+  /**
+   * Uang lewat QRIS, Transfer, atau uang muka bayar nanti melebihi total, mis. karena diskon diberikan
+   * sesudah nominal diketik. Tidak bisa dijadikan kembalian dari laci, jadi angkanya harus dibetulkan.
+   */
+  const isNonCashOverpaid = paymentMethod !== 'tunai' && (isPreorder || paymentMethod === 'piutang_po') && paidAmountNum > finalBillTotal;
   /** Pesanan dengan uang muka lewat Tunai, QRIS, atau Transfer. */
   const preorderPartial = isPreorder && paymentMethod !== 'piutang_po' && paidAmountNum < finalBillTotal;
 
@@ -414,6 +424,12 @@ export const LiveKasirScreen: React.FC = () => {
     if (isCashUnderpaid) {
       setPaidErr('Uang tunai diterima kurang dari total tagihan');
       notify('Uang tunai diterima kurang dari total tagihan', 'error');
+      return;
+    }
+    if (isNonCashOverpaid) {
+      const msg = `Uang diterima ${formatRpLisan(paidAmountNum)} melebihi total ${formatRpLisan(finalBillTotal)}. Betulkan angkanya. Bila kelebihannya dikembalikan tunai, catat lewat Uang Keluar.`;
+      setPaidErr(msg);
+      notify(msg, 'error');
       return;
     }
 
@@ -465,10 +481,18 @@ export const LiveKasirScreen: React.FC = () => {
     setCompletedSale(sale);
 
     if (sale.fulfillment === 'pesanan') {
+      // Uang pesanan adalah titipan sampai diserahkan: jelaskan kenapa penjualan hari ini belum bertambah.
+      const received = Math.min(sale.totalAmount, Math.max(0, sale.amountPaid - (sale.changeAmount || 0)));
+      const money =
+        received <= 0
+          ? 'Belum ada uang muka.'
+          : sale.remainingDebt > 0
+          ? `Uang muka ${formatRpLisan(received)} dicatat sebagai titipan pelanggan.`
+          : 'Sudah lunas, dan uangnya dicatat sebagai titipan pelanggan.';
       notify(
-        `Pesanan ${sale.customerName || ''} disimpan, diambil ${sale.dueAt ? describeDueDay(sale.dueAt) : 'nanti'}. ${
-          sale.remainingDebt > 0 ? `Sisa tagihan ${formatRpLisan(sale.remainingDebt)}` : 'Sudah lunas.'
-        }`,
+        `Pesanan ${sale.customerName || ''} disimpan, diambil ${sale.dueAt ? describeDueDay(sale.dueAt) : 'nanti'}. ${money} ${
+          sale.remainingDebt > 0 ? `Sisa tagihan ${formatRpLisan(sale.remainingDebt)}. ` : ''
+        }Penjualan dihitung saat pesanan diserahkan.`,
         'success',
         'saved'
       );
@@ -1038,11 +1062,9 @@ export const LiveKasirScreen: React.FC = () => {
                 onPress={() => {
                   setPaymentMethod(m.id);
                   setNameErr('');
-                  if (m.id === 'piutang_po') {
-                    setPaidInput('0');
-                  } else {
-                    setPaidInput(String(finalBillTotal));
-                  }
+                  setPaidInput('');
+                  setPaidTouched(false);
+                  setPaidErr('');
                   announceShort(`Metode ${m.label}`);
                 }}
                 style={{ marginRight: 8, marginBottom: 8 }}
@@ -1199,12 +1221,9 @@ export const LiveKasirScreen: React.FC = () => {
               <A11yField
                 label="Atau Ketik Uang Tunai Diterima (Rp)"
                 keyboardType="numeric"
-                value={paidInput}
+                value={paidShown}
                 error={paidErr}
-                onChangeText={(v) => {
-                  setPaidInput(v);
-                  setPaidErr('');
-                }}
+                onChangeText={typePaid}
               />
 
               {preorderPartial ? null : (
@@ -1237,8 +1256,9 @@ export const LiveKasirScreen: React.FC = () => {
               label={`Uang Diterima Sekarang lewat ${paymentMethod === 'qris' ? 'QRIS' : 'Transfer'} (Rp)`}
               helperText="Bila baru uang muka, ketik uang yang diterima. Sisanya dibayar saat pesanan diambil."
               keyboardType="numeric"
-              value={paidInput}
-              onChangeText={setPaidInput}
+              value={paidShown}
+              error={paidErr}
+              onChangeText={typePaid}
             />
           ) : null}
 
@@ -1262,8 +1282,9 @@ export const LiveKasirScreen: React.FC = () => {
               <A11yField
                 label="Uang Muka / DP Diterima Saat Ini (Isi 0 jika belum bayar)"
                 keyboardType="numeric"
-                value={paidInput}
-                onChangeText={setPaidInput}
+                error={paidErr}
+                value={paidShown}
+                onChangeText={typePaid}
               />
               {paidAmountNum > 0 ? (
                 <>
