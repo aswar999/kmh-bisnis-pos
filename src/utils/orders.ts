@@ -130,7 +130,7 @@ export function orderItemsText(sale: Pick<SaleTransaction, 'lines'>): string {
 /** Satu kalimat lengkap untuk satu pesanan, dipakai di layar dan pembaca layar. */
 export function describeOrder(sale: SaleTransaction, now = Date.now()): string {
   const who = sale.customerName || 'Pelanggan';
-  const when = sale.dueAt ? `diambil ${describeDueDay(sale.dueAt, now)}${sale.dueTime ? ` pukul ${sale.dueTime}` : ''}` : 'belum ada tanggal ambil';
+  const when = sale.dueAt ? `${dueWords(sale.lines).verb} ${describeDueDay(sale.dueAt, now)}${sale.dueTime ? ` pukul ${sale.dueTime}` : ''}` : 'belum ada tanggal';
   const pay = sale.remainingDebt > 0 ? `sisa tagihan ${formatRp(sale.remainingDebt)}` : 'sudah lunas';
   const confirm = needsConfirmation(sale, now) ? ' Perlu dikonfirmasi ke pemesan.' : '';
   return `${who}, ${when}. ${orderItemsText(sale)}. ${pay}.${confirm}`;
@@ -227,4 +227,15 @@ export function orderPlan(
   });
   materials.sort((a, b) => b.short - a.short || a.name.localeCompare(b.name));
   return { orders, items, materials };
+}
+
+/**
+ * Kata untuk waktu pesanan: barang "diambil", jasa (pijat, rias) "dijadwalkan". Pesanan campuran
+ * memakai kata barang.
+ */
+export function dueWords(lines: readonly { kind: string }[]): { verb: string; label: string; field: string } {
+  const service = lines.length > 0 && lines.every((l) => l.kind === 'jasa_layanan');
+  return service
+    ? { verb: 'dijadwalkan', label: 'Jadwal', field: 'Tanggal layanan' }
+    : { verb: 'diambil', label: 'Diambil', field: 'Tanggal ambil atau kirim' };
 }

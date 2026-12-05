@@ -18,7 +18,7 @@ import {
   A11ySwitchRow, A11yGroup, A11yChoice } from '../components/A11yPrimitives';
 import { applyStaffPricing, hasStaffTerms, usedFreeAllowance } from '../utils/staffPricing';
 import { eventRunningToday, listPlaces, parseDayInput, placeKind } from '../utils/eventShare';
-import { cleanDueTime, describeDueDay, dueDateFromToday, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
+import { cleanDueTime, describeDueDay, dueDateFromToday, dueWords, groupOpenOrders, needsConfirmation, orderGroupLabel } from '../utils/orders';
 import { CartLine, CatalogMenuItem, ChosenOption, lineBaseQty, lineOptionsText, PaymentMethod, SaleLineRecord, SaleTransaction } from '../types/models';
 import {
   formatAngka,
@@ -266,7 +266,7 @@ export const LiveKasirScreen: React.FC = () => {
         notify(
           item.finishedStock <= 0
             ? `${item.shortSpokenName} habis`
-            : `Stok ${item.shortSpokenName} tinggal ${item.finishedStock}`,
+            : `Stok ${item.shortSpokenName} tinggal ${formatAngka(item.finishedStock)}`,
           'warning'
         );
         return;
@@ -300,7 +300,8 @@ export const LiveKasirScreen: React.FC = () => {
           unitPrice: item.sellingPrice,
           effectiveUnitHpp: hppInfo.effectiveHpp,
           hppKnown: hppInfo.hppKnown,
-          quantity: 1,
+          // Produk dengan jumlah minimal (laundry minimal 3 kg) langsung mulai dari minimalnya.
+          quantity: item.minQty && item.minQty > 1 ? item.minQty : 1,
           operatorId: defaultOperator?.id,
           operatorName: defaultOperator?.name,
           operatorSharePercent: item.operatorSharePercent,
@@ -548,6 +549,18 @@ export const LiveKasirScreen: React.FC = () => {
         return;
       }
     }
+    // Jumlah di bawah minimal (mis. dikurangi setelah masuk keranjang) tidak boleh terbayar diam-diam.
+    const underMin = billLines
+      .map((l) => ({ l, item: state.catalog.find((c) => c.id === l.catalogItemId) }))
+      .filter(({ l, item }) => item?.minQty && !l.packName && !l.staffFree && l.quantity < item.minQty);
+    if (underMin.length) {
+      const { item } = underMin[0];
+      notify(
+        `${item!.name} paling sedikit ditagih ${formatAngka(item!.minQty!)} ${item!.unitLabel}. Buka Pilihan produk itu, Ketik jumlah, lalu isi berat sebenarnya.`,
+        'error'
+      );
+      return;
+    }
     if (isCashUnderpaid) {
       setPaidErr('Uang tunai diterima kurang dari total tagihan');
       notify('Uang tunai diterima kurang dari total tagihan', 'error');
@@ -635,7 +648,7 @@ export const LiveKasirScreen: React.FC = () => {
           ? `Uang muka ${formatRpLisan(received)} dicatat sebagai titipan pelanggan.`
           : 'Sudah lunas, dan uangnya dicatat sebagai titipan pelanggan.';
       notify(
-        `Pesanan ${sale.customerName || ''} disimpan, diambil ${sale.dueAt ? describeDueDay(sale.dueAt) : 'nanti'}. ${money} ${
+        `Pesanan ${sale.customerName || ''} disimpan, ${dueWords(sale.lines).verb} ${sale.dueAt ? describeDueDay(sale.dueAt) : 'nanti'}. ${money} ${
           sale.remainingDebt > 0 ? `Sisa tagihan ${formatRpLisan(sale.remainingDebt)}. ` : ''
         }Penjualan dihitung saat pesanan diserahkan.`,
         'success',
@@ -1459,7 +1472,7 @@ export const LiveKasirScreen: React.FC = () => {
                 />
               ) : null}
               <A11yChoice<'0' | '1' | '2' | 'lain'>
-                label="Diambil atau dikirim"
+                label={dueWords(billLines).label === 'Jadwal' ? 'Jadwal layanan' : 'Diambil atau dikirim'}
                 horizontal
                 value={dueChoice}
                 onChange={setDueChoice}
@@ -1471,7 +1484,7 @@ export const LiveKasirScreen: React.FC = () => {
                 ]}
               />
               {dueChoice === 'lain' ? (
-                <A11yField label="Tanggal ambil atau kirim" placeholder="Misal: 06-12-2026" value={dueDateText} onChangeText={setDueDateText} />
+                <A11yField label={dueWords(billLines).field} placeholder="Misal: 06-12-2026" value={dueDateText} onChangeText={setDueDateText} />
               ) : null}
               <A11yField label="Jam (boleh kosong)" placeholder="Misal: 14.00" keyboardType="numbers-and-punctuation" value={dueTimeText} onChangeText={setDueTimeText} />
               <A11yField label="Alamat kirim atau catatan (boleh kosong)" value={deliveryNoteText} onChangeText={setDeliveryNoteText} />
@@ -1485,7 +1498,7 @@ export const LiveKasirScreen: React.FC = () => {
               </A11yText>
               {isPreorder ? (
                 <A11yText variant="caption" style={{ marginBottom: 8 }}>
-                  Bila baru uang muka, ketik uang yang diterima. Sisanya dibayar saat pesanan diambil.
+                  Bila baru uang muka, ketik uang yang diterima. Sisanya dibayar saat pesanan diserahkan.
                 </A11yText>
               ) : null}
               <View style={styles.wrapRow}>
@@ -1541,7 +1554,7 @@ export const LiveKasirScreen: React.FC = () => {
           {isPreorder && (paymentMethod === 'qris' || paymentMethod === 'transfer') ? (
             <A11yField
               label={`Uang Diterima Sekarang lewat ${paymentMethod === 'qris' ? 'QRIS' : 'Transfer'} (Rp)`}
-              helperText="Bila baru uang muka, ketik uang yang diterima. Sisanya dibayar saat pesanan diambil."
+              helperText="Bila baru uang muka, ketik uang yang diterima. Sisanya dibayar saat pesanan diserahkan."
               keyboardType="numeric"
               value={paidShown}
               error={paidErr}
@@ -1552,7 +1565,7 @@ export const LiveKasirScreen: React.FC = () => {
           {preorderPartial ? (
             <A11yCard style={{ backgroundColor: palette.warnBg, borderColor: palette.warnBorder }}>
               <A11yText bold color={palette.warnText}>
-                Uang muka {formatRp(paidAmountNum)}. Sisa dibayar saat diambil: {formatRp(finalBillTotal - paidAmountNum)}
+                Uang muka {formatRp(paidAmountNum)}. Sisa dibayar saat diserahkan: {formatRp(finalBillTotal - paidAmountNum)}
               </A11yText>
             </A11yCard>
           ) : null}

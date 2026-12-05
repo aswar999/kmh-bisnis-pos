@@ -1,4 +1,5 @@
 import { lineOptionsText, PrinterSettings, SaleTransaction } from '../types/models';
+import { dueWords } from './orders';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from './formatters';
 import { discountRowLabel } from './promo';
 
@@ -77,7 +78,7 @@ export function buildPlainReceiptText(
   lines.push(padLeftRight('Kasir:', sale.cashierName, width));
   lines.push(padLeftRight('Lokasi:', sale.eventName, width));
   if (sale.fulfillment === 'pesanan' && sale.dueAt) {
-    lines.push(padLeftRight('Diambil:', dueLabel(sale), width));
+    lines.push(padLeftRight(`${dueWords(sale.lines).label}:`, dueLabel(sale), width));
   }
   if (sale.customerName) {
     lines.push(padLeftRight('Pelanggan:', sale.customerName, width));
@@ -249,7 +250,7 @@ export function buildReadableReceiptText(sale: SaleTransaction, printer: Printer
   out.push(`Waktu: ${formatWaktuSingkat(sale.createdAt)}`);
   out.push(`Kasir: ${sale.cashierName}`);
   if (sale.customerName) out.push(`Pelanggan: ${sale.customerName}`);
-  if (sale.fulfillment === 'pesanan' && sale.dueAt) out.push(`Diambil: ${dueLabel(sale)}`);
+  if (sale.fulfillment === 'pesanan' && sale.dueAt) out.push(`${dueWords(sale.lines).label}: ${dueLabel(sale)}`);
   if (sale.fulfillment === 'pesanan' && sale.deliveryNote) out.push(`Catatan: ${sale.deliveryNote}`);
   if (sale.staffName) out.push(`Karyawan: ${sale.staffName}`);
   out.push('');

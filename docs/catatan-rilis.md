@@ -16,7 +16,9 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Uang muka lewat QRIS, Transfer, atau Bayar Nanti yang melebihi total ditolak dengan pesan yang jelas, karena kelebihannya tidak bisa dikembalikan dari laci.
 - Setelah pesanan disimpan, PeKa menjelaskan bahwa uangnya dicatat sebagai titipan pelanggan, dan penjualan dihitung saat pesanan diserahkan.
 - Penjualan yang lupa dicatat bisa diberi tanggal kemarin atau tanggal lain di jendela bayar. Nota masuk laporan tanggal itu, tidak dihitung di laci shift sekarang, dan tetap tampil di Riwayat Nota hari ini dengan waktu pencatatannya.
-- Riwayat Nota menampilkan catatan transaksi.
+- Riwayat Nota menampilkan catatan transaksi, dan kembali ke 50 nota terbaru saat berganti Hari Ini dan Semua.
+- Produk dengan jumlah minimal, misalnya laundry minimal 3 kg, langsung masuk keranjang sebesar minimalnya. Pembayaran ditolak dengan pesan jelas bila jumlahnya dikurangi di bawah minimal.
+- Pesanan yang semuanya jasa memakai kata dijadwalkan dan Jadwal, bukan diambil, di Kasir, struk, Pesanan, dan pengingat.
 - Bayar Nanti tidak bisa disimpan tanpa nama pelanggan, supaya jelas siapa yang belum membayar. Pesannya tampil di kolom nama.
 
 ### Keamanan data

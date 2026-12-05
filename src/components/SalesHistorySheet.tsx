@@ -42,7 +42,7 @@ export const SalesHistorySheet: React.FC<{
       .filter((s) => range === 'semua' || s.createdAt >= fromIso || (s.recordedAt || '') >= fromIso);
   }, [state.sales, range]);
   // Total dihitung dari semua nota pada rentang ini; yang digambar bertahap, 50 per tampilan.
-  const page = usePaged(sales);
+  const page = usePaged(sales, undefined, range);
 
   const activeTotal = sales
     .filter((s) => !s.voidedAt)

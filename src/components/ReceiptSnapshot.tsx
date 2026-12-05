@@ -1,6 +1,7 @@
 import React, { forwardRef } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { lineOptionsText, PrinterSettings, SaleTransaction } from '../types/models';
+import { dueWords } from '../utils/orders';
 import { formatAngka, formatRp, formatWaktuSingkat, labelMetodeBayar } from '../utils/formatters';
 import { showWorker, staffLineTag } from '../utils/escpos';
 import { discountRowLabel } from '../utils/promo';
@@ -50,7 +51,7 @@ export const ReceiptSnapshot = forwardRef<ReceiptSnapshotHandle, Props>(({ sale,
       <Row left="Kasir" right={sale.cashierName} />
       {sale.customerName ? <Row left="Pelanggan" right={sale.customerName} /> : null}
       {sale.fulfillment === 'pesanan' && sale.dueAt ? (
-        <Row left="Diambil" right={`${new Date(sale.dueAt).toLocaleDateString('id-ID')}${sale.dueTime ? ` ${sale.dueTime}` : ''}`} />
+        <Row left={dueWords(sale.lines).label} right={`${new Date(sale.dueAt).toLocaleDateString('id-ID')}${sale.dueTime ? ` ${sale.dueTime}` : ''}`} />
       ) : null}
       {sale.staffName ? <Row left="Karyawan" right={sale.staffName} /> : null}
       <View style={styles.rule} />

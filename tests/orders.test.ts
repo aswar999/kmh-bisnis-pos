@@ -115,3 +115,11 @@ test('rekap 7 hari menjumlah semua pesanan minggu ini', () => {
   const week = orderPlan(s, { from: dayKey(NOW), to: dayKey(NOW + 6 * DAY) }, NOW);
   assert.equal(week.orders.length, 2);
 });
+
+import { dueWords } from '../src/utils/orders';
+
+test('pesanan jasa dijadwalkan, pesanan barang diambil', () => {
+  assert.equal(dueWords([{ kind: 'jasa_layanan' }]).verb, 'dijadwalkan');
+  assert.equal(dueWords([{ kind: 'jasa_layanan' }, { kind: 'barang_jadi' }]).verb, 'diambil', 'campuran memakai kata barang');
+  assert.equal(dueWords([{ kind: 'racikan_resep' }]).label, 'Diambil');
+});

@@ -18,6 +18,7 @@ import {
   describeDueDay,
   describeOrder,
   dueDateFromToday,
+  dueWords,
   groupOpenOrders,
   CONFIRM_WITHIN_DAYS,
   needsConfirmation,
@@ -103,7 +104,7 @@ export default function PesananScreen() {
         ]
       : []),
     ...(sale.customerPhone ? [{ key: 'ingatkan', label: 'Kirim pengingat lewat WhatsApp', onPress: () => remind(sale) }] : []),
-    { key: 'jadwal', label: 'Ubah jadwal ambil', onPress: () => setScheduling(sale) },
+    { key: 'jadwal', label: dueWords(sale.lines).label === 'Jadwal' ? 'Ubah jadwal layanan' : 'Ubah jadwal ambil', onPress: () => setScheduling(sale) },
     { key: 'batal', label: 'Batalkan pesanan', destructive: true, onPress: () => setCancelling(sale) },
   ];
 
