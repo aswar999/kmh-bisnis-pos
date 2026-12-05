@@ -36,6 +36,16 @@ export interface Supplier {
 
 export type MaterialCategory = 'bahan_utama' | 'kemasan' | 'habis_pakai_jasa';
 
+/** Kemasan bahan, mis. dus berisi 24 botol. Isi selalu disimpan dalam satuan dasar bahan. */
+export interface PackUnit {
+  name: string;
+  /** Banyaknya satuan dasar dalam 1 kemasan. */
+  factor: number;
+  /** Isi seperti yang ditulis pengguna, mis. 4 (pak), untuk keterangan. */
+  contains?: number;
+  containsUnit?: string;
+}
+
 export interface RawMaterial {
   id: string;
   code: string;
@@ -61,6 +71,8 @@ export interface RawMaterial {
   batchYield?: number; // hasil jadi dari takaran madeFrom, dalam recipeUnit (mis. 40 ml)
   /** Batas simpan hasil produksi dalam hari, diisi pengguna. Kosong = tidak diingatkan. */
   shelfLifeDays?: number;
+  /** Kemasan tambahan selain satuan beli lama, mis. pak dan dus. */
+  packUnits?: PackUnit[];
 }
 
 export type StockMutationType =

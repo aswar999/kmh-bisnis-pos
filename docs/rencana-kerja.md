@@ -7,6 +7,10 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
 ### Setelah uji persona selesai
 
 1. **Satuan stok bertingkat.** Ditemukan Aswar saat mencoba di HP, 5 Desember 2026. Rancangan ini disusun dari riset aplikasi sejenis, yang ringkasannya ada di docs/riset/satuan-stok.md.
+   - **Tahap 1 selesai 5 Desember 2026 (1.5.1):** mesin satuan, satuan baku otomatis, kemasan per bahan yang diisi saat belanja, tampilan stok campuran yang dibacakan lengkap, kalimat pratinjau, peringatan salah satuan, dan pilihan satuan di Belanja, Hitung Ulang Stok, Pindah Stok, dan Batas Menipis. Belum dicoba di HP.
+   - **Tahap 2:** pilihan satuan di resep, produksi, saldo awal, dan catat rusak; hitung ulang stok beberapa tingkat dalam satu baris; mengubah atau menghapus kemasan dari Pilihan bahan.
+   - **Tahap 3:** satuan jual dan jumlah yang bisa diketik di Kasir, berat minimum laundry, dan harga per kemasan.
+   - **Menunggu jawaban pengguna:** jembatan berat ke hitungan untuk telur, bawang, dan cabai.
    - **Satu satuan dasar per bahan,** dipakai untuk menyimpan stok dan resep. Data lama dan laporan tidak berubah. Cara memilihnya bisa dijelaskan dalam satu kalimat: pilih satuan yang paling sering dipakai untuk menghitung sisa barang.
    - **Satuan baku dikenali otomatis:** gram, ons (100 gram), dan kg; ml dan liter. Kuintal dan ton dikenali bila diketik, tetapi tidak muncul di daftar pilihan utama supaya daftarnya pendek untuk pembaca layar.
    - **Kemasan diatur per bahan,** misalnya botol, pak isi 6, dan dus isi 4 pak, atau karung isi 50 kg. Ditanyakan sekali saat pertama belanja dalam kemasan itu, lalu diingat. Paling banyak tiga tingkat kemasan. Kemasan yang sama dengan isi berbeda diberi nama berbeda, misalnya "karung 25 kg".

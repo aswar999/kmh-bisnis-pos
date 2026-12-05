@@ -7,6 +7,7 @@ import {
   HppMode,
   KmhAppState,
   OverheadSettings,
+  PackUnit,
   DiscountShareBasis,
   PrinterSettings,
   RawMaterial,
@@ -61,6 +62,7 @@ import {
   applyAddBusinessUnit,
   applyAddCatalogItem,
   applyAddMaterial,
+  applyAddPackUnit,
   applyAddSupplier,
   applyBusinessLocation,
   applyBusinessName,
@@ -180,6 +182,8 @@ interface KmhContextValue {
   updateOrderSchedule: (saleId: string, p: { dueAt: string; dueTime?: string; deliveryNote?: string }) => void;
   /** Batas stok menipis satu bahan (satuan resep). 0 = hanya diingatkan saat habis. */
   setMaterialMinStock: (materialId: string, qty: number) => void;
+  /** Tambah atau ganti kemasan bahan, mis. dus berisi 24 botol. */
+  addMaterialPackUnit: (materialId: string, pack: PackUnit) => void;
   /** Catat Produksi: racikan atau barang jadi buatan sendiri dibuat lebih dulu. */
   recordProduction: (p: ProductionPayload) => { ok: boolean; message: string };
   /** Simpan promo baru (tanpa id) atau ubah promo yang ada. */
@@ -730,6 +734,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const addMaterialPackUnit = useCallback(
+    (materialId: string, pack: PackUnit) => {
+      commitState((prev) => applyAddPackUnit(prev, materialId, pack), true);
+    },
+    [commitState]
+  );
+
   const setMaterialMinStock = useCallback(
     (materialId: string, qty: number) => {
       commitState((prev) => applyMaterialMinStock(prev, materialId, qty), true);
@@ -899,6 +910,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deletePromo,
       setDiscountShareBasis,
       setMaterialMinStock,
+      addMaterialPackUnit,
       updateOrderSchedule,
       saveEventDraft,
       cancelEventPayout,
@@ -958,6 +970,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deletePromo,
       setDiscountShareBasis,
       setMaterialMinStock,
+      addMaterialPackUnit,
       updateOrderSchedule,
       saveEventDraft,
       cancelEventPayout,

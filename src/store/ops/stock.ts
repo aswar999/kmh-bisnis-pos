@@ -13,6 +13,11 @@ export interface RestockPayload {
   supplierName: string;
   fifoNote?: string;
   recordedBy: string;
+  /**
+   * Satuan belanja bila bukan satuan beli lama, mis. "dus" berisi 24 botol. packCount dan
+   * pricePerPack lalu dihitung dalam satuan ini; factor = banyaknya satuan dasar per satuan.
+   */
+  unit?: { name: string; factor: number };
 }
 
 /** Belanja bahan: stok naik, modal rata-rata bergerak, lalu uang keluar atau utang ke pemasok. */
@@ -21,12 +26,14 @@ export function applyRestockMaterial(prev: KmhAppState, payload: RestockPayload,
   const mat = prev.materials.find((m) => m.id === payload.rawMaterialId);
   if (!mat) return prev;
 
-  const addedRecipeQty = payload.packCount * mat.conversionFactor;
+  const unitFactor = payload.unit && payload.unit.factor > 0 ? payload.unit.factor : mat.conversionFactor;
+  const unitName = payload.unit?.name || mat.purchaseUnit;
+  const addedRecipeQty = payload.packCount * unitFactor;
   const totalPurchaseCost = Math.round(payload.packCount * payload.pricePerPack);
   // Stok minus ikut dihitung: barang yang sudah terjual lebih dulu dengan modal lama
   // ditebus oleh belanja ini, jadi nilai persediaan dan rumus modal tetap cocok.
   const existingTotalQty = mat.stockBasecamp + mat.stockBooth;
-  const purchaseUnitCost = payload.pricePerPack / Math.max(1, mat.conversionFactor);
+  const purchaseUnitCost = unitFactor > 0 ? payload.pricePerPack / unitFactor : payload.pricePerPack;
   // Stok lama tanpa modal tercatat dianggap bermodal sama dengan harga beli sekarang.
   const basis = mat.costPerRecipeUnit > 0 ? mat.costPerRecipeUnit : purchaseUnitCost;
   // Moving average disimpan dengan 4 desimal: Rp 15.000/kg = Rp 15/gram, garam
@@ -42,7 +49,9 @@ export function applyRestockMaterial(prev: KmhAppState, payload: RestockPayload,
       ? m
       : {
           ...m,
-          lastPurchasePackPrice: payload.pricePerPack,
+          // Harga beli terakhir tetap disimpan per satuan beli lama, supaya isian lama tetap benar.
+          lastPurchasePackPrice:
+            payload.unit && mat.conversionFactor > 0 ? Math.round(purchaseUnitCost * mat.conversionFactor) : payload.pricePerPack,
           costPerRecipeUnit: newAvgUnitCost,
           stockBasecamp: payload.destination === 'basecamp' ? m.stockBasecamp + addedRecipeQty : m.stockBasecamp,
           stockBooth: payload.destination === 'booth' ? m.stockBooth + addedRecipeQty : m.stockBooth,
@@ -63,7 +72,7 @@ export function applyRestockMaterial(prev: KmhAppState, payload: RestockPayload,
       unitId: mat.unitId,
       walletId: payload.walletId,
       amount: totalPurchaseCost,
-      description: `Belanja ${payload.packCount}x ${mat.name} (${payload.supplierName})`,
+      description: `Belanja ${payload.packCount} ${unitName} ${mat.name} (${payload.supplierName})`,
       recordedBy: payload.recordedBy,
     });
   } else {
@@ -72,7 +81,7 @@ export function applyRestockMaterial(prev: KmhAppState, payload: RestockPayload,
       createdAt: nowIso,
       creditorName: payload.supplierName || 'Supplier Bahan Baku',
       unitId: mat.unitId,
-      description: `Utang belanja ${payload.packCount}x ${mat.name}`,
+      description: `Utang belanja ${payload.packCount} ${unitName} ${mat.name}`,
       totalAmount: totalPurchaseCost,
       paidAmount: 0,
       status: 'belum_lunas',
@@ -93,13 +102,30 @@ export function applyRestockMaterial(prev: KmhAppState, payload: RestockPayload,
         recipeUnit: mat.recipeUnit,
         totalCostImpact: totalPurchaseCost,
         location: payload.destination,
-        note: `Restock ${payload.packCount} ${mat.purchaseUnit} @ Rp ${payload.pricePerPack}`,
+        note: `Belanja ${payload.packCount} ${unitName} @ Rp ${payload.pricePerPack}`,
         recordedBy: payload.recordedBy,
       },
       ...prev.stockMutations,
     ],
     cashLedger: nextLedger,
     payables: nextPayables,
+  };
+}
+
+/** Tambah atau ganti kemasan bahan, mis. dus berisi 24 botol. Kemasan bernama sama diganti. */
+export function applyAddPackUnit(prev: KmhAppState, materialId: string, pack: { name: string; factor: number; contains?: number; containsUnit?: string }): KmhAppState {
+  const name = pack.name.trim();
+  if (!name || !(pack.factor > 0)) return prev;
+  return {
+    ...prev,
+    materials: prev.materials.map((m) =>
+      m.id !== materialId
+        ? m
+        : {
+            ...m,
+            packUnits: [...(m.packUnits || []).filter((p) => p.name.toLowerCase() !== name.toLowerCase()), { ...pack, name }],
+          }
+    ),
   };
 }
 

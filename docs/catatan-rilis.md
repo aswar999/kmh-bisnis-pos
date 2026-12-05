@@ -40,6 +40,16 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Nama acara dicocokkan tanpa membedakan huruf besar kecil dan spasi, jadi semua nota acara masuk ke laba acara itu.
 - Di arus kas, uang yang dikembalikan ke pelanggan karena nota atau pesanan batal tampil di baris sendiri, terpisah dari belanja dan biaya.
 
+### Satuan bertingkat, tahap pertama
+
+- Satuan baku dikenali otomatis: gram, ons, kilogram, mililiter, dan liter. Bahan bersatuan gram bisa dibelanjakan dalam kilogram tanpa mengisi konversi.
+- Belanja bisa dalam kemasan apa pun, misalnya dus, karung, atau pak. Kemasan baru cukup diisi sekali saat belanja, misalnya 1 karung berisi 50 kilogram, lalu diingat. Satuan beli yang sudah ada tetap dipakai sebagai kemasan.
+- Sebelum disimpan, PeKa membacakan ringkasannya, misalnya 3 dus sama dengan 72 botol, harga per botol Rp3.500.
+- Bila harga per satuan jauh berbeda dari biasanya, PeKa bertanya apakah satuannya sudah benar.
+- Hitung Ulang Stok, Pindah Stok, dan Batas Menipis bisa diisi dalam satuan mana pun.
+- Stok ditampilkan dalam satuan yang mudah dibaca, misalnya 1,97 kg, 2 dus dan 5 botol, atau 1 karung dan 12,5 kg. Pembaca layar membacakan satuannya lengkap, misalnya kilogram dan mililiter.
+- Bahan baru dengan satuan baku sekeluarga, misalnya kg dan gram, tidak perlu diisi angka konversinya.
+
 ### Perbaikan lain
 
 - Kosongkan Keranjang meminta konfirmasi dulu, supaya keranjang tidak hilang karena salah ketuk.

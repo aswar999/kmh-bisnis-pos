@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createCleanProductionState } from '../src/data/seedData';
 import {
   applyAddMaterial,
+  applyAddPackUnit,
   applyCheckoutSale,
   applyCloseShift,
   applyEventPayout,
@@ -719,4 +720,23 @@ test('pesanan dibayar penuh lewat QRIS tetap lunas', () => {
   const sale = u.jual([u.baris(kopi, 2)], { paymentMethod: 'qris', isPreorder: true, dueAt: u.now, customerName: 'Bu Sri' });
   assert.equal(sale.remainingDebt, 0);
   assert.equal(sale.paymentStatus, 'lunas');
+});
+
+// Satuan bertingkat: belanja per dus untuk bahan bersatuan botol, harga per botol ikut benar.
+test('belanja dalam kemasan baru menambah stok sesuai isi, dan modal per satuan dasar benar', () => {
+  const u = new Usaha('Uji kemasan');
+  const air = u.bahan({ name: 'Air mineral', purchaseUnit: 'botol', recipeUnit: 'botol', conversionFactor: 1, packPrice: 3_000 });
+  u.commit((s) => applyAddPackUnit(s, air, { name: 'dus', factor: 24 }));
+  u.commit((s) =>
+    applyRestockMaterial(
+      s,
+      { rawMaterialId: air, packCount: 2, pricePerPack: 60_000, destination: 'basecamp', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Agen', recordedBy: 'Uji', unit: { name: 'dus', factor: 24 } },
+      u.ctx()
+    )
+  );
+  const m = u.s.materials.find((x) => x.id === air)!;
+  assert.equal(u.stok(air), 48);
+  assert.equal(m.costPerRecipeUnit, 2_500, 'Rp60.000 per dus isi 24 = Rp2.500 per botol');
+  assert.equal(m.lastPurchasePackPrice, 2_500, 'harga beli terakhir tetap per satuan beli lama (botol)');
+  assert.match(u.s.cashLedger[0].description, /Belanja 2 dus Air mineral/);
 });
