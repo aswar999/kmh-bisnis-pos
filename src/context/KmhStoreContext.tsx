@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import {
   AccessibilitySettings,
   BusinessUnitType,
@@ -104,6 +105,8 @@ import {
   placeNameTaken,
 } from '../store/ops';
 import type { CheckoutPayload, LeftoverWastePayload, ManualCashPayload, MenuItemDraft, PromoDraft, RestockPayload } from '../store/ops';
+/** Jeda kirim cadangan otomatis: transaksi dalam jeda ini digabung jadi satu kiriman. */
+const AUTO_PUSH_DELAY_MS = 60_000;
 
 export type { CheckoutPayload, MenuItemDraft, RestockPayload } from '../store/ops';
 
@@ -286,6 +289,72 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     stateRef.current = state;
   }, [state]);
 
+  // Kirim cadangan otomatis ke Google Sheets. Setiap transaksi hanya menandai "perlu dikirim";
+  // pengiriman berjalan sekali setelah jeda, dengan data terbaru, atau saat aplikasi ditinggalkan.
+  const sheetsConfigRef = useRef(sheetsConfig);
+  useEffect(() => {
+    sheetsConfigRef.current = sheetsConfig;
+  }, [sheetsConfig]);
+  const autoPushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitsSincePush = useRef(0);
+
+  const runAutoPush = useCallback(() => {
+    autoPushTimer.current = null;
+    const waiting = commitsSincePush.current;
+    commitsSincePush.current = 0;
+    if (waiting === 0) return;
+    const cfg = sheetsConfigRef.current;
+    const markPending = (message?: string, tokenExpired?: boolean) =>
+      setSheetsConfig((c) => {
+        const updated = {
+          ...c,
+          pendingSyncCount: (c.pendingSyncCount || 0) + waiting,
+          ...(message ? { lastSyncMessage: message } : {}),
+          ...(tokenExpired ? { accessTokenExpiresAt: new Date(0).toISOString() } : {}),
+        };
+        saveGoogleSheetsConfig(updated);
+        return updated;
+      });
+    const canPush =
+      cfg.autoSyncBackground &&
+      cfg.accessToken.trim() &&
+      cfg.spreadsheetId.trim() &&
+      cfg.drivePermissionRole !== 'reader' &&
+      !isGoogleTokenExpired(cfg);
+    if (!canPush) {
+      markPending();
+      return;
+    }
+    syncPushToGoogleSheetsV4(stateRef.current, cfg).then((res) => {
+      if (!res.ok) {
+        // Gagal kirim di latar: catat sebagai antrean, jangan hilang diam-diam.
+        markPending(res.message, res.tokenExpired);
+        return;
+      }
+      setSheetsConfig((c) => {
+        const updated = { ...c, pendingSyncCount: 0, lastSyncedAt: res.syncedAt, lastSyncMessage: res.message };
+        saveGoogleSheetsConfig(updated);
+        return updated;
+      });
+    });
+  }, []);
+
+  const scheduleAutoPush = useCallback(() => {
+    commitsSincePush.current += 1;
+    if (!autoPushTimer.current) autoPushTimer.current = setTimeout(runAutoPush, AUTO_PUSH_DELAY_MS);
+  }, [runAutoPush]);
+
+  // Aplikasi ditinggalkan: kirim yang masih menunggu sekarang, supaya cadangan tidak tertinggal.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active' && autoPushTimer.current) {
+        clearTimeout(autoPushTimer.current);
+        runAutoPush();
+      }
+    });
+    return () => sub.remove();
+  }, [runAutoPush]);
+
   const commitState = useCallback(
     (updater: (prev: KmhAppState) => KmhAppState, triggerBgSync = false, stockNote?: string) => {
       setState((prev) => {
@@ -304,53 +373,12 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         // Langsung terbaca oleh aksi berikutnya (mis. ketukan "Bayar" beruntun)
         stateRef.current = next;
         saveKmhState(next);
-        if (
-          triggerBgSync &&
-          sheetsConfig.autoSyncBackground &&
-          sheetsConfig.accessToken.trim() &&
-          sheetsConfig.spreadsheetId.trim() &&
-          sheetsConfig.drivePermissionRole !== 'reader' &&
-          !isGoogleTokenExpired(sheetsConfig)
-        ) {
-          syncPushToGoogleSheetsV4(next, sheetsConfig).then((res) => {
-            if (!res.ok) {
-              // Gagal kirim di latar: catat sebagai antrean, jangan hilang diam-diam.
-              setSheetsConfig((cfg) => {
-                const updated = {
-                  ...cfg,
-                  pendingSyncCount: (cfg.pendingSyncCount || 0) + 1,
-                  lastSyncMessage: res.message,
-                  accessTokenExpiresAt: res.tokenExpired ? new Date(0).toISOString() : cfg.accessTokenExpiresAt,
-                };
-                saveGoogleSheetsConfig(updated);
-                return updated;
-              });
-              return;
-            }
-            if (res.ok) {
-              setSheetsConfig((cfg) => {
-                const updated = {
-                  ...cfg,
-                  pendingSyncCount: 0,
-                  lastSyncedAt: res.syncedAt,
-                  lastSyncMessage: res.message,
-                };
-                saveGoogleSheetsConfig(updated);
-                return updated;
-              });
-            }
-          });
-        } else if (triggerBgSync) {
-          setSheetsConfig((cfg) => {
-            const updated = { ...cfg, pendingSyncCount: (cfg.pendingSyncCount || 0) + 1 };
-            saveGoogleSheetsConfig(updated);
-            return updated;
-          });
-        }
         return next;
       });
+      // Kirim ke Google dijeda dan digabung: paling cepat semenit sekali, bukan setiap transaksi.
+      if (triggerBgSync) scheduleAutoPush();
     },
-    [sheetsConfig]
+    [scheduleAutoPush]
   );
 
   const updatePrinter = useCallback((patch: Partial<PrinterSettings>) => {

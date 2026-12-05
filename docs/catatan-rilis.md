@@ -23,6 +23,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 
 - Kirim ke Spreadsheet tidak lagi mengosongkan cadangan lama lebih dulu. Bila kiriman terputus di tengah jalan, cadangan sebelumnya tetap utuh.
 - Kiriman cadangan otomatis diantre satu per satu, jadi dua kiriman berdekatan tidak lagi saling menimpa.
+- Kirim otomatis ke Spreadsheet tidak lagi berjalan setiap transaksi. Transaksi dalam semenit digabung jadi satu kiriman, dan yang masih menunggu langsung dikirim saat PeKa ditinggalkan. Kasir lebih ringan dan kuota internet lebih hemat.
+- Laporan di tab Keuangan tidak dihitung ulang saat tab itu tidak sedang dibuka.
 - Tarik Data Terbaru memeriksa cadangan utuh sebelum mengganti data di HP, lalu meminta konfirmasi dengan ringkasan isinya: jumlah nota dan waktu catatan terakhir.
 - Bila ada catatan yang rusak di HP, PeKa melewatinya dan tetap memuat catatan lainnya, lalu memberi tahu. Dulu satu catatan rusak membuat PeKa tampil seperti baru dipasang.
 - Bila data gagal disimpan, misalnya karena memori HP penuh, PeKa menampilkan pesan yang tetap terlihat dan mencoba menyimpan lagi otomatis.
@@ -76,6 +78,7 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 
 ### Pesanan, produksi, dan uang pribadi
 
+- Pesanan yang diambil sambil dilunasi cukup satu langkah: Pilihan pesanan, Serahkan dan terima pelunasan.
 - Layar Pesanan punya tombol Buat Pesanan. Kasir terbuka dalam mode pesanan: setiap nota otomatis dicatat sebagai pesanan sampai Selesai Mencatat Pesanan ditekan. Tanggal ambil terakhir dipakai lagi untuk pesanan berikutnya.
 - Racikan yang dibuat lebih dulu, misalnya kopi botol untuk pesanan, bisa dijadikan barang buatan sendiri langsung dari Catat Produksi. Resepnya tetap.
 - Penjelasan jenis produk diperjelas: racikan dibuat saat dipesan, produk jadi punya stok sendiri, termasuk yang dibuat lebih dulu.

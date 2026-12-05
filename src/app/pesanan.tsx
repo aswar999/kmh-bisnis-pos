@@ -52,6 +52,8 @@ export default function PesananScreen() {
   const toConfirm = useMemo(() => groups.flatMap((g) => g.orders).filter((s) => needsConfirmation(s)).length, [groups]);
   const [production, setProduction] = useState<{ kind: 'item'; id: string } | null>(null);
   const [paying, setPaying] = useState<SaleTransaction | null>(null);
+  /** Pelunasan sekaligus menyerahkan pesanan, dalam satu langkah. */
+  const [payAndDeliver, setPayAndDeliver] = useState(false);
   const [scheduling, setScheduling] = useState<SaleTransaction | null>(null);
   const [cancelling, setCancelling] = useState<SaleTransaction | null>(null);
   const by = actorName(state);
@@ -63,6 +65,19 @@ export default function PesananScreen() {
   };
 
   const orderActions = (sale: SaleTransaction): ItemAction[] => [
+    // Yang paling sering: pelanggan mengambil pesanan sambil melunasi sisanya.
+    ...(sale.remainingDebt > 0
+      ? [
+          {
+            key: 'serahkan-lunasi',
+            label: 'Serahkan dan terima pelunasan',
+            onPress: () => {
+              setPayAndDeliver(true);
+              setPaying(sale);
+            },
+          },
+        ]
+      : []),
     {
       key: 'serahkan',
       label: 'Serahkan pesanan',
@@ -75,7 +90,18 @@ export default function PesananScreen() {
         notify(`Pesanan ${sale.customerName || sale.invoiceNumber} sudah diserahkan`, 'success', 'paid');
       },
     },
-    ...(sale.remainingDebt > 0 ? [{ key: 'lunasi', label: 'Terima pelunasan', onPress: () => setPaying(sale) }] : []),
+    ...(sale.remainingDebt > 0
+      ? [
+          {
+            key: 'lunasi',
+            label: 'Terima pelunasan saja',
+            onPress: () => {
+              setPayAndDeliver(false);
+              setPaying(sale);
+            },
+          },
+        ]
+      : []),
     ...(sale.customerPhone ? [{ key: 'ingatkan', label: 'Kirim pengingat lewat WhatsApp', onPress: () => remind(sale) }] : []),
     { key: 'jadwal', label: 'Ubah jadwal ambil', onPress: () => setScheduling(sale) },
     { key: 'batal', label: 'Batalkan pesanan', destructive: true, onPress: () => setCancelling(sale) },
@@ -209,10 +235,19 @@ export default function PesananScreen() {
       {paying ? (
         <PayForm
           sale={paying}
+          deliver={payAndDeliver}
           onClose={() => setPaying(null)}
           onPay={(amount, walletId) => {
+            if (payAndDeliver) markSaleDelivered(paying.id, by);
             settleCustomerReceivable(paying.id, amount, walletId);
-            notify(`Pelunasan ${formatRp(amount)} dari ${paying.customerName || 'pelanggan'} dicatat`, 'success', 'paid');
+            const rest = paying.remainingDebt - amount;
+            notify(
+              `${payAndDeliver ? `Pesanan ${paying.customerName || paying.invoiceNumber} diserahkan. ` : ''}Pelunasan ${formatRp(amount)} dicatat${
+                rest > 0 ? `. Sisa tagihan ${formatRp(rest)}` : ''
+              }`,
+              'success',
+              'paid'
+            );
             setPaying(null);
           }}
         />
@@ -261,21 +296,28 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
   );
 };
 
-const PayForm: React.FC<{ sale: SaleTransaction; onClose: () => void; onPay: (amount: number, walletId: string) => void }> = ({ sale, onClose, onPay }) => {
+const PayForm: React.FC<{ sale: SaleTransaction; deliver?: boolean; onClose: () => void; onPay: (amount: number, walletId: string) => void }> = ({
+  sale,
+  deliver,
+  onClose,
+  onPay,
+}) => {
   const { state } = useKmhStore();
   // Diisi sisa tagihan yang tercatat, bukan angka contoh.
   const [amount, setAmount] = useState(String(sale.remainingDebt));
   const [walletId, setWalletId] = useState(state.wallets[0]?.id || '');
   const [err, setErr] = useState('');
   return (
-    <Sheet title={`Terima Pelunasan: ${sale.customerName || sale.invoiceNumber}`} onClose={onClose}>
-      <A11yText style={{ marginBottom: 8 }}>Sisa tagihan {formatRp(sale.remainingDebt)}.</A11yText>
+    <Sheet title={`${deliver ? 'Serahkan dan Lunasi' : 'Terima Pelunasan'}: ${sale.customerName || sale.invoiceNumber}`} onClose={onClose}>
+      <A11yText style={{ marginBottom: 8 }}>
+        Sisa tagihan {formatRp(sale.remainingDebt)}.{deliver ? ' Pesanan sekaligus dicatat sudah diserahkan: penjualan dihitung dan stok dipotong.' : ''}
+      </A11yText>
       <A11yField label="Jumlah diterima (Rp)" keyboardType="number-pad" value={amount} error={err} onChangeText={(v) => { setAmount(v); setErr(''); }} />
       <A11yChoice<string> label="Masuk ke" horizontal value={walletId} onChange={setWalletId} options={state.wallets.map((w) => ({ value: w.id, label: w.name }))} />
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
         <A11yButton variant="outline" label="Batal" onPress={onClose} style={{ flex: 1 }} />
         <A11yButton
-          label="Simpan Pelunasan"
+          label={deliver ? 'Serahkan dan Simpan' : 'Simpan Pelunasan'}
           onPress={() => {
             const n = Math.min(sale.remainingDebt, Math.round(parseDecimalInput(amount)));
             if (n <= 0) {

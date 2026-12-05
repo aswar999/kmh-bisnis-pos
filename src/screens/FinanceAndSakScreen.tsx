@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as Print from 'expo-print';
@@ -19,7 +19,7 @@ import { listPlaces, parseDayInput, profitByPlace } from '../utils/eventShare';
 import { dueDateFromToday } from '../utils/orders';
 import { checkEquity } from '../utils/openingBalances';
 import type { ReportLineKey } from '../utils/report';
-import { isExpenseCategory } from '../utils/report';
+import { computeSakReportFor, isExpenseCategory } from '../utils/report';
 import { ReportDetailSheet } from '../components/ReportDetailSheet';
 import { ShowMoreButton, usePaged } from '../components/ShowMore';
 import { addPhoto, PhotoViewer, ReceiptPhotosField } from '../components/ReceiptPhotos';
@@ -127,9 +127,8 @@ const sameName = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase(
 
 export const FinanceAndSakScreen: React.FC = () => {
   const {
-    state,
-    walletBalances,
-    computeSakReport,
+    state: liveState,
+    walletBalances: liveBalances,
     addManualCashEntry,
     transferBetweenWallets,
     settleCustomerReceivable,
@@ -139,6 +138,15 @@ export const FinanceAndSakScreen: React.FC = () => {
     settleSupplierPayable,
     markSaleDelivered,
   } = useKmhStore();
+  // Tab Keuangan tetap terpasang di belakang Kasir. Saat tidak sedang dibuka, laporan tidak dihitung ulang
+  // setiap transaksi; begitu dibuka lagi, angkanya langsung diperbarui.
+  const focused = useIsFocused();
+  const [frozen, setFrozen] = useState({ state: liveState, balances: liveBalances });
+  if (focused && (frozen.state !== liveState || frozen.balances !== liveBalances)) {
+    setFrozen({ state: liveState, balances: liveBalances });
+  }
+  const state = focused ? liveState : frozen.state;
+  const walletBalances = focused ? liveBalances : frozen.balances;
   // Urut menurut tanggal kejadian, supaya catatan yang diisi mundur tampil di tempatnya.
   const ledgerSorted = useMemo(() => [...state.cashLedger].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [state.cashLedger]);
   const ledgerPage = usePaged(ledgerSorted);
@@ -197,8 +205,8 @@ export const FinanceAndSakScreen: React.FC = () => {
   const [transferNoteInput, setTransferNoteInput] = useState('');
 
   const report = useMemo(
-    () => computeSakReport(unitFilter, period),
-    [computeSakReport, unitFilter, period]
+    () => computeSakReportFor(state, walletBalances, unitFilter, period),
+    [state, walletBalances, unitFilter, period]
   );
 
   const unpaidPoSales = useMemo(
