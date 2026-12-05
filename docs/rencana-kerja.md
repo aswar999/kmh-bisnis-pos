@@ -87,6 +87,15 @@ PeKa masih beta karena tampilan dan cara pakainya belum dirancang menyeluruh. Fi
 - Outlet dan stan bazar buka bersamaan, dengan dua HP yang datanya tersambung. Satu HP hanya bisa membuka satu shift.
 - Keputusan akhir soal pemakaian tanpa internet. Arahnya: catatan disimpan dulu di HP, lalu dikirim saat internet kembali.
 
+## Bug yang belum bisa dipastikan
+
+Bug yang dilaporkan pengguna, tetapi penyebabnya belum bisa dipastikan tanpa mencoba di HP.
+
+- **Tab bawah tidak terlihat di Kasir,** dan baru muncul saat membayar. Dilaporkan teman awas Aswar, 5 Desember 2026.
+  - Dugaan: bilah tab tertutup tombol navigasi HP, dan baru terlihat saat terdorong ke atas oleh keyboard.
+  - Yang sudah dilakukan: bilah tab disembunyikan saat keyboard muncul (1.5.1). Ini mencegah bilah tab menutupi kolom, tetapi belum tentu memperbaiki tab yang tidak terlihat.
+  - Yang dibutuhkan: foto layar Kasir saat tab tidak terlihat, dan merek serta tipe HP-nya. Atau dicoba langsung dengan Dev Client.
+
 ## Menunggu
 
 - Jawaban tim IT InfiArtt soal API: siapa yang membuat, domain, ruang disk, dan akun Google Cloud.
