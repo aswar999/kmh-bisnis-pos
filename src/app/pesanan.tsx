@@ -347,7 +347,7 @@ const CancelForm: React.FC<{ sale: SaleTransaction; onClose: () => void; onCance
       </A11yText>
       <A11yField label="Alasan pembatalan" value={reason} error={err} onChangeText={(v) => { setReason(v); setErr(''); }} />
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-        <A11yButton variant="outline" label="Kembali" onPress={onClose} style={{ flex: 1 }} />
+        <A11yButton variant="outline" label="Tidak Jadi" onPress={onClose} style={{ flex: 1 }} />
         <A11yButton
           variant="danger"
           label="Batalkan Pesanan"

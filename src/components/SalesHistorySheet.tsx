@@ -193,7 +193,7 @@ export const SalesHistorySheet: React.FC<{
                       <A11yButton
                         compact
                         variant="outline"
-                        label="Jangan Batalkan"
+                        label="Tidak Jadi"
                         onPress={() => setVoidingId(null)}
                         style={{ flex: 1, marginRight: 8 }}
                       />

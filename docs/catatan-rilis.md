@@ -52,7 +52,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Bahan baru tanpa batas aman tidak lagi langsung ditandai menipis. Stok minus tetap diperingatkan.
 - Label tab bawah tidak lebih kecil dari ukuran 15.
 - Huruf beraksen tercetak sebagai huruf dasarnya di struk, dan emoji dibuang, jadi tidak ada lagi tanda tanya.
-- Tombol kembali dibacakan Kembali, bukan Navigate up. Tombol batal di kotak konfirmasi kini bertuliskan Kembali, supaya tidak tertukar dengan Batalkan Nota.
+- Tombol kembali dibacakan Kembali, bukan Navigate up.
+- Di konfirmasi Batalkan Nota, Batalkan Pesanan, dan Batalkan Pencairan, tombol untuk tidak melanjutkan kini bertuliskan Tidak Jadi, supaya tidak tertukar dengan tombol pembatalannya. Konfirmasi lain tetap memakai Batal.
 - Angka sangat besar dibacakan dengan miliar dan triliun.
 - Satuan beli bawaan bahan baru kini kg, bukan kg (1.000 gram).
 - Pilihan Lusa di pesanan menyebut harinya.

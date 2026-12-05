@@ -99,9 +99,11 @@ export function confirmAction(
   message: string,
   confirmLabel = 'Ya, Lanjutkan',
   destructive = true,
-  /** "Kembali", bukan "Batal": di konfirmasi Batalkan Nota, "Batal" mudah tertukar artinya. */
-  cancelLabel = 'Kembali'
+  cancelLabel?: string
 ): Promise<boolean> {
+  // Di konfirmasi yang tindakannya membatalkan sesuatu (Batalkan Nota, Batalkan Pesanan), tombol
+  // "Batal" mudah dikira ikut membatalkan. Di sana dipakai "Tidak Jadi"; di tempat lain "Batal".
+  const cancelText = cancelLabel ?? (/batalkan/i.test(confirmLabel) ? 'Tidak Jadi' : 'Batal');
   if (Platform.OS === 'web') {
     const g = globalThis as { confirm?: (msg: string) => boolean };
     return Promise.resolve(g.confirm ? g.confirm(`${title}\n\n${message}`) : true);
@@ -111,7 +113,7 @@ export function confirmAction(
       title,
       message,
       [
-        { text: cancelLabel, style: 'cancel', onPress: () => resolve(false) },
+        { text: cancelText, style: 'cancel', onPress: () => resolve(false) },
         {
           text: confirmLabel,
           style: destructive ? 'destructive' : 'default',
