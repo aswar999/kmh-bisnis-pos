@@ -1,4 +1,4 @@
-import { KmhAppState, SaleTransaction } from '../types/models';
+import { KmhAppState, SaleTransaction, lineBaseQty } from '../types/models';
 import { isActiveSale } from './accounting';
 import { isDelivered } from './ledgerOps';
 import { consumeMaterials, isProducedGood } from './production';
@@ -187,7 +187,7 @@ export function orderPlan(
   });
 
   const qty = new Map<string, number>();
-  orders.forEach((s) => s.lines.forEach((l) => qty.set(l.catalogItemId, (qty.get(l.catalogItemId) || 0) + l.quantity)));
+  orders.forEach((s) => s.lines.forEach((l) => qty.set(l.catalogItemId, (qty.get(l.catalogItemId) || 0) + lineBaseQty(l))));
 
   const usage = new Map<string, number>();
   const addRecipe = (recipeId: string | undefined, times: number) => {

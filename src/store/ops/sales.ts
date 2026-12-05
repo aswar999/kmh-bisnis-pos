@@ -1,4 +1,4 @@
-import { CartLine, CashLedgerEntry, KmhAppState, PaymentMethod, SaleLineRecord, SaleTransaction, StockMutation } from '../../types/models';
+import { CartLine, CashLedgerEntry, KmhAppState, PaymentMethod, SaleLineRecord, SaleTransaction, StockMutation, lineBaseQty } from '../../types/models';
 import { DEFAULT_PLACE } from '../../utils/defaults';
 import { formatRp } from '../../utils/formatters';
 import { deductStockForSale, isDelivered } from '../../utils/ledgerOps';
@@ -243,7 +243,7 @@ export function applyVoidSale(prev: KmhAppState, saleId: string, reason: string,
   const returnMutations: StockMutation[] = [];
   const catalog = prev.catalog.map((cat) => {
     if (cat.kind !== 'barang_jadi' || !isDelivered(sale)) return cat;
-    const qty = sale.lines.filter((l) => l.catalogItemId === cat.id).reduce((acc, l) => acc + l.quantity, 0);
+    const qty = sale.lines.filter((l) => l.catalogItemId === cat.id).reduce((acc, l) => acc + lineBaseQty(l), 0);
     if (qty <= 0) return cat;
     returnMutations.push({
       id: makeId('mut'),

@@ -72,6 +72,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [itemDiscKindDraft, setItemDiscKindDraft] = useState<'none' | 'rupiah' | 'persen'>('none');
   const [itemQtyDraft, setItemQtyDraft] = useState('');
   const [itemQtyErr, setItemQtyErr] = useState('');
+  /** Dijual per kemasan: nama kemasan, kosong = per satuan biasa. */
+  const [itemPackDraft, setItemPackDraft] = useState('');
   const [itemDiscValueDraft, setItemDiscValueDraft] = useState<string>('');
   const [itemDiscErr, setItemDiscErr] = useState('');
 
@@ -306,6 +308,7 @@ export const LiveKasirScreen: React.FC = () => {
   const openLineDetailModal = (line: CartLine, askQty = false) => {
     setEditingCartItemId(line.catalogItemId);
     setItemQtyDraft(askQty ? '' : String(line.quantity).replace('.', ','));
+    setItemPackDraft(line.packName || '');
     setItemQtyErr('');
     setItemNoteDraft(line.note || '');
     setItemOperatorIdDraft(line.operatorId || '');
@@ -318,7 +321,8 @@ export const LiveKasirScreen: React.FC = () => {
     if (!editingCartItemId) return;
     const editingLine = cart.find((l) => l.catalogItemId === editingCartItemId);
     const catItem = state.catalog.find((c) => c.id === editingCartItemId);
-    const unitLbl = catItem?.unitLabel || editingLine?.unitLabel || '';
+    const pack = itemPackDraft ? catItem?.sellPacks?.find((p) => p.name === itemPackDraft) : undefined;
+    const unitLbl = pack ? pack.name : catItem?.unitLabel || editingLine?.unitLabel || '';
     // Jumlah: pecahan hanya untuk satuan ukur; di bawah minimal ditagih sebesar minimal.
     const typedQty = parseDecimalInput(itemQtyDraft);
     const qtyFail = (msg: string) => {
@@ -329,11 +333,11 @@ export const LiveKasirScreen: React.FC = () => {
       qtyFail(`Isi jumlah ${catItem?.shortSpokenName || 'produk'} dalam ${unitLbl}`);
       return;
     }
-    if (!isMeasureUnit(unitLbl) && !Number.isInteger(typedQty)) {
+    if (!pack && !isMeasureUnit(unitLbl) && !Number.isInteger(typedQty)) {
       qtyFail(`Jumlah ${unitLbl} harus bilangan bulat, misalnya 25`);
       return;
     }
-    const minQty = catItem?.minQty || 0;
+    const minQty = pack ? 0 : catItem?.minQty || 0;
     const billedQty = minQty > 0 && typedQty < minQty ? minQty : Math.round(typedQty * 100) / 100;
     const minNote = billedQty > typedQty ? `Sebenarnya ${formatAngka(typedQty)} ${unitLbl}, ditagih minimal ${formatAngka(minQty)} ${unitLbl}` : '';
     let itemDiscount: CartLine['itemDiscount'];
@@ -364,6 +368,24 @@ export const LiveKasirScreen: React.FC = () => {
           : {
               ...l,
               quantity: billedQty,
+              // Per kemasan: harga dan modal per kemasan; stok berkurang sebanyak isinya.
+              ...(catItem && !l.staffFree && !l.listPrice
+                ? pack
+                  ? {
+                      unitPrice: pack.price,
+                      unitLabel: pack.name,
+                      effectiveUnitHpp: resolveMenuItemHppAndRecommendation(catItem, state.recipes, state.materials).effectiveHpp * pack.contains,
+                      packName: pack.name,
+                      packContains: pack.contains,
+                    }
+                  : {
+                      unitPrice: catItem.sellingPrice,
+                      unitLabel: catItem.unitLabel,
+                      effectiveUnitHpp: resolveMenuItemHppAndRecommendation(catItem, state.recipes, state.materials).effectiveHpp,
+                      packName: undefined,
+                      packContains: undefined,
+                    }
+                : {}),
               note: [minNote, itemNoteDraft.trim().replace(/^Sebenarnya .*? ditagih minimal [^.]*\.?\s*/, '')].filter(Boolean).join('. ') || undefined,
               operatorId: chosenOp?.id,
               operatorName: chosenOp?.name,
@@ -944,8 +966,22 @@ export const LiveKasirScreen: React.FC = () => {
               {editingItem ? editingItem.name : 'Produk di Keranjang'}
             </A11yText>
 
+            {editingItem?.sellPacks?.length && !cart.find((l) => l.catalogItemId === editingCartItemId)?.staffFree ? (
+              <A11yChoice<string>
+                label="Dijual per"
+                value={itemPackDraft}
+                onChange={setItemPackDraft}
+                options={[
+                  { value: '', label: `${editingItem.unitLabel}, ${formatRp(editingItem.sellingPrice)}` },
+                  ...editingItem.sellPacks.map((p) => ({
+                    value: p.name,
+                    label: `${p.name} isi ${formatAngka(p.contains)} ${editingItem.unitLabel}, ${formatRp(p.price)}`,
+                  })),
+                ]}
+              />
+            ) : null}
             <A11yField
-              label={`Jumlah (${editingItem?.unitLabel || 'pcs'})`}
+              label={`Jumlah (${itemPackDraft || editingItem?.unitLabel || 'pcs'})`}
               helperText={
                 editingItem?.minQty
                   ? `Paling sedikit ditagih ${formatAngka(editingItem.minQty)} ${editingItem.unitLabel}.`

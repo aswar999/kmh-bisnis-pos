@@ -174,6 +174,8 @@ export interface CatalogMenuItem {
   durationMinutes?: number;
   /** Jumlah paling sedikit yang ditagih, mis. laundry minimal 3 kg. Kosong = tanpa minimal. */
   minQty?: number;
+  /** Harga jual per kemasan untuk barang jadi, mis. air mineral per dus isi 24 seharga Rp85.000. */
+  sellPacks?: SellPack[];
   /** Harga tetap untuk karyawan. Kosong = tidak ada harga karyawan. */
   staffPrice?: number;
   /** Jatah gratis karyawan per shift (per hari bila tidak ada shift). 0 atau kosong = tidak ada. */
@@ -207,6 +209,16 @@ export interface CartLine {
   staffFree?: boolean;
   /** Diskon khusus produk ini, diatur kasir lewat Pilihan di keranjang. Rupiah berarti per satu barang. */
   itemDiscount?: ItemDiscount;
+  /** Dijual per kemasan: quantity dihitung dalam kemasan, stok berkurang quantity x packContains. */
+  packName?: string;
+  packContains?: number;
+}
+
+export interface SellPack {
+  name: string;
+  /** Isi dalam satuan barang (unitLabel), mis. 24 botol. */
+  contains: number;
+  price: number;
 }
 
 export interface ItemDiscount {
@@ -562,4 +574,9 @@ export interface OverheadSettings {
   ownerWageMonthly?: number;
   method?: 'otomatis' | 'harga' | 'rata';
   reviewedAt?: string;
+}
+
+/** Jumlah dalam satuan barang: baris per kemasan dikali isinya. */
+export function lineBaseQty(l: Pick<CartLine, 'quantity' | 'packContains'>): number {
+  return l.quantity * (l.packContains && l.packContains > 0 ? l.packContains : 1);
 }

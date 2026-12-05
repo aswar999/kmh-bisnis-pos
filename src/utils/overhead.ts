@@ -1,4 +1,4 @@
-import { CashCategory, CatalogMenuItem, KmhAppState, OverheadSettings } from '../types/models';
+import { CashCategory, CatalogMenuItem, KmhAppState, OverheadSettings, lineBaseQty } from '../types/models';
 import { depreciationInPeriod, expenseInPeriod, expenseLedger, isActiveSale } from './accounting';
 import { formatRp, labelKategoriKas, resolveMenuItemHppAndRecommendation } from './formatters';
 import { isDelivered, recognitionDate } from './ledgerOps';
@@ -188,7 +188,7 @@ export function computeOverhead(state: KmhAppState, now = Date.now(), settings: 
     variableCost += s.totalHpp + s.totalOperatorShare;
     s.lines.forEach((l) => {
       // Jatah gratis karyawan bukan penjualan, jadi tidak ikut menanggung biaya lain.
-      if (!l.staffFree) soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + l.quantity);
+      if (!l.staffFree) soldQty.set(l.catalogItemId, (soldQty.get(l.catalogItemId) || 0) + lineBaseQty(l));
     });
   });
   const units = Array.from(soldQty.values()).reduce((a, b) => a + b, 0);

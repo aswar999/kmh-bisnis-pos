@@ -1,4 +1,4 @@
-import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, RecipeSop, StockMutation } from '../../types/models';
+import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, RecipeSop, SellPack, StockMutation } from '../../types/models';
 import { actorName } from '../../utils/defaults';
 import { resolveMenuItemHppAndRecommendation } from '../../utils/formatters';
 import { OpCtx } from './types';
@@ -18,6 +18,7 @@ export interface MenuItemDraft {
   active?: boolean; // tampil di kasir
   durationMinutes?: number; // lama pengerjaan jasa, untuk membagi biaya lain
   minQty?: number; // jumlah paling sedikit yang ditagih, mis. laundry minimal 3 kg
+  sellPacks?: SellPack[]; // harga jual per kemasan, khusus barang jadi
   staffPrice?: number; // harga tetap untuk karyawan
   staffFreePerShift?: number; // jatah gratis karyawan per shift
 }
@@ -123,6 +124,10 @@ export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemI
     active: draft.active ?? existing?.active ?? true,
     durationMinutes: draft.kind === 'jasa_layanan' && (draft.durationMinutes || 0) > 0 ? Math.round(draft.durationMinutes as number) : undefined,
     minQty: (draft.minQty || 0) > 0 ? Math.round((draft.minQty as number) * 100) / 100 : undefined,
+    sellPacks:
+      draft.kind === 'barang_jadi'
+        ? (draft.sellPacks || []).filter((p) => p.name.trim() && p.contains > 0 && p.price > 0).map((p) => ({ ...p, name: p.name.trim() }))
+        : undefined,
     staffPrice: (draft.staffPrice || 0) > 0 ? Math.round(draft.staffPrice as number) : undefined,
     staffFreePerShift: (draft.staffFreePerShift || 0) > 0 ? Math.round(draft.staffFreePerShift as number) : undefined,
   };

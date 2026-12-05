@@ -46,6 +46,7 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Produk dengan satuan ukur, misalnya kg, meter, atau jam, boleh pecahan, misalnya laundry 2,5 kg. Saat pertama dimasukkan ke keranjang, PeKa langsung meminta jumlahnya.
 - Ubah Produk punya isian Paling sedikit ditagih, misalnya laundry minimal 3 kg. Bila kurang, Kasir menagih jumlah minimal dan mencatat jumlah sebenarnya di catatan nota.
 - Bahan resep ikut dikali jumlahnya, misalnya deterjen 30 ml per kg untuk cucian 2,5 kg.
+- Barang jadi bisa punya harga per kemasan, misalnya air mineral per botol Rp4.000 dan per dus isi 24 Rp85.000. Atur di Ubah Produk, Harga per kemasan, lalu di Kasir pilih lewat Pilihan, Ketik jumlah. Stok berkurang sesuai isi kemasan.
 
 ### Satuan bertingkat, tahap pertama
 

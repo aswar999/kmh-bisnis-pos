@@ -755,3 +755,17 @@ test('laundry 2,5 kg memotong deterjen 30 ml per kg, dan bagi hasil ikut jumlahn
   assert.equal(u.stok(deterjen), 2000 - 75, '30 ml x 2,5 kg');
   assert.equal(sale.lines[0].operatorShareAmount, 3_500);
 });
+
+// Harga per kemasan: jual 1 dus isi 24 memotong 24 botol dan modalnya 24 x modal per botol.
+test('menjual barang jadi per dus memotong stok sesuai isi dan modalnya benar', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.hari(2);
+  const line = { ...u.baris(kopi, 1), unitPrice: 160_000, unitLabel: 'pak', effectiveUnitHpp: 31_250 * 4, packName: 'pak', packContains: 4 };
+  const sale = u.jual([line], { paymentMethod: 'tunai' });
+  assert.equal(u.s.catalog.find((c) => c.id === kopi)!.finishedStock, 4, '8 liter dikurangi 1 pak isi 4');
+  assert.equal(sale.totalAmount, 160_000);
+  assert.equal(sale.lines[0].totalHpp, 125_000);
+  u.commit((s) => applyVoidSale(s, sale.id, 'Uji batal', 'Uji', u.ctx()));
+  assert.equal(u.s.catalog.find((c) => c.id === kopi)!.finishedStock, 8, 'batal mengembalikan 4');
+  neracaCocok(u);
+});

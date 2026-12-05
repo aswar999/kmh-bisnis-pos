@@ -95,6 +95,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
   const [priceText, setPriceText] = useState('');
   const [durationText, setDurationText] = useState('');
   const [minQtyText, setMinQtyText] = useState('');
+  const [packRows, setPackRows] = useState<{ key: string; name: string; contains: string; price: string }[]>([]);
   const [kind, setKind] = useState<CatalogItemKind>('racikan_resep');
   const [unitId, setUnitId] = useState('');
   const [unitLabel, setUnitLabel] = useState('porsi');
@@ -145,6 +146,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     setShareText(String(item?.operatorSharePercent ?? 0));
     setDurationText(item?.durationMinutes ? String(item.durationMinutes) : '');
     setMinQtyText(item?.minQty ? String(item.minQty).replace('.', ',') : '');
+    setPackRows((item?.sellPacks || []).map((p) => ({ key: makeUid('pk'), name: p.name, contains: String(p.contains), price: String(p.price) })));
     setStaffPriceText(item?.staffPrice ? String(item.staffPrice) : '');
     setStaffFreeText(item?.staffFreePerShift ? String(item.staffFreePerShift) : '');
     setActive(item?.active ?? true);
@@ -335,6 +337,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       active,
       durationMinutes: kind === 'jasa_layanan' ? parseDecimalInput(durationText) || undefined : undefined,
       minQty: parseDecimalInput(minQtyText) || undefined,
+      sellPacks: packRows.map((r) => ({ name: r.name, contains: parseDecimalInput(r.contains), price: parseInt(r.price.replace(/\D/g, '') || '0', 10) })),
       staffPrice: parseDecimalInput(staffPriceText) || undefined,
       staffFreePerShift: parseDecimalInput(staffFreeText) || undefined,
     });
@@ -467,6 +470,50 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
               value={stockText}
               onChangeText={setStockText}
             />
+          ) : null}
+
+          {kind === 'barang_jadi' ? (
+            <A11yCard style={{ backgroundColor: palette.bgElevated }}>
+              <A11yText variant="subheading" isHeader style={{ marginBottom: 4 }}>
+                Harga per kemasan (opsional)
+              </A11yText>
+              <A11yText variant="caption" style={{ marginBottom: 8 }}>
+                Untuk barang yang juga dijual per kemasan dengan harga sendiri, misalnya air mineral per dus isi 24. Di Kasir, pilih kemasannya lewat Pilihan, Ketik jumlah.
+              </A11yText>
+              {packRows.map((r, i) => (
+                <View key={r.key} style={{ marginBottom: 8 }}>
+                  <A11yField
+                    label={`Nama kemasan ${i + 1}`}
+                    placeholder="Misal: dus, pak, karung"
+                    value={r.name}
+                    onChangeText={(v) => setPackRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, name: v } : x)))}
+                  />
+                  <A11yField
+                    label={`Isi 1 ${r.name.trim() || 'kemasan'} (${unitLabel || 'pcs'})`}
+                    keyboardType="decimal-pad"
+                    value={r.contains}
+                    onChangeText={(v) => setPackRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, contains: v } : x)))}
+                  />
+                  <A11yField
+                    label={`Harga jual per ${r.name.trim() || 'kemasan'} (Rp)`}
+                    keyboardType="number-pad"
+                    value={r.price}
+                    onChangeText={(v) => setPackRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, price: v } : x)))}
+                  />
+                  <A11yButton
+                    compact
+                    variant="outline"
+                    label={`Hapus Kemasan ${r.name.trim() || i + 1}`}
+                    onPress={() => setPackRows((prev) => prev.filter((x) => x.key !== r.key))}
+                  />
+                </View>
+              ))}
+              <A11yButton
+                variant="secondary"
+                label="Tambah Harga Kemasan"
+                onPress={() => setPackRows((prev) => [...prev, { key: makeUid('pk'), name: '', contains: '', price: '' }])}
+              />
+            </A11yCard>
           ) : null}
 
           {kind === 'jasa_layanan' ? (

@@ -1,4 +1,4 @@
-import { CashLedgerEntry, KmhAppState, PayableRecord, SaleLineRecord, SaleTransaction, StockMutation } from '../types/models';
+import { CashLedgerEntry, KmhAppState, PayableRecord, SaleLineRecord, SaleTransaction, StockMutation, lineBaseQty } from '../types/models';
 import { allocateRecipeHpp, consumeMaterials } from './production';
 import { resolveMenuItemHppAndRecommendation } from './formatters';
 
@@ -145,7 +145,7 @@ export function deductStockForSale(
   const newMutations: StockMutation[] = [];
   const catalog = prev.catalog.map((cat) => {
     if (cat.kind !== 'barang_jadi') return cat;
-    const qty = lines.filter((l) => l.catalogItemId === cat.id).reduce((a, l) => a + l.quantity, 0);
+    const qty = lines.filter((l) => l.catalogItemId === cat.id).reduce((a, l) => a + lineBaseQty(l), 0);
     if (qty <= 0) return cat;
     // Dicatat penuh walau stok tercatat kurang; stok minus menandakan perlu hitung ulang stok.
     newMutations.push({
@@ -176,7 +176,7 @@ export function deductStockForSale(
     if (!recipe) return;
     const portions = Math.max(1, recipe.yieldPortions || 1);
     recipe.ingredients.forEach((ing) =>
-      usage.set(ing.rawMaterialId, (usage.get(ing.rawMaterialId) || 0) + (ing.amount * sl.quantity) / portions)
+      usage.set(ing.rawMaterialId, (usage.get(ing.rawMaterialId) || 0) + (ing.amount * lineBaseQty(sl)) / portions)
     );
   });
 
@@ -212,7 +212,7 @@ export function applyMarkDelivered(
     const cat = prev.catalog.find((c) => c.id === l.catalogItemId);
     if (!cat) return l;
     const hpp = resolveMenuItemHppAndRecommendation(cat, prev.recipes, prev.materials);
-    return { ...l, effectiveUnitHpp: hpp.effectiveHpp, hppKnown: hpp.hppKnown, totalHpp: hpp.hppKnown ? hpp.effectiveHpp * l.quantity : 0 };
+    return { ...l, hppKnown: hpp.hppKnown, effectiveUnitHpp: hpp.effectiveHpp * (l.packContains || 1), totalHpp: hpp.hppKnown ? hpp.effectiveHpp * lineBaseQty(l) : 0 };
   });
   // Modal resep = nilai bahan yang benar-benar terpotong saat diserahkan.
   const lines = allocateRecipeHpp(estimated, prev.catalog, recipeCost);
