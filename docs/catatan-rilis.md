@@ -10,6 +10,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Diskon rupiah yang diketik dengan titik, misalnya 5.000, kini dibaca lima ribu rupiah.
 - Jendela Buka Shift, Tutup Shift, dan pengaturan produk di keranjang bisa digulir, jadi kolom paling atas tetap terlihat saat keyboard muncul atau huruf diperbesar.
 - Bilah tab di bawah disembunyikan saat keyboard muncul, supaya tidak menutupi kolom yang sedang diisi.
+- Pesanan dengan uang muka kini bisa dicatat lewat Tunai, QRIS, atau Transfer. Nyalakan Diserahkan nanti, lalu ketik uang yang diterima sekarang. Sisanya dibayar saat pesanan diambil. Dulu uang muka hanya bisa lewat Bayar Nanti.
+- Bayar Nanti tidak bisa disimpan tanpa nama pelanggan, supaya jelas siapa yang belum membayar. Pesannya tampil di kolom nama.
 
 ### Keamanan data
 

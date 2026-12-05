@@ -690,3 +690,33 @@ test('uang yang dikembalikan karena nota batal dipisah dari belanja di arus kas'
   assert.equal(r.customerRefunds, 45_000);
   assert.equal(r.cashOutOperating - r.customerRefunds, 250_000, 'belanja 8 liter saja');
 });
+
+// Temuan D1: uang muka pesanan bisa lewat Tunai, QRIS, atau Transfer, bukan hanya Bayar Nanti.
+for (const metode of ['tunai', 'qris', 'transfer'] as const) {
+  test(`pesanan dengan uang muka lewat ${metode}: sisa menjadi tagihan, neraca cocok`, () => {
+    const { u, kopi } = usahaKopiLiteran();
+    u.hari(2);
+    const dompet = u.wallet(metode === 'transfer' ? 'bank' : metode);
+    const awal = u.saldo()[dompet];
+    const sale = u.jual([u.baris(kopi, 6)], { paymentMethod: metode, amountPaid: 100_000, isPreorder: true, dueAt: u.now, customerName: 'Bu Sri' });
+    assert.equal(sale.remainingDebt, 170_000, 'sisa 6 x Rp45.000 dikurangi uang muka');
+    assert.equal(sale.changeAmount, 0);
+    assert.equal(u.saldo()[dompet] - awal, 100_000, 'hanya uang muka yang masuk');
+    assert.equal(u.laporan().customerDeposits, 100_000);
+    neracaCocok(u);
+    u.hari(3);
+    u.commit((s) => applyMarkDelivered(s, sale.id, 'Dimas', u.now, u.makeId));
+    const r = u.laporan();
+    assert.equal(r.customerDeposits, 0);
+    assert.equal(r.totalReceivablesPo, 170_000, 'sisanya menjadi piutang setelah diserahkan');
+    neracaCocok(u);
+  });
+}
+
+test('pesanan dibayar penuh lewat QRIS tetap lunas', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.hari(2);
+  const sale = u.jual([u.baris(kopi, 2)], { paymentMethod: 'qris', isPreorder: true, dueAt: u.now, customerName: 'Bu Sri' });
+  assert.equal(sale.remainingDebt, 0);
+  assert.equal(sale.paymentStatus, 'lunas');
+});

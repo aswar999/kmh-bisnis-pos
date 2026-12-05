@@ -81,6 +81,7 @@ export const LiveKasirScreen: React.FC = () => {
   const [discountLabelInput, setDiscountLabelInput] = useState<string>('');
   const [paidInput, setPaidInput] = useState<string>('');
   const [paidErr, setPaidErr] = useState('');
+  const [nameErr, setNameErr] = useState('');
   const [isPreorder, setIsPreorder] = useState(false);
   // Pesanan yang diterima saat shift acara: dicatat untuk tempat tetap atau untuk acara itu.
   const [orderPlace, setOrderPlace] = useState('');
@@ -373,7 +374,10 @@ export const LiveKasirScreen: React.FC = () => {
   const paidAmountNum = parseInt(paidInput.replace(/\D/g, '') || '0', 10);
   const calculatedChange =
     paymentMethod === 'tunai' ? Math.max(0, paidAmountNum - finalBillTotal) : 0;
-  const isCashUnderpaid = paymentMethod === 'tunai' && paidAmountNum < finalBillTotal;
+  // Pesanan boleh dibayar sebagian: yang kurang menjadi sisa tagihan saat diambil.
+  const isCashUnderpaid = paymentMethod === 'tunai' && !isPreorder && paidAmountNum < finalBillTotal;
+  /** Pesanan dengan uang muka lewat Tunai, QRIS, atau Transfer. */
+  const preorderPartial = isPreorder && paymentMethod !== 'piutang_po' && paidAmountNum < finalBillTotal;
 
   const shiftIsEvent = Boolean(activeShift && placeKind(state, activeShift.eventName) === 'acara');
   const fixedPlaces = useMemo(() => {
@@ -389,11 +393,14 @@ export const LiveKasirScreen: React.FC = () => {
 
   const handleCompleteSale = async () => {
     let dueAt: string | undefined;
+    // Bayar nanti dan pesanan wajib bernama, supaya jelas siapa yang belum membayar atau mengambil.
+    if ((isPreorder || paymentMethod === 'piutang_po') && !customerName.trim()) {
+      const msg = isPreorder ? 'Isi nama pemesan dulu' : 'Isi nama pelanggan dulu untuk bayar nanti';
+      setNameErr(msg);
+      notify(msg, 'error');
+      return;
+    }
     if (isPreorder) {
-      if (!customerName.trim()) {
-        notify('Isi nama pemesan dulu', 'error');
-        return;
-      }
       dueAt = dueChoice === 'lain' ? parseDayInput(dueDateText) : dueDateFromToday(Number(dueChoice));
       if (!dueAt) {
         notify('Tanggal ambil belum sesuai. Tulis seperti 06-12-2026.', 'error');
@@ -427,7 +434,7 @@ export const LiveKasirScreen: React.FC = () => {
       promoId: discountCalc.notaTotal > 0 ? discountSpec?.promoId : undefined,
       paymentMethod,
       walletId,
-      amountPaid: paymentMethod === 'tunai' ? paidAmountNum : paymentMethod === 'piutang_po' ? paidAmountNum : finalBillTotal,
+      amountPaid: paymentMethod === 'tunai' || paymentMethod === 'piutang_po' || isPreorder ? paidAmountNum : finalBillTotal,
       customerName,
       customerPhone,
       staffOperatorId: staffPricing ? staffBuyer?.id : undefined,
@@ -1030,6 +1037,7 @@ export const LiveKasirScreen: React.FC = () => {
                 label={m.label}
                 onPress={() => {
                   setPaymentMethod(m.id);
+                  setNameErr('');
                   if (m.id === 'piutang_po') {
                     setPaidInput('0');
                   } else {
@@ -1107,7 +1115,11 @@ export const LiveKasirScreen: React.FC = () => {
             }
             placeholder="Misal: Pak Budi / Ibu Rina"
             value={customerName}
-            onChangeText={setCustomerName}
+            error={nameErr}
+            onChangeText={(v) => {
+              setCustomerName(v);
+              setNameErr('');
+            }}
           />
 
           <A11ySwitchRow
@@ -1160,8 +1172,13 @@ export const LiveKasirScreen: React.FC = () => {
           {paymentMethod === 'tunai' ? (
             <View style={{ marginBottom: 14 }}>
               <A11yText variant="subheading" isHeader style={{ marginBottom: 8 }}>
-                2. Nominal Uang Tunai Diterima
+                {isPreorder ? '2. Uang Tunai Diterima Sekarang' : '2. Nominal Uang Tunai Diterima'}
               </A11yText>
+              {isPreorder ? (
+                <A11yText variant="caption" style={{ marginBottom: 8 }}>
+                  Bila baru uang muka, ketik uang yang diterima. Sisanya dibayar saat pesanan diambil.
+                </A11yText>
+              ) : null}
               <View style={styles.wrapRow}>
                 {[
                   { label: `Uang Pas (${formatRp(finalBillTotal)})`, val: finalBillTotal },
@@ -1190,6 +1207,7 @@ export const LiveKasirScreen: React.FC = () => {
                 }}
               />
 
+              {preorderPartial ? null : (
               <A11yCard
                 style={{
                   backgroundColor: isCashUnderpaid ? palette.dangerBg : palette.successBg,
@@ -1210,7 +1228,26 @@ export const LiveKasirScreen: React.FC = () => {
                     : `Uang Kembalian: ${formatRp(calculatedChange)}`}
                 </A11yText>
               </A11yCard>
+              )}
             </View>
+          ) : null}
+
+          {isPreorder && (paymentMethod === 'qris' || paymentMethod === 'transfer') ? (
+            <A11yField
+              label={`Uang Diterima Sekarang lewat ${paymentMethod === 'qris' ? 'QRIS' : 'Transfer'} (Rp)`}
+              helperText="Bila baru uang muka, ketik uang yang diterima. Sisanya dibayar saat pesanan diambil."
+              keyboardType="numeric"
+              value={paidInput}
+              onChangeText={setPaidInput}
+            />
+          ) : null}
+
+          {preorderPartial ? (
+            <A11yCard style={{ backgroundColor: palette.warnBg, borderColor: palette.warnBorder }}>
+              <A11yText bold color={palette.warnText}>
+                Uang muka {formatRp(paidAmountNum)}. Sisa dibayar saat diambil: {formatRp(finalBillTotal - paidAmountNum)}
+              </A11yText>
+            </A11yCard>
           ) : null}
 
           {paymentMethod === 'piutang_po' ? (

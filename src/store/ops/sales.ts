@@ -85,8 +85,9 @@ export function buildCheckoutSale(
   const hasUnsetHppItems = saleLines.some((l) => !l.hppKnown);
   const totalOperatorShare = saleLines.reduce((acc, l) => acc + l.operatorShareAmount, 0);
 
-  const isPoDebt = payload.paymentMethod === 'piutang_po';
   const paidRaw = Math.max(0, Math.round(payload.amountPaid || 0));
+  // Dibayar sebagian: bayar nanti, atau pesanan dengan uang muka lewat cara bayar apa pun.
+  const isPoDebt = payload.paymentMethod === 'piutang_po' || (!!payload.isPreorder && paidRaw < totalAmount);
   const cashReceivedNet = isPoDebt ? Math.min(paidRaw, totalAmount) : totalAmount;
   const changeAmount = !isPoDebt && paidRaw > totalAmount ? paidRaw - totalAmount : 0;
   const remainingDebt = isPoDebt ? Math.max(0, totalAmount - paidRaw) : 0;
@@ -144,7 +145,7 @@ export function buildCheckoutSale(
 
 /** Uang yang benar-benar diterima saat nota dibuat. */
 function cashReceivedOf(sale: SaleTransaction): number {
-  return sale.paymentMethod === 'piutang_po' ? sale.amountPaid : sale.totalAmount;
+  return sale.paymentMethod === 'piutang_po' || sale.remainingDebt > 0 ? sale.amountPaid : sale.totalAmount;
 }
 
 /** Simpan nota: potong stok (kecuali pesanan), catat uang masuk per unit, dan modal resep. */
