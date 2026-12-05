@@ -657,7 +657,8 @@ export const FinanceAndSakScreen: React.FC = () => {
             ) : null}
           </A11yCard>
 
-          {byPlace.rows.length > 0 ? (
+          {/* Hanya bila ada lebih dari satu tempat: untuk satu tempat, angka ini sama dengan laporan di atas tanpa biaya umum, dan mudah dikira untung. */}
+          {byPlace.rows.length > 1 ? (
             <A11yCard>
               <A11yText variant="section" isHeader style={{ marginBottom: 4 }}>
                 Laba per Tempat
@@ -673,7 +674,8 @@ export const FinanceAndSakScreen: React.FC = () => {
                   </A11yText>
                   <A11yText>
                     Penjualan {formatRp(r.netRevenue)} dari {r.salesCount} nota. Biaya tempat {formatRp(r.costTotal + r.wasteCost)}.{' '}
-                    {r.profit >= 0 ? `Laba ${formatRp(r.profit)}.` : `Rugi ${formatRp(-r.profit)}.`}
+                    {r.profit >= 0 ? `Laba tempat ${formatRp(r.profit)}` : `Rugi tempat ${formatRp(-r.profit)}`}
+                    {byPlace.untaggedCosts > 0 ? ', sebelum biaya umum.' : '.'}
                   </A11yText>
                 </View>
               ))}

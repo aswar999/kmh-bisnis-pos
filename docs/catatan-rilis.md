@@ -19,6 +19,14 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Bila ada catatan yang rusak di HP, PeKa melewatinya dan tetap memuat catatan lainnya, lalu memberi tahu. Dulu satu catatan rusak membuat PeKa tampil seperti baru dipasang.
 - Bila data gagal disimpan, misalnya karena memori HP penuh, PeKa menampilkan pesan yang tetap terlihat dan mencoba menyimpan lagi otomatis.
 
+### Angka yang lebih tepat
+
+- Barang jadi yang rusak, tumpah, atau terbuang bisa dicatat dari tab Produk: Pilihan, Catat rusak, tumpah, atau terbuang. Modalnya mengurangi laba.
+- Mengubah stok barang jadi lewat Ubah Produk kini dihitung seperti hitung ulang stok: kekurangannya menjadi kerugian, jadi laba tidak lagi terlalu besar dan neraca tetap cocok.
+- Angka bertitik dibaca sama di semua kolom: 5.000 adalah lima ribu, 1.500.000 adalah satu setengah juta. Koma tetap desimal, misalnya 2,5.
+- Pesanan yang dibayar tunai dengan kembalian kini mencatat uang muka sebesar uang yang benar-benar masuk.
+- Laba per Tempat hanya tampil bila usaha punya lebih dari satu tempat, dan disebut laba tempat sebelum biaya umum.
+
 ### Istilah
 
 - Tab Menu kini bernama Produk, karena PeKa dipakai untuk berbagai usaha, bukan hanya makanan dan minuman.

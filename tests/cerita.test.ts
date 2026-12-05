@@ -19,6 +19,7 @@ import {
   applySavePromo,
   applySettleOpeningReceivable,
   applySettlePayable,
+  applyLeftoverWaste,
   applyVoidSale,
   buildCheckoutSale,
   CheckoutPayload,
@@ -29,7 +30,7 @@ import { CartLine, KmhAppState, RawMaterial } from '../src/types/models';
 import { checkEquity, applyOpeningBalances, OpeningPayload } from '../src/utils/openingBalances';
 import { computeEventProfit } from '../src/utils/eventShare';
 import { resolveMenuItemHppAndRecommendation } from '../src/utils/formatters';
-import { applyMarkDelivered } from '../src/utils/ledgerOps';
+import { applyMarkDelivered, applyRestockGood } from '../src/utils/ledgerOps';
 import { applyProduction } from '../src/utils/production';
 import { computeDiscount, specFromPromo } from '../src/utils/promo';
 import { computeSakReportFor } from '../src/utils/report';
@@ -503,4 +504,58 @@ test('utang biaya hanya untuk biaya usaha; bagi hasil petugas tidak menjadi utan
   );
   assert.equal(u.s.payables.length, 0, 'tidak menjadi utang');
   assert.equal(u.s.cashLedger.length, 1, 'dicatat sebagai uang keluar biasa');
+});
+
+// Temuan Dimas: barang jadi yang tumpah harus mengurangi laba sebesar modalnya.
+function usahaKopiLiteran() {
+  const u = new Usaha('Kopi Literan Dimas');
+  const kopi = u.menu({ name: 'Kopi susu literan', kind: 'barang_jadi', sellingPrice: 45_000, operatorSharePercent: 0, ingredients: [] });
+  u.commit((s) =>
+    applyRestockGood(
+      s,
+      { itemId: kopi, quantity: 8, pricePerUnit: 31_250, paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: '', recordedBy: 'Uji' },
+      u.now,
+      u.makeId
+    )
+  );
+  return { u, kopi };
+}
+
+test('Dimas: stok barang jadi dikurangi lewat Ubah Produk dihitung sebagai kerugian, neraca tetap cocok', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  const item = u.s.catalog.find((c) => c.id === kopi)!;
+  u.commit(
+    (s) => applySaveMenuItem(s, { ...item, finishedStock: 7, manualHpp: item.manualHpp, ingredients: [] }, kopi, u.ctx()),
+    'Stok diubah lewat Ubah Produk'
+  );
+  const r = u.laporan();
+  assert.equal(r.wasteMaterialCost, 31_250, 'satu liter tumpah = modal Rp31.250');
+  assert.equal(r.netProfit, -31_250);
+  const eq = checkEquity(u.s, u.saldo(), u.now);
+  assert.ok(!eq || Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
+});
+
+test('Dimas: barang jadi tumpah dicatat lewat Catat rusak, hasilnya sama', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  let res: { ok: boolean; message: string } = { ok: false, message: '' };
+  u.commit((s) => {
+    const out = applyLeftoverWaste(s, { kind: 'item', id: kopi, qty: 1, reason: 'Tumpah', by: 'Uji' }, u.ctx());
+    res = out;
+    return out.state;
+  });
+  assert.equal(res.ok, true, res.message);
+  assert.equal(u.s.catalog.find((c) => c.id === kopi)!.finishedStock, 7);
+  assert.equal(u.laporan().wasteMaterialCost, 31_250);
+  const eq = checkEquity(u.s, u.saldo(), u.now);
+  assert.ok(!eq || Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
+});
+
+test('pesanan dibayar tunai dengan kembalian: uang muka sama dengan uang yang masuk', () => {
+  const { u, kopi } = usahaKopiLiteran();
+  u.hari(2);
+  u.jual([u.baris(kopi, 2)], { paymentMethod: 'tunai', amountPaid: 100_000, isPreorder: true, dueAt: u.now });
+  const r = u.laporan();
+  assert.equal(r.customerDeposits, 90_000, 'uang muka 2 x Rp45.000, tanpa kembalian Rp10.000');
+  const eq = checkEquity(u.s, u.saldo(), u.now);
+  assert.ok(!eq || Math.abs(eq.difference) < 2, `neraca tidak seimbang: ${JSON.stringify(eq)}`);
 });

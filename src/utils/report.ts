@@ -273,7 +273,8 @@ export function computeSakReportFor(
   // Uang muka pesanan yang belum diserahkan: kewajiban menyerahkan barang/jasa ke pelanggan
   const customerDeposits = state.sales
     .filter((s) => isActiveSale(s) && !isDelivered(s))
-    .reduce((acc, s) => acc + s.amountPaid, 0);
+    // Uang yang benar-benar masuk: bayar tunai dengan kembalian mencatat uang diterima, bukan uang muka.
+    .reduce((acc, s) => acc + Math.min(s.totalAmount, Math.max(0, s.amountPaid - (s.changeAmount || 0))), 0);
   const equipmentAssetValue =
     state.equipmentAssetValue + fixedAssets.reduce((acc, a) => acc + bookValue(a, nowIso), 0);
   // Racikan hasil produksi ikut dihitung, dengan modal rata-rata produksinya.

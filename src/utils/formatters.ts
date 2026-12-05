@@ -58,14 +58,19 @@ export function formatWaktuSingkat(iso: string): string {
 }
 
 /**
- * Membaca angka desimal dari input pengguna Indonesia: "1,5" dan "1.5" sama-sama 1.5.
- * Titik dianggap pemisah ribuan bila ada koma (mis. "1.250,5" -> 1250.5).
+ * Membaca angka dari input pengguna Indonesia, sama di semua kolom:
+ * - Koma adalah desimal, titik pemisah ribuan: "1.250,5" menjadi 1250,5, dan "2,5" menjadi 2,5.
+ * - Tanpa koma, titik yang diikuti tepat tiga angka adalah pemisah ribuan: "5.000" menjadi 5000,
+ *   "1.500.000" menjadi 1500000. Titik lain tetap desimal: "1.5" menjadi 1,5.
+ * Dulu "5.000" dibaca 5, sehingga diskon, harga, atau stok bisa tercatat seribu kali lebih kecil.
  */
 export function parseDecimalInput(raw: string): number {
   const cleaned = (raw || '').replace(/[^\d.,-]/g, '');
   if (!cleaned) return 0;
   const normalized = cleaned.includes(',')
     ? cleaned.replace(/\./g, '').replace(',', '.')
+    : /^-?\d{1,3}(\.\d{3})+$/.test(cleaned)
+    ? cleaned.replace(/\./g, '')
     : cleaned;
   const n = parseFloat(normalized);
   return Number.isFinite(n) ? n : 0;

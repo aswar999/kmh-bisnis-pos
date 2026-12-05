@@ -54,6 +54,13 @@ test('angka desimal gaya Indonesia dibaca benar', () => {
   assert.equal(parseDecimalInput('1,5'), 1.5);
   assert.equal(parseDecimalInput('1.5'), 1.5);
   assert.equal(parseDecimalInput('1.250,5'), 1250.5);
+  // Titik ribuan tanpa koma: "5.000" lima ribu, bukan lima
+  assert.equal(parseDecimalInput('5.000'), 5000);
+  assert.equal(parseDecimalInput('1.500.000'), 1_500_000);
+  assert.equal(parseDecimalInput('Rp 25.000'), 25_000);
+  assert.equal(parseDecimalInput('2.500'), 2500);
+  assert.equal(parseDecimalInput('0.25'), 0.25);
+  assert.equal(parseDecimalInput('12.50'), 12.5);
   assert.equal(parseDecimalInput(''), 0);
   assert.equal(parseDecimalInput('abc'), 0);
 });

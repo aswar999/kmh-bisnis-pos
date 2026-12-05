@@ -447,6 +447,11 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
           {kind === 'barang_jadi' ? (
             <A11yField
               label="Stok saat ini"
+              helperText={
+                item
+                  ? 'Mengubah angka ini dicatat seperti hitung ulang stok: kekurangannya dihitung sebagai kerugian. Untuk barang rusak, tumpah, atau terbuang, lebih jelas lewat tombol Pilihan, Catat rusak, tumpah, atau terbuang.'
+                  : undefined
+              }
               keyboardType="number-pad"
               value={stockText}
               onChangeText={setStockText}

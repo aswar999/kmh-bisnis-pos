@@ -18,6 +18,7 @@ import { RestockGoodSheet } from '../components/RestockGoodSheet';
 import { ProductionSheet } from '../components/ProductionSheet';
 import { describeShelf, isProducedGood, shelfStatus } from '../utils/production';
 import { CostExplainSheet } from '../components/CostExplainSheet';
+import { WasteSheet } from '../components/WasteSheet';
 
 const KIND_LABEL: Record<CatalogMenuItem['kind'], string> = {
   racikan_resep: 'Racikan',
@@ -36,6 +37,7 @@ export const MenuAndRecipeScreen: React.FC = () => {
   const [restockItem, setRestockItem] = useState<CatalogMenuItem | null>(null);
   const [productionItem, setProductionItem] = useState<{ kind: 'item'; id: string } | null>(null);
   const [explain, setExplain] = useState<{ title: string; lines: string[] } | null>(null);
+  const [wasteItemId, setWasteItemId] = useState<string | null>(null);
   // Modal penuh hanya ditampilkan setelah pemilik menghitung biaya lainnya
   const overhead = useMemo(() => (state.overheadSettings?.reviewedAt ? computeOverhead(state) : null), [state]);
   const losingCount = overhead ? overhead.items.filter((x) => x.netProfit !== null && x.netProfit < 0).length : 0;
@@ -208,6 +210,9 @@ export const MenuAndRecipeScreen: React.FC = () => {
             ...(produced && !isReadOnlyViewer
               ? [{ key: 'produksi', label: 'Catat produksi', onPress: () => setProductionItem({ kind: 'item' as const, id: item.id }) }]
               : []),
+            ...(item.kind === 'barang_jadi' && item.finishedStock > 0 && !isReadOnlyViewer
+              ? [{ key: 'rusak', label: 'Catat rusak, tumpah, atau terbuang', onPress: () => setWasteItemId(item.id) }]
+              : []),
           ];
           const spoken = [
             `${item.name}, ${formatRpLisan(item.sellingPrice)} per ${item.unitLabel}`,
@@ -301,6 +306,11 @@ export const MenuAndRecipeScreen: React.FC = () => {
 
       <RestockGoodSheet item={restockItem} onClose={() => setRestockItem(null)} />
       <ProductionSheet visible={Boolean(productionItem)} initial={productionItem} onClose={() => setProductionItem(null)} />
+      <WasteSheet
+        visible={Boolean(wasteItemId)}
+        initialKey={wasteItemId ? `item:${wasteItemId}` : undefined}
+        onClose={() => setWasteItemId(null)}
+      />
       <CostExplainSheet
         title={explain?.title ?? null}
         lines={explain?.lines ?? []}

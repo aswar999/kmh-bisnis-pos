@@ -1,4 +1,6 @@
-import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, RecipeSop } from '../../types/models';
+import { CatalogItemKind, CatalogMenuItem, HppMode, KmhAppState, RecipeSop, StockMutation } from '../../types/models';
+import { actorName } from '../../utils/defaults';
+import { resolveMenuItemHppAndRecommendation } from '../../utils/formatters';
 import { OpCtx } from './types';
 
 export interface MenuItemDraft {
@@ -122,10 +124,34 @@ export function applySaveMenuItem(prev: KmhAppState, draft: MenuItemDraft, itemI
     staffFreePerShift: (draft.staffFreePerShift || 0) > 0 ? Math.round(draft.staffFreePerShift as number) : undefined,
   };
 
+  // Stok barang yang sudah ada diubah lewat Ubah Produk: dicatat seperti hitung ulang stok, dengan nilai modal.
+  // Kekurangan menjadi kerugian (rusak, tumpah, hilang), kelebihan mengurangi modal terjual.
+  // Dulu tercatat bernilai Rp0, sehingga laba terlalu besar dan rumus modal tidak cocok.
+  const stockDelta = existing && existing.kind === 'barang_jadi' && item.kind === 'barang_jadi' ? item.finishedStock - existing.finishedStock : 0;
+  const stockMutations: StockMutation[] = [];
+  if (stockDelta !== 0) {
+    const hpp = resolveMenuItemHppAndRecommendation(existing as CatalogMenuItem, prev.recipes, prev.materials).effectiveHpp;
+    stockMutations.push({
+      id: ctx.makeId('mut'),
+      createdAt: ctx.nowIso,
+      rawMaterialId: itemId,
+      rawMaterialName: item.name,
+      catalogItemId: itemId,
+      mutationType: 'stok_opname_waste',
+      quantityRecipeUnit: stockDelta,
+      recipeUnit: item.unitLabel,
+      totalCostImpact: Math.round(Math.abs(stockDelta) * hpp),
+      location: 'booth',
+      note: 'Stok diubah lewat Ubah Produk',
+      recordedBy: actorName(prev),
+    });
+  }
+
   return {
     ...prev,
     recipes,
     catalog: existing ? prev.catalog.map((c) => (c.id === itemId ? item : c)) : [...prev.catalog, item],
+    ...(stockMutations.length ? { stockMutations: [...stockMutations, ...prev.stockMutations] } : {}),
   };
 }
 

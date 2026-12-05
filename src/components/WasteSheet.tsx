@@ -13,15 +13,23 @@ const REASONS = ['Rusak', 'Basi atau kedaluwarsa', 'Dibuang atau hilang'];
  * Mencatat sisa barang yang rusak, basi, atau dibuang. Stok berkurang dan modalnya menjadi kerugian.
  * Bila diisi nama acara, kerugian ikut mengurangi laba acara di Bagi Hasil Acara.
  */
-export const WasteSheet: React.FC<{ visible: boolean; onClose: () => void; eventName?: string }> = ({
-  visible,
-  onClose,
-  eventName,
-}) => {
+export const WasteSheet: React.FC<{
+  visible: boolean;
+  onClose: () => void;
+  eventName?: string;
+  /** Barang yang langsung terpilih, mis. 'item:<id>' dari tombol Pilihan di tab Produk. */
+  initialKey?: string;
+}> = ({ visible, onClose, eventName, initialKey }) => {
   const { state, recordLeftoverWaste } = useKmhStore();
   const { palette } = useAccessibleTheme();
   const [search, setSearch] = useState('');
-  const [picked, setPicked] = useState('');
+  const [picked, setPicked] = useState(initialKey || '');
+  // Dibuka lagi untuk barang lain: pilihan ikut berganti (disesuaikan saat render, bukan efek).
+  const [lastInitial, setLastInitial] = useState(initialKey);
+  if (lastInitial !== initialKey) {
+    setLastInitial(initialKey);
+    setPicked(initialKey || '');
+  }
   const [qty, setQty] = useState('');
   const [reason, setReason] = useState(REASONS[0]);
 
