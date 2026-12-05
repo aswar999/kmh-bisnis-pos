@@ -195,6 +195,8 @@ export interface CatalogMenuItem {
 export type PaymentMethod = 'tunai' | 'qris' | 'transfer' | 'piutang_po';
 
 export interface CartLine {
+  /** Kunci baris di keranjang: satu produk boleh punya beberapa baris dengan permintaan berbeda. */
+  lineKey?: string;
   catalogItemId: string;
   sku: string;
   name: string;

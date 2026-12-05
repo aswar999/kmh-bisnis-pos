@@ -29,6 +29,7 @@ import {
 } from '../utils/formatters';
 import { formatQty, isMeasureUnit } from '../utils/units';
 import { FeeSheet } from '../components/FeeSheet';
+import { addOneToCart, isPlainLine, keyOf, mergeTwin, newLineKey, removeOneFromCart, splitOneFromCart } from '../utils/cartLines';
 import { estimatePortions, newShortages, PortionEstimate } from '../utils/ledgerOps';
 
 import { combineDiscounts, computeDiscount, describePromo, DiscountSpec, itemDiscountAmount, specFromPromo } from '../utils/promo';
@@ -81,7 +82,8 @@ export const LiveKasirScreen: React.FC = () => {
   const [cart, setCart] = useState<CartLine[]>([]);
 
   // Modal pengaturan item di keranjang (pilih terapis/barista & catatan pesanan)
-  const [editingCartItemId, setEditingCartItemId] = useState<string | null>(null);
+  /** Baris keranjang yang sedang diatur (kunci baris, bukan ID produk). */
+  const [editingLineKey, setEditingLineKey] = useState<string | null>(null);
   const [itemNoteDraft, setItemNoteDraft] = useState<string>('');
   const [itemOptsDraft, setItemOptsDraft] = useState<ChosenOption[]>([]);
   const [itemOperatorIdDraft, setItemOperatorIdDraft] = useState<string>('');
@@ -172,9 +174,9 @@ export const LiveKasirScreen: React.FC = () => {
     });
   }, [state.catalog, unitFilter, searchQuery]);
 
-  const cartMap = useMemo(() => {
-    const m = new Map<string, CartLine>();
-    cart.forEach((c) => m.set(c.catalogItemId, c));
+  const linesByItem = useMemo(() => {
+    const m = new Map<string, CartLine[]>();
+    cart.forEach((c) => m.set(c.catalogItemId, [...(m.get(c.catalogItemId) || []), c]));
     return m;
   }, [cart]);
 
@@ -257,9 +259,10 @@ export const LiveKasirScreen: React.FC = () => {
     // karena barangnya ada di tangan kasir, lalu diberi tahu saat bayar. Ditolak hanya bila pemilik
     // menyalakan Tolak penjualan bila bahan habis.
     if (item.kind === 'barang_jadi' && state.blockSaleWhenOut) {
-      const inCartLine = cart.find((p) => p.catalogItemId === item.id);
-      const inCartQty = inCartLine ? lineBaseQty(inCartLine) : 0;
-      if (inCartQty + (inCartLine?.packContains || 1) > item.finishedStock) {
+      const itemLines = cart.filter((p) => p.catalogItemId === item.id);
+      const inCartQty = itemLines.reduce((a, l) => a + lineBaseQty(l), 0);
+      const plain = [...itemLines].reverse().find(isPlainLine);
+      if (inCartQty + (plain?.packContains || 1) > item.finishedStock) {
         notify(
           item.finishedStock <= 0
             ? `${item.shortSpokenName} habis`
@@ -272,28 +275,21 @@ export const LiveKasirScreen: React.FC = () => {
 
     // Suara dan pengumuman di luar fungsi pembaru state: React boleh menjalankan fungsi itu
     // lebih dari sekali, dan pengumuman tidak boleh mengubah komponen lain saat render.
-    const shownQty = (cart.find((p) => p.catalogItemId === item.id)?.quantity || 0) + 1;
+    const shownQty = cart.filter((p) => p.catalogItemId === item.id).reduce((a, l) => a + l.quantity, 0) + 1;
     cue('add');
     announceShort(`${item.shortSpokenName}, ${shownQty}`);
 
     // Produk per ukuran (kg, meter, jam) yang baru masuk keranjang: langsung minta jumlahnya diketik.
+    const freshKey = newLineKey(item.id);
     const isNewMeasure = !cart.some((p) => p.catalogItemId === item.id) && isMeasureUnit(item.unitLabel);
     if (isNewMeasure) {
-      openLineDetailModal({ catalogItemId: item.id, quantity: 1 } as CartLine, true);
+      openLineDetailModal({ catalogItemId: item.id, lineKey: freshKey, quantity: 1 } as CartLine, true);
     }
 
-    setCart((prev) => {
-      const existing = prev.find((p) => p.catalogItemId === item.id);
-      const nextQty = existing ? existing.quantity + 1 : 1;
-
-      if (existing) {
-        return prev.map((p) =>
-          p.catalogItemId === item.id ? { ...p, quantity: nextQty } : p
-        );
-      }
-      return [
-        ...prev,
-        {
+    // Ketukan tambah masuk ke baris biasa terakhir; baris dengan permintaan atau kemasan tidak tersentuh.
+    setCart((prev) =>
+      addOneToCart(prev, {
+          lineKey: freshKey,
           catalogItemId: item.id,
           sku: item.sku,
           name: item.name,
@@ -308,30 +304,31 @@ export const LiveKasirScreen: React.FC = () => {
           operatorId: defaultOperator?.id,
           operatorName: defaultOperator?.name,
           operatorSharePercent: item.operatorSharePercent,
-        },
-      ];
-    });
+      })
+    );
   };
 
   const handleDecreaseOne = (item: CatalogMenuItem) => {
-    const current = cart.find((p) => p.catalogItemId === item.id);
-    if (!current) return;
+    const itemLines = cart.filter((p) => p.catalogItemId === item.id);
+    if (!itemLines.length) return;
+    const total = itemLines.reduce((a, l) => a + l.quantity, 0);
     cue('remove');
-    announceShort(current.quantity - 1 <= 0 ? `${item.shortSpokenName} dihapus dari pesanan` : `${item.shortSpokenName}, ${current.quantity - 1}`);
+    announceShort(total - 1 <= 0 ? `${item.shortSpokenName} dihapus dari pesanan` : `${item.shortSpokenName}, ${formatAngka(total - 1)}`);
+    setCart((prev) => removeOneFromCart(prev, item.id));
+  };
 
-    setCart((prev) => {
-      const existing = prev.find((p) => p.catalogItemId === item.id);
-      if (!existing) return prev;
-      const nextQty = existing.quantity - 1;
-      if (nextQty <= 0) return prev.filter((p) => p.catalogItemId !== item.id);
-      return prev.map((p) =>
-        p.catalogItemId === item.id ? { ...p, quantity: nextQty } : p
-      );
-    });
+  /** Pisahkan 1 dari baris ini menjadi baris sendiri, lalu langsung buka pengaturannya. */
+  const handleSplitOne = (line: CartLine) => {
+    if (line.quantity <= 1) return;
+    const newKey = newLineKey(line.catalogItemId);
+    const { piece } = splitOneFromCart(cart, line, newKey);
+    setCart((prev) => splitOneFromCart(prev, line, newKey).cart);
+    announceShort(`1 ${line.shortSpokenName} dipisahkan`);
+    openLineDetailModal(piece);
   };
 
   const openLineDetailModal = (line: CartLine, askQty = false) => {
-    setEditingCartItemId(line.catalogItemId);
+    setEditingLineKey(keyOf(line));
     setItemQtyDraft(askQty ? '' : String(line.quantity).replace('.', ','));
     setItemPackDraft(line.packName || '');
     setItemOptsDraft(line.options || []);
@@ -344,9 +341,9 @@ export const LiveKasirScreen: React.FC = () => {
   };
 
   const saveLineDetailModal = () => {
-    if (!editingCartItemId) return;
-    const editingLine = cart.find((l) => l.catalogItemId === editingCartItemId);
-    const catItem = state.catalog.find((c) => c.id === editingCartItemId);
+    if (!editingLineKey) return;
+    const editingLine = cart.find((l) => keyOf(l) === editingLineKey);
+    const catItem = state.catalog.find((c) => c.id === editingLine?.catalogItemId);
     const pack = itemPackDraft ? catItem?.sellPacks?.find((p) => p.name === itemPackDraft) : undefined;
     const unitLbl = pack ? pack.name : catItem?.unitLabel || editingLine?.unitLabel || '';
     // Jumlah: pecahan hanya untuk satuan ukur; di bawah minimal ditagih sebesar minimal.
@@ -387,9 +384,9 @@ export const LiveKasirScreen: React.FC = () => {
       itemDiscount = { kind: itemDiscKindDraft, value };
     }
     const chosenOp = state.operators.find((o) => o.id === itemOperatorIdDraft);
-    setCart((prev) =>
-      prev.map((l) =>
-        l.catalogItemId !== editingCartItemId
+    setCart((prev) => {
+      const updated = prev.map((l) =>
+        keyOf(l) !== editingLineKey
           ? l
           : {
               ...l,
@@ -419,9 +416,11 @@ export const LiveKasirScreen: React.FC = () => {
               operatorName: chosenOp?.name,
               itemDiscount,
             }
-      )
-    );
-    setEditingCartItemId(null);
+      );
+      // Bila sekarang sama persis dengan baris lain, keduanya digabung.
+      return mergeTwin(updated, editingLineKey);
+    });
+    setEditingLineKey(null);
     notify(
       itemDiscount && editingLine
         ? `Diskon ${editingLine.shortSpokenName} ${formatRpLisan(itemDiscountAmount({ ...editingLine, itemDiscount }))} disimpan`
@@ -448,6 +447,7 @@ export const LiveKasirScreen: React.FC = () => {
     setCheckoutOpen(true);
   };
 
+  /** Hapus semua baris produk ini dari keranjang. */
   const handleRemoveLine = (item: CatalogMenuItem) => {
     cue('remove');
     setCart((prev) => prev.filter((p) => p.catalogItemId !== item.id));
@@ -668,32 +668,55 @@ export const LiveKasirScreen: React.FC = () => {
   const needsWorker = (item: CatalogMenuItem) =>
     item.feeItem ? item.operatorSharePercent > 0 : item.kind === 'jasa_layanan' || item.operatorSharePercent > 0;
   /** Tindakan untuk barang di keranjang: dipakai tombol Pilihan dan jalan pintas, supaya selalu sama. */
-  const lineActions = (item: CatalogMenuItem, inCart: CartLine | undefined): ItemAction[] =>
-    inCart
-      ? [
-          { key: 'jumlah', label: 'Ketik jumlah', onPress: () => openLineDetailModal(inCart) },
-          { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
-          { key: 'diskon', label: inCart.itemDiscount ? 'Ubah diskon produk ini' : 'Beri diskon produk ini', onPress: () => openLineDetailModal(inCart) },
-          {
-            key: 'petugas',
-            label: needsWorker(item)
-              ? 'Atur petugas dan catatan'
-              : item.optionGroups?.some((g) => g.options.length > 0)
-              ? 'Pilih permintaan dan catatan'
-              : 'Tulis catatan',
-            onPress: () => openLineDetailModal(inCart),
-          },
-          { key: 'hapus', label: 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
-        ]
-      : [];
-  const editingItem = editingCartItemId ? state.catalog.find((c) => c.id === editingCartItemId) : undefined;
+  /** Keterangan satu baris keranjang, mis. "1 gelas, kurang gula". */
+  const describeLine = (l: CartLine) =>
+    [`${formatAngka(l.quantity)} ${l.unitLabel}`, lineOptionsText(l), l.note ? `catatan ${l.note}` : ''].filter(Boolean).join(', ');
+  const canSplit = (item: CatalogMenuItem, l: CartLine) => l.quantity > 1 && !isMeasureUnit(item.unitLabel) && !l.staffFree;
+  const hasRequests = (item: CatalogMenuItem) => Boolean(item.optionGroups?.some((g) => g.options.length > 0));
+  const settingsLabel = (item: CatalogMenuItem) =>
+    needsWorker(item) ? 'Atur petugas dan catatan' : hasRequests(item) ? 'Pilih permintaan dan catatan' : 'Tulis catatan';
+
+  /**
+   * Tindakan Pilihan untuk produk di keranjang. Satu baris: tindakan seperti biasa ditambah Pisahkan 1.
+   * Beberapa baris (mis. 1 kurang gula dan 1 biasa): setiap baris punya tindakan Atur sendiri.
+   */
+  const lineActions = (item: CatalogMenuItem, lines: CartLine[]): ItemAction[] => {
+    if (lines.length === 0) return [];
+    const common: ItemAction[] = [
+      { key: 'kurangi', label: `Kurangi 1 ${item.shortSpokenName}`, onPress: () => handleDecreaseOne(item) },
+      { key: 'hapus', label: lines.length > 1 ? `Hapus semua ${item.shortSpokenName} dari pesanan` : 'Hapus dari pesanan', destructive: true, onPress: () => handleRemoveLine(item) },
+    ];
+    if (lines.length === 1) {
+      const l = lines[0];
+      return [
+        { key: 'jumlah', label: 'Ketik jumlah', onPress: () => openLineDetailModal(l) },
+        ...(canSplit(item, l)
+          ? [{ key: 'pisah', label: `Pisahkan 1 ${l.unitLabel} untuk permintaan berbeda`, onPress: () => handleSplitOne(l) }]
+          : []),
+        { key: 'diskon', label: l.itemDiscount ? 'Ubah diskon produk ini' : 'Beri diskon produk ini', onPress: () => openLineDetailModal(l) },
+        { key: 'petugas', label: settingsLabel(item), onPress: () => openLineDetailModal(l) },
+        ...common,
+      ];
+    }
+    return [
+      ...lines.flatMap((l, i): ItemAction[] => [
+        { key: `atur-${i}`, label: `Atur ${describeLine(l)}`, onPress: () => openLineDetailModal(l) },
+        ...(canSplit(item, l) ? [{ key: `pisah-${i}`, label: `Pisahkan 1 dari ${describeLine(l)}`, onPress: () => handleSplitOne(l) }] : []),
+      ]),
+      ...common,
+    ];
+  };
+  const editingCartLine = editingLineKey ? cart.find((l) => keyOf(l) === editingLineKey) : undefined;
+  const editingItem = editingLineKey
+    ? state.catalog.find((c) => c.id === (editingCartLine?.catalogItemId || editingLineKey.split('#')[0]))
+    : undefined;
   const editingNeedsWorker = editingItem ? needsWorker(editingItem) : false;
 
   const swipeSummarySpokenText =
     totalItemsCount === 0
       ? 'Ringkasan transaksi: belum ada item dipilih.'
       : `Ringkasan transaksi: ${cart
-          .map((c) => `${c.shortSpokenName} ${formatAngka(c.quantity)}`)
+          .map((c) => `${c.shortSpokenName} ${formatAngka(c.quantity)}${lineOptionsText(c) ? ` ${lineOptionsText(c)}` : ''}`)
           .join(', ')}. Total ${totalItemsCount} item, sejumlah ${formatRpLisan(
           cartSubtotal
         )}.`;
@@ -878,8 +901,11 @@ export const LiveKasirScreen: React.FC = () => {
           </A11yText>
         ) : null}
         {filteredMenu.map((item) => {
-          const inCart = cartMap.get(item.id);
-          const qty = inCart?.quantity || 0;
+          const lines = linesByItem.get(item.id) || [];
+          // Satu baris: keterangannya seperti biasa. Beberapa baris: setiap baris disebut.
+          const inCart = lines.length === 1 ? lines[0] : undefined;
+          const qty = lines.reduce((a, l) => a + l.quantity, 0);
+          const multiText = lines.length > 1 ? lines.map(describeLine).join('; ') : '';
 
           return (
             <A11yCard
@@ -895,17 +921,17 @@ export const LiveKasirScreen: React.FC = () => {
                 accessibilityRole="button"
                 accessibilityLabel={`${item.name}, harga ${formatRpLisan(item.sellingPrice)}${
                   stockText(item, true)
-                }${qty > 0 ? `, di keranjang ${formatAngka(qty)} ${item.unitLabel}` : ''}${inCart && lineOptionsText(inCart) ? `, ${lineOptionsText(inCart)}` : ''}${
+                }${qty > 0 ? `, di keranjang ${formatAngka(qty)} ${item.unitLabel}` : ''}${multiText ? `: ${multiText}` : ''}${inCart && lineOptionsText(inCart) ? `, ${lineOptionsText(inCart)}` : ''}${
                   inCart && needsWorker(item) && inCart.operatorName ? `, dikerjakan ${inCart.operatorName}` : ''
                 }${inCart?.itemDiscount ? `, diskon ${formatRpLisan(itemDiscountAmount(inCart))}` : ''}`}
                 accessibilityHint={
-                  inCart
+                  lines.length > 0
                     ? 'Ketuk dua kali untuk menambah 1. Tombol Kurangi ada sesudah ini'
                     : 'Ketuk dua kali untuk menambah 1 ke pesanan'
                 }
                 onPress={() => handleAddOne(item)}
                 // Jalan pintas untuk pengguna mahir; semuanya juga ada sebagai tombol yang terlihat.
-                {...actionProps(actionSheet, item.name, lineActions(item, inCart))}
+                {...actionProps(actionSheet, item.name, lineActions(item, lines))}
                 style={[styles.menuTapZone, { minHeight: Math.round(54 * scale) }]}
               ><A11yGroup>
                 <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden style={{ flex: 1, paddingRight: 10 }}>
@@ -938,7 +964,7 @@ export const LiveKasirScreen: React.FC = () => {
               </A11yGroup></Pressable>
 
               {/* Kontrol Kurangi / Tambah / Pilih Petugas hanya muncul saat item ada di keranjang */}
-              {inCart ? (
+              {lines.length > 0 ? (
                 // Pembaca layar: kartu (tambah), lalu langsung tombol Kurangi.
                 <View style={[styles.cartInlineControls, { borderTopColor: palette.border }]}>
                   <View style={styles.stepperRow}>
@@ -965,16 +991,20 @@ export const LiveKasirScreen: React.FC = () => {
                   {/* Keterangan petugas atau catatan, lalu tombol Pilihan */}
                   <View style={[styles.rowBetween, { marginTop: 8 }]} >
                     <A11yText variant="caption" color={palette.textSecondary} style={{ flex: 1 }} a11yHidden={srOn}>
-                      {[
-                        inCart.itemDiscount ? `Diskon ${formatRp(itemDiscountAmount(inCart))}` : '',
-                        needsWorker(item) ? `Petugas: ${inCart.operatorName || '-'}` : '',
-                        inCart.note ? `Catatan: ${inCart.note}` : '',
-                      ]
+                      {(inCart
+                        ? [
+                            lineOptionsText(inCart),
+                            inCart.itemDiscount ? `Diskon ${formatRp(itemDiscountAmount(inCart))}` : '',
+                            needsWorker(item) ? `Petugas: ${inCart.operatorName || '-'}` : '',
+                            inCart.note ? `Catatan: ${inCart.note}` : '',
+                          ]
+                        : [multiText]
+                      )
                         .filter(Boolean)
                         .join('. ')}
                     </A11yText>
                     {/* Semua tindakan baris ini; isinya sama dengan jalan pintas pembaca layar dan tekan lama */}
-                    <OptionsButton title={item.shortSpokenName} actions={lineActions(item, inCart)} />
+                    <OptionsButton title={item.shortSpokenName} actions={lineActions(item, lines)} />
                   </View>
                 </View>
               ) : null}
@@ -1066,10 +1096,10 @@ export const LiveKasirScreen: React.FC = () => {
 
       {/* MODAL PILIH PETUGAS (BARISTA / TERAPIS) & CATATAN PESANAN */}
       <Modal
-        visible={Boolean(editingCartItemId)}
+        visible={Boolean(editingLineKey)}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setEditingCartItemId(null)}
+        onRequestClose={() => setEditingLineKey(null)}
       >
         <A11ySheetBackdrop>
           <View
@@ -1085,7 +1115,7 @@ export const LiveKasirScreen: React.FC = () => {
               {editingItem ? editingItem.name : 'Produk di Keranjang'}
             </A11yText>
 
-            {editingItem?.sellPacks?.length && !cart.find((l) => l.catalogItemId === editingCartItemId)?.staffFree ? (
+            {editingItem?.sellPacks?.length && !editingCartLine?.staffFree ? (
               <A11yChoice<string>
                 label="Dijual per"
                 value={itemPackDraft}
@@ -1206,7 +1236,7 @@ export const LiveKasirScreen: React.FC = () => {
               <A11yButton
                 variant="outline"
                 label="Batal"
-                onPress={() => setEditingCartItemId(null)}
+                onPress={() => setEditingLineKey(null)}
                 style={{ flex: 1, marginRight: 8 }}
               />
               <A11yButton
@@ -1254,7 +1284,7 @@ export const LiveKasirScreen: React.FC = () => {
               Total Tagihan: {formatRp(finalBillTotal)}
             </A11yText>
             <A11yText variant="caption" color={palette.textSecondary}>
-              {cart.map((c) => `${formatAngka(c.quantity)} ${c.unitLabel} ${c.name}`).join(', ')}
+              {cart.map((c) => `${formatAngka(c.quantity)} ${c.unitLabel} ${c.name}${lineOptionsText(c) ? ` (${lineOptionsText(c)})` : ''}`).join(', ')}
             </A11yText>
           </A11yCard>
 

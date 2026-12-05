@@ -60,7 +60,7 @@ Disepakati 5 Desember 2026. Satu mekanisme untuk ukuran, tambahan berharga, dura
 - Setiap produk boleh punya beberapa kelompok pilihan: pilih satu atau boleh beberapa, wajib atau tidak, dan setiap pilihan punya perubahan harga dan perubahan bahan (menambah, mengurangi, atau mengganti bahan).
 - Contoh: Ukuran (sedang bawaan, besar +Rp5.000 dengan bahan lebih banyak), Tambahan (extra shot +Rp5.000 menambah biji kopi; susu oat +Rp7.000 mengganti susu UHT), Durasi pijat (60 menit dan 90 menit, masing-masing dengan lama kerja dan bahan).
 - Di Kasir, satu ketukan tetap cukup karena pilihan bawaan langsung terpilih. TalkBack membacakan ringkasnya, misalnya Kopsuren, besar, extra shot, kurang gula, 28 ribu rupiah.
-- Satu produk dengan pilihan berbeda menjadi baris terpisah di keranjang. Sekarang satu produk masih satu baris, jadi 2 gelas yang satu kurang gula dan satu biasa belum bisa dibedakan.
+- Satu produk dengan pilihan berbeda menjadi baris terpisah di keranjang: sudah ada di 1.5.1 lewat Pisahkan 1. Nanti pilihan wajib (ukuran, durasi) langsung membuat baris sendiri.
 - Stok, modal, dan bagi hasil mengikuti pilihan. Pilihan yang dibeli disimpan di nota, supaya nota lama tetap benar bila menu diubah. Laporan bisa merinci pilihan yang terjual.
 - Pilihan tidak boleh mematikan fitur lain (kemasan, diskon, harga karyawan), berbeda dengan majoo.
 - Produk lama yang dibuat terpisah (Pijat 60 Menit dan Pijat 90 Menit) tetap jalan; menggabungkannya boleh, tidak dipaksa.

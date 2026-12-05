@@ -893,3 +893,22 @@ test('biaya lain tercatat sebagai pendapatan jasa tanpa stok dan tanpa modal, ba
   assert.equal(u.s.stockMutations.filter((m) => m.referenceId === sale.id).length, 0, 'tidak ada mutasi stok');
   neracaCocok(u);
 });
+
+test('dua baris produk yang sama dengan permintaan berbeda: stok, modal, dan struk benar', () => {
+  const u = new Usaha('Uji dua baris');
+  u.commit((s) => applyOpeningBalances(s, kosong(u), u.now, u.makeId), 'Saldo awal');
+  const gula = u.bahan({ name: 'Gula', purchaseUnit: 'kg', recipeUnit: 'gram', conversionFactor: 1000, packPrice: 15_000 });
+  u.commit((s) => applyRestockMaterial(s, { rawMaterialId: gula, packCount: 1, pricePerPack: 15_000, destination: 'booth', paymentMode: 'lunas_kas', walletId: u.wallet('bank'), supplierName: 'Toko', recordedBy: 'Uji' }, u.ctx()));
+  const teh = u.menu({ name: 'Es teh', kind: 'racikan_resep', sellingPrice: 5_000, operatorSharePercent: 0, ingredients: [{ rawMaterialId: gula, amount: 20 }] });
+  const sale = u.jual(
+    [
+      { ...u.baris(teh, 2), lineKey: 'a' },
+      { ...u.baris(teh, 1), lineKey: 'b', options: [{ group: 'Permintaan', name: 'Kurang gula', priceDelta: 0 }], itemDiscount: { kind: 'rupiah', value: 1_000 } },
+    ],
+    { paymentMethod: 'tunai', discountAmount: 1_000, lineDiscounts: [0, 1_000] }
+  );
+  assert.equal(sale.totalAmount, 14_000);
+  assert.equal(1000 - u.stok(gula), 60, '3 gelas x 20 gram');
+  assert.equal(sale.lines.length, 2);
+  neracaCocok(u);
+});

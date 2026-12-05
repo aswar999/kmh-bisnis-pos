@@ -54,6 +54,8 @@ export function applyStaffPricing(
   const lines: CartLine[] = [];
   const explanations: string[] = [];
   let savings = 0;
+  // Jatah yang terpakai ikut dihitung antarbaris: satu produk boleh ada di beberapa baris keranjang.
+  const usedNow = new Map(used);
 
   cart.forEach((line) => {
     const item = catalog.find((c) => c.id === line.catalogItemId);
@@ -61,8 +63,9 @@ export function applyStaffPricing(
       lines.push(line);
       return;
     }
-    const allowance = Math.max(0, (item.staffFreePerShift || 0) - (used.get(item.id) || 0));
+    const allowance = Math.max(0, (item.staffFreePerShift || 0) - (usedNow.get(item.id) || 0));
     const freeQty = Math.min(line.quantity, allowance);
+    usedNow.set(item.id, (usedNow.get(item.id) || 0) + freeQty);
     const paidQty = line.quantity - freeQty;
     const staffPrice = (item.staffPrice || 0) > 0 ? Math.min(item.staffPrice as number, line.unitPrice) : line.unitPrice;
     const parts: string[] = [];
