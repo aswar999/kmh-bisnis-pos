@@ -10,7 +10,7 @@ import {
   A11yText,
   useAccessibleTheme, A11yGroup } from '../components/A11yPrimitives';
 import { NEW_PACK, UnitQtyField } from '../components/UnitQtyField';
-import { baseUnitName, convertQtyText, defaultPurchaseUnit, findUnit, formatQty, materialUnits, priceUnit, standardFactor, toBaseQty, unitChoices } from '../utils/units';
+import { baseUnitName, convertQtyText, defaultPurchaseUnit, describeUnit, findUnit, formatQty, materialUnits, priceUnit, standardFactor, toBaseQty, unitChoices } from '../utils/units';
 import { RawMaterial } from '../types/models';
 import { formatAngka, formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { describeIntermediate, isIntermediateMaterial, isLowStock, unitCostOfMaterial } from '../utils/bom';
@@ -33,6 +33,7 @@ export const SupplyChainScreen: React.FC = () => {
     addSupplier,
     setMaterialMinStock,
     addMaterialPackUnit,
+    removeMaterialPackUnit,
   } = useKmhStore();
   const mutPage = usePaged(state.stockMutations);
   const actionSheet = useActionSheet();
@@ -85,6 +86,36 @@ export const SupplyChainScreen: React.FC = () => {
     setAlertInput(mat.minStockAlert > 0 ? String(mat.minStockAlert).replace('.', ',') : '');
     setAlertUnit(baseUnitName(mat));
     setAlertTarget(mat);
+  };
+
+  // Atur Kemasan: daftar kemasan bahan, tambah, ubah isi, dan hapus.
+  const [packTargetId, setPackTargetId] = useState<string | null>(null);
+  const packTarget = packTargetId ? state.materials.find((m) => m.id === packTargetId) || null : null;
+  const [packName, setPackName] = useState('');
+  const [packQty, setPackQty] = useState('');
+  const [packOf, setPackOf] = useState('');
+  const [packErr, setPackErr] = useState('');
+  const openPacks = (mat: RawMaterial) => {
+    setPackTargetId(mat.id);
+    setPackName('');
+    setPackQty('');
+    setPackOf(baseUnitName(mat));
+    setPackErr('');
+  };
+  const savePack = () => {
+    if (!packTarget) return;
+    const qty = parseDecimalInput(packQty);
+    const of = findUnit(packTarget, packOf)?.factor || 0;
+    if (!packName.trim() || !(qty > 0) || !(of > 0)) {
+      const msg = 'Isi nama kemasan dan isinya, misalnya dus berisi 24 botol';
+      setPackErr(msg);
+      notify(msg, 'error');
+      return;
+    }
+    addMaterialPackUnit(packTarget.id, { name: packName.trim(), factor: qty * of, contains: qty, containsUnit: findUnit(packTarget, packOf)?.name || packOf });
+    notify(`Kemasan disimpan: 1 ${packName.trim()} berisi ${formatQty(packTarget, qty * of, { spoken: true })}`, 'success');
+    setPackName('');
+    setPackQty('');
   };
 
   const [newSupOpen, setNewSupOpen] = useState(false);
@@ -289,6 +320,7 @@ export const SupplyChainScreen: React.FC = () => {
     { key: 'pindah', label: 'Pindah stok gudang dan toko', onPress: () => openTransfer(mat) },
     { key: 'hitung', label: 'Hitung ulang stok atau catat bahan rusak', onPress: () => openOpname(mat) },
     { key: 'batas', label: 'Atur batas stok menipis', onPress: () => openAlert(mat) },
+    { key: 'kemasan', label: 'Atur kemasan', onPress: () => openPacks(mat) },
   ];
 
   return (
@@ -1058,6 +1090,91 @@ export const SupplyChainScreen: React.FC = () => {
           </View>
         </A11ySheetBackdrop>
       </Modal>
+      <Modal visible={Boolean(packTarget)} animationType="slide" transparent onRequestClose={() => setPackTargetId(null)}>
+        <A11ySheetBackdrop>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            accessibilityViewIsModal
+            style={[styles.modalSheet, { backgroundColor: palette.bgSurface, borderColor: palette.borderStrong }]}
+          >
+            {packTarget ? (
+              <>
+                <A11yText variant="section" isHeader style={{ marginBottom: 10 }}>
+                  Kemasan {packTarget.name}
+                </A11yText>
+                <A11yText variant="caption" style={{ marginBottom: 10 }}>
+                  Stok tetap dihitung dalam {findUnit(packTarget, baseUnitName(packTarget))?.spoken || baseUnitName(packTarget)}. Kemasan hanya cara menulis
+                  jumlah, jadi mengubah atau menghapusnya tidak mengubah stok.
+                </A11yText>
+                {materialUnits(packTarget).filter((u) => u.kind === 'kemasan').length === 0 ? (
+                  <A11yText style={{ marginBottom: 10 }}>Belum ada kemasan.</A11yText>
+                ) : (
+                  materialUnits(packTarget)
+                    .filter((u) => u.kind === 'kemasan')
+                    .map((u) => {
+                      const own = (packTarget.packUnits || []).some((p) => p.name.toLowerCase() === u.name.toLowerCase());
+                      return (
+                        <A11yCard key={u.name}>
+                          <A11yText bold>{describeUnit(packTarget, u)}</A11yText>
+                          {own ? (
+                            <A11yButton
+                              compact
+                              variant="outline"
+                              label={`Hapus Kemasan ${u.name}`}
+                              onPress={async () => {
+                                const ok = await confirmAction(`Hapus kemasan ${u.name}?`, 'Stok tidak berubah. Kemasan ini tidak muncul lagi di pilihan satuan.', 'Hapus', true);
+                                if (!ok) return;
+                                removeMaterialPackUnit(packTarget.id, u.name);
+                                notify(`Kemasan ${u.name} dihapus`, 'success');
+                              }}
+                            />
+                          ) : (
+                            <A11yText variant="caption">Satuan beli bahan ini. Ubah lewat data bahan.</A11yText>
+                          )}
+                        </A11yCard>
+                      );
+                    })
+                )}
+                <A11yText variant="subheading" isHeader style={{ marginTop: 8, marginBottom: 8 }}>
+                  Tambah atau ubah kemasan
+                </A11yText>
+                <A11yField
+                  label="Nama kemasan"
+                  placeholder="Misal: dus, karung, pak"
+                  helperText="Nama yang sudah ada akan diganti isinya."
+                  value={packName}
+                  error={packErr}
+                  onChangeText={(v) => {
+                    setPackName(v);
+                    setPackErr('');
+                  }}
+                />
+                <A11yField
+                  label={`1 ${packName.trim() || 'kemasan'} berisi berapa?`}
+                  keyboardType="decimal-pad"
+                  value={packQty}
+                  onChangeText={(v) => {
+                    setPackQty(v);
+                    setPackErr('');
+                  }}
+                />
+                <A11yChoice<string>
+                  label="Isinya dalam satuan"
+                  horizontal
+                  value={packOf}
+                  onChange={setPackOf}
+                  options={unitChoices(packTarget).map((u) => ({ value: u.name, label: u.spoken }))}
+                />
+                <View style={[styles.rowBetween, { marginBottom: 24 }]}>
+                  <A11yButton variant="outline" label="Tutup" onPress={() => setPackTargetId(null)} style={{ flex: 1, marginRight: 8 }} />
+                  <A11yButton variant="primary" label="Simpan Kemasan" onPress={savePack} style={{ flex: 1 }} />
+                </View>
+              </>
+            ) : null}
+          </ScrollView>
+        </A11ySheetBackdrop>
+      </Modal>
+
       <ProductionSheet visible={production.open} initial={production.target} onClose={() => setProduction({ open: false, target: null })} />
     </ScrollView>
   );

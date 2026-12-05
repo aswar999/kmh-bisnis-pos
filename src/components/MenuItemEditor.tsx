@@ -21,11 +21,19 @@ import { computeOverhead, estimateOverheadForItem } from '../utils/overhead';
 import { useRouter } from 'expo-router';
 import { announceShort, notify, confirmAction } from '../services/a11yFeedback';
 import { describeIntermediate, isIntermediateMaterial, unitCostOfMaterial } from '../utils/bom';
+import { baseUnitName, convertQtyText, formatQty, toBaseQty } from '../utils/units';
+import { UnitQtyField } from './UnitQtyField';
+
+/** Jumlah bahan dalam satuan dasar, dari angka dan satuan yang diketik. */
+const rowAmount = (mat: RawMaterial, r: { amountText: string; unit?: string }) =>
+  toBaseQty(mat, parseDecimalInput(r.amountText), r.unit || baseUnitName(mat));
 
 interface IngredientRow {
   key: string;
   rawMaterialId: string;
   amountText: string;
+  /** Satuan yang diketik, mis. kg; disimpan tetap dalam satuan dasar bahan. Kosong = satuan dasar. */
+  unit?: string;
 }
 
 const KIND_OPTIONS: { id: CatalogItemKind; label: string; hint: string; unit: string }[] = [
@@ -57,7 +65,7 @@ export function describeComposition(recipe: RecipeSop | undefined, materials: Ra
   return recipe.ingredients
     .map((ing) => {
       const mat = materials.find((m) => m.id === ing.rawMaterialId);
-      return `${formatAngka(ing.amount)} ${mat?.recipeUnit || ing.recipeUnit} ${mat?.name || ing.rawMaterialName}`;
+      return `${mat ? formatQty(mat, ing.amount) : `${formatAngka(ing.amount)} ${ing.recipeUnit}`} ${mat?.name || ing.rawMaterialName}`;
     })
     .join(', ');
 }
@@ -156,7 +164,7 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
     () =>
       filledRows.reduce((acc, r) => {
         const mat = state.materials.find((m) => m.id === r.rawMaterialId);
-        return acc + (mat ? parseDecimalInput(r.amountText) * unitCostOfMaterial(mat.id, state.materials) : 0);
+        return acc + (mat ? rowAmount(mat, r) * unitCostOfMaterial(mat.id, state.materials) : 0);
       }, 0),
     [filledRows, state.materials]
   );
@@ -317,10 +325,10 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
       operatorSharePercent: parseDecimalInput(shareText),
       manualHpp: usesComposition && filledRows.length > 0 ? 0 : parseDecimalInput(manualHppText),
       ingredients: usesComposition
-        ? filledRows.map((r) => ({
-            rawMaterialId: r.rawMaterialId,
-            amount: parseDecimalInput(r.amountText),
-          }))
+        ? filledRows.map((r) => {
+            const mat = state.materials.find((m) => m.id === r.rawMaterialId);
+            return { rawMaterialId: r.rawMaterialId, amount: mat ? rowAmount(mat, r) : parseDecimalInput(r.amountText) };
+          })
         : [],
       active,
       durationMinutes: kind === 'jasa_layanan' ? parseDecimalInput(durationText) || undefined : undefined,
@@ -491,13 +499,23 @@ export const MenuItemEditor: React.FC<MenuItemEditorProps> = ({
                     </A11yText>
                     <View style={styles.rowBetween}>
                       <View style={{ flex: 1, marginRight: 8 }}>
-                        <A11yField
-                          label={`Jumlah ${mat.name} (${mat.recipeUnit})`}
-                          keyboardType="decimal-pad"
+                        <UnitQtyField
+                          material={mat}
+                          label={`Jumlah ${mat.name}`}
                           value={row.amountText}
                           onChangeText={(v) =>
                             setRows((prev) =>
                               prev.map((r) => (r.key === row.key ? { ...r, amountText: v } : r))
+                            )
+                          }
+                          unit={row.unit || baseUnitName(mat)}
+                          onUnitChange={(u) =>
+                            setRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key
+                                  ? { ...r, unit: u, amountText: convertQtyText(mat, r.amountText, r.unit || baseUnitName(mat), u, parseDecimalInput) }
+                                  : r
+                              )
                             )
                           }
                         />

@@ -129,6 +129,16 @@ export function applyAddPackUnit(prev: KmhAppState, materialId: string, pack: { 
   };
 }
 
+/** Hapus kemasan bahan. Stok tersimpan dalam satuan dasar, jadi tidak ada angka yang berubah. */
+export function applyRemovePackUnit(prev: KmhAppState, materialId: string, name: string): KmhAppState {
+  return {
+    ...prev,
+    materials: prev.materials.map((m) =>
+      m.id !== materialId ? m : { ...m, packUnits: (m.packUnits || []).filter((p) => p.name.toLowerCase() !== name.toLowerCase()) }
+    ),
+  };
+}
+
 /** Pindah stok bahan antara gudang dan toko atau stan. Tidak bisa memindahkan lebih dari yang ada. */
 export function applyTransferStock(
   prev: KmhAppState,

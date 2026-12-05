@@ -6,6 +6,7 @@ import { useKmhStore } from '../context/KmhStoreContext';
 import { notify } from '../services/a11yFeedback';
 import { actorName } from '../utils/defaults';
 import { formatAngka, formatRp, parseDecimalInput } from '../utils/formatters';
+import { formatQty } from '../utils/units';
 import { consumeMaterials, defaultShelfLife, productionTargets, productionUsage } from '../utils/production';
 
 type Target = { kind: 'material' | 'item'; id: string };
@@ -32,6 +33,11 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
   const [error, setError] = useState<string | undefined>();
 
   const q = parseDecimalInput(qty);
+  /** Bahan terpakai ditulis dalam satuan yang mudah dibaca, mis. 1,5 kg, bukan 1500 gram. */
+  const lineQty = (l: { id?: string; name: string; unit: string; qty: number }) => {
+    const mat = state.materials.find((m) => m.name === l.name);
+    return mat ? formatQty(mat, l.qty) : `${formatAngka(Math.round(l.qty * 100) / 100)} ${l.unit}`;
+  };
   const preview = useMemo(() => {
     if (!chosen || q <= 0) return null;
     const usage = productionUsage(state, { kind: chosen.kind, id: chosen.id, quantity: q });
@@ -137,7 +143,7 @@ const ProductionForm: React.FC<{ initial: Target | null; onClose: () => void }> 
                     </A11yText>
                     {preview.lines.map((l) => (
                       <A11yText key={l.name}>
-                        {formatAngka(Math.round(l.qty * 100) / 100)} {l.unit} {l.name}
+                        {lineQty(l)} {l.name}
                       </A11yText>
                     ))}
                     <A11yText style={{ marginTop: 4 }}>

@@ -49,6 +49,8 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Hitung Ulang Stok, Pindah Stok, dan Batas Menipis bisa diisi dalam satuan mana pun.
 - Stok ditampilkan dalam satuan yang mudah dibaca, misalnya 1,97 kg, 2 dus dan 5 botol, atau 1 karung dan 12,5 kg. Pembaca layar membacakan satuannya lengkap, misalnya kilogram dan mililiter.
 - Bahan baru dengan satuan baku sekeluarga, misalnya kg dan gram, tidak perlu diisi angka konversinya.
+- Resep, Catat Produksi, Catat Rusak, dan stok di Saldo Awal juga bisa diisi dalam satuan mana pun. Contohnya resep 0,5 kg tepung, yang disimpan sebagai 500 gram.
+- Kemasan bisa diatur dari Pilihan bahan, Atur Kemasan: tambah, ubah isi, atau hapus. Stok tidak berubah, karena kemasan hanya cara menulis jumlah.
 
 ### Perbaikan lain
 

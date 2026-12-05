@@ -10,6 +10,8 @@ import { isIntermediateMaterial } from '../utils/bom';
 import { parseDayInput } from '../utils/eventShare';
 import { formatRp, formatWaktuSingkat, parseDecimalInput } from '../utils/formatters';
 import { openingTotals, OpeningPayload } from '../utils/openingBalances';
+import { baseUnitName, convertQtyText, defaultPurchaseUnit, toBaseQty } from '../utils/units';
+import { UnitQtyField } from '../components/UnitQtyField';
 
 type StepKey = 'intro' | 'uang' | 'stok' | 'alat' | 'piutang' | 'utang' | 'ringkasan';
 const FULL: StepKey[] = ['intro', 'uang', 'stok', 'alat', 'piutang', 'utang', 'ringkasan'];
@@ -55,9 +57,12 @@ export default function SaldoAwalScreen() {
   );
   const stockMaterials = state.materials.filter((m) => !isIntermediateMaterial(m));
   const goodsItems = state.catalog.filter((c) => c.kind === 'barang_jadi');
-  const [mats, setMats] = useState<Record<string, { qty: string; price: string }>>(() =>
+  const [mats, setMats] = useState<Record<string, { qty: string; price: string; unit: string }>>(() =>
     Object.fromEntries(
-      stockMaterials.map((m) => [m.id, { qty: txt(Math.round((m.stockBasecamp + m.stockBooth) * 100) / 100), price: txt(m.lastPurchasePackPrice) }])
+      stockMaterials.map((m) => [
+        m.id,
+        { qty: txt(Math.round((m.stockBasecamp + m.stockBooth) * 100) / 100), price: txt(m.lastPurchasePackPrice), unit: baseUnitName(m) },
+      ])
     )
   );
   const [goods, setGoods] = useState<Record<string, { qty: string; cost: string }>>(() =>
@@ -82,7 +87,10 @@ export default function SaldoAwalScreen() {
     return {
       date,
       wallets: Object.fromEntries(Object.entries(wallets).map(([k, v]) => [k, parseDecimalInput(v)])),
-      materials: Object.entries(mats).map(([id, v]) => ({ id, qty: parseDecimalInput(v.qty), packPrice: parseDecimalInput(v.price) })),
+      materials: Object.entries(mats).map(([id, v]) => {
+        const m = state.materials.find((x) => x.id === id);
+        return { id, qty: m ? toBaseQty(m, parseDecimalInput(v.qty), v.unit) : parseDecimalInput(v.qty), packPrice: parseDecimalInput(v.price) };
+      }),
       goods: Object.entries(goods).map(([id, v]) => ({ id, qty: parseDecimalInput(v.qty), unitCost: parseDecimalInput(v.cost) })),
       assets: assets.map((a) => ({ id: a.id, name: a.name, value: parseDecimalInput(a.amount), lifeMonths: parseDecimalInput(a.extra) || 36 })),
       receivables: receivables.map((r) => ({ id: r.id, name: r.name, amount: parseDecimalInput(r.amount), paid: r.paid })),
@@ -90,7 +98,7 @@ export default function SaldoAwalScreen() {
       loan: parseDecimalInput(loan),
       deposits: deposits.map((r) => ({ id: r.id, name: r.name, amount: parseDecimalInput(r.amount), used: r.paid })),
     };
-  }, [dateText, wallets, mats, goods, assets, receivables, payables, loan, deposits]);
+  }, [dateText, wallets, mats, goods, assets, receivables, payables, loan, deposits, state.materials]);
   const totals = openingTotals(state, payload);
 
   const go = (n: number) => setStep(Math.min(STEPS, Math.max(1, n)));
@@ -266,14 +274,21 @@ export default function SaldoAwalScreen() {
             {stockMaterials.map((m) => (
               <A11yCard key={m.id}>
                 <A11yText bold>{m.name}</A11yText>
-                <A11yField
-                  label={`Stok ${m.name} (${m.recipeUnit})`}
-                  keyboardType="decimal-pad"
+                <UnitQtyField
+                  material={m}
+                  label={`Stok ${m.name}`}
                   value={mats[m.id]?.qty ?? ''}
                   onChangeText={(v) => setMats((prev) => ({ ...prev, [m.id]: { ...prev[m.id], qty: v } }))}
+                  unit={mats[m.id]?.unit || baseUnitName(m)}
+                  onUnitChange={(u) =>
+                    setMats((prev) => {
+                      const cur = prev[m.id];
+                      return { ...prev, [m.id]: { ...cur, unit: u, qty: convertQtyText(m, cur.qty, cur.unit, u, parseDecimalInput) } };
+                    })
+                  }
                 />
                 <A11yField
-                  label={`Harga beli per ${m.purchaseUnit} (rupiah)`}
+                  label={`Harga beli per ${defaultPurchaseUnit(m)} (rupiah)`}
                   keyboardType="number-pad"
                   value={mats[m.id]?.price ?? ''}
                   onChangeText={(v) => setMats((prev) => ({ ...prev, [m.id]: { ...prev[m.id], price: v } }))}

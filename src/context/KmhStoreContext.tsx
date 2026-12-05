@@ -63,6 +63,7 @@ import {
   applyAddCatalogItem,
   applyAddMaterial,
   applyAddPackUnit,
+  applyRemovePackUnit,
   applyAddSupplier,
   applyBusinessLocation,
   applyBusinessName,
@@ -184,6 +185,7 @@ interface KmhContextValue {
   setMaterialMinStock: (materialId: string, qty: number) => void;
   /** Tambah atau ganti kemasan bahan, mis. dus berisi 24 botol. */
   addMaterialPackUnit: (materialId: string, pack: PackUnit) => void;
+  removeMaterialPackUnit: (materialId: string, name: string) => void;
   /** Catat Produksi: racikan atau barang jadi buatan sendiri dibuat lebih dulu. */
   recordProduction: (p: ProductionPayload) => { ok: boolean; message: string };
   /** Simpan promo baru (tanpa id) atau ubah promo yang ada. */
@@ -741,6 +743,13 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const removeMaterialPackUnit = useCallback(
+    (materialId: string, name: string) => {
+      commitState((prev) => applyRemovePackUnit(prev, materialId, name), true);
+    },
+    [commitState]
+  );
+
   const setMaterialMinStock = useCallback(
     (materialId: string, qty: number) => {
       commitState((prev) => applyMaterialMinStock(prev, materialId, qty), true);
@@ -911,6 +920,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setDiscountShareBasis,
       setMaterialMinStock,
       addMaterialPackUnit,
+      removeMaterialPackUnit,
       updateOrderSchedule,
       saveEventDraft,
       cancelEventPayout,
@@ -971,6 +981,7 @@ export const KmhStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setDiscountShareBasis,
       setMaterialMinStock,
       addMaterialPackUnit,
+      removeMaterialPackUnit,
       updateOrderSchedule,
       saveEventDraft,
       cancelEventPayout,
