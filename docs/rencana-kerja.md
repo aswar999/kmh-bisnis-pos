@@ -53,6 +53,17 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
    - Keystore baru dan identitas aplikasi baru, usulannya com.infiartt.peka. 1.5.1 terpasang di samping PeKa lama, dan Aswar membagikan APK-nya sendiri.
    - Lisensi diganti dari MIT menjadi hak cipta penuh.
 
+### Permintaan untuk sebagian gelas, pengganti Pisahkan 1
+
+Usulan Aswar, disepakati 5 Desember 2026. Dikerjakan sebelum Pilihan Produk tahap berikutnya.
+
+- Tindakan "Pisahkan 1" di Pilihan keranjang dihapus. Kasir tidak perlu memahami konsep memisahkan baris.
+- Saat memilih permintaan (Pilih permintaan dan catatan) pada baris berisi lebih dari 1, muncul kolom "Untuk berapa gelas?" dengan isian awal semua. Bila diganti, mis. 6 dari 10, PeKa memisahkan barisnya sendiri: 6 kurang gula dan 4 biasa.
+- Kolom itu punya tombol tambah dan kurang di sampingnya (usulan Aswar), selain bisa diketik. Tombolnya minimal 48 x 48, berlabel lengkap untuk TalkBack, misalnya "Tambah satu gelas" dan "Kurangi satu gelas", dan angkanya diumumkan setiap berubah. Tidak bisa kurang dari 1 atau lebih dari isi baris.
+- Kolom hanya muncul bila barisnya lebih dari 1 dan permintaannya diubah, jadi pesanan biasa tidak berubah.
+- Penggabungan baris kembar tetap berjalan: bila sisanya kemudian diberi permintaan yang sama, semuanya kembali menjadi satu baris.
+- Tombol tambah dan kurang yang sama sebaiknya juga dipakai di kolom jumlah lain yang sering diubah sedikit-sedikit, mis. Ketik jumlah di keranjang, supaya kasir tidak selalu harus mengetik.
+
 ### Pilihan Produk, tahap berikutnya
 
 Disepakati 5 Desember 2026. Satu mekanisme untuk ukuran, tambahan berharga, durasi jasa, dan permintaan. Permintaan cepat (tanpa harga dan bahan) sudah ada di 1.5.1 dengan bentuk data yang sama, jadi tahap ini tidak perlu mengubah data lama.
