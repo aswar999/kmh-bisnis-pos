@@ -42,7 +42,7 @@ Daftar pekerjaan yang sudah disepakati tetapi belum dikerjakan. Yang sudah seles
 3. **Stok barang jadi per tempat.** Contohnya bawa 20 botol ke stan bazar. Saat shift bazar, kasir mendengar sisa stok di stan, dan stok outlet tidak ikut terpotong.
 4. **Perbaikan dari laporan uji.** Ringkasan gabungan dan usulan isi 1.5.1 ada di docs/uji/ringkasan-temuan.md. Folder docs/uji belum masuk repo selama repo masih publik, karena berisi kunci jawaban uji.
 5. **Daftar periksa tampilan setiap rilis,** dicoba manusia di HP. Smoke test (typecheck, lint, dan semua tes) sudah berjalan otomatis setiap kali kode dikirim ke GitHub, sejak 5 Desember 2026. Uji dengan penguji Claude di emulator tidak lagi dipakai rutin.
-6. **Build GitHub, untuk 1.5.1.**
+6. **Build GitHub, untuk 1.5.1.** Batas waktu 90 menit dan APK rilis tanpa x86 sudah dipasang di build-android.yml, 5 Desember 2026. Ukuran APK baru dipastikan saat build rilis berikutnya.
    - Batas waktu dinaikkan dari 45 menit. Merakit APK rilis dan Dev Client sekaligus melewati batas itu, sehingga rilis 1.4.0 dan 1.5.0 sempat batal.
    - APK rilis tidak lagi membawa isi untuk prosesor x86 dan x86_64, yang hanya dipakai komputer dan emulator. Ukurannya turun dari 106 MB menjadi sekitar 55 MB. Dev Client tetap membawa x86 untuk emulator.
    - Nanti: satu APK per jenis prosesor, sekitar 30 MB, dengan pembaruan dalam aplikasi yang memilih APK yang cocok.

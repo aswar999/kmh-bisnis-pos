@@ -103,6 +103,10 @@ Masukan dari pengguna: diskon per produk, istilah Produk, dan kolom yang tidak l
 - Pilihan Lusa di pesanan menyebut harinya.
 - Pengaturan yang rusak disalin dulu sebelum dikembalikan ke bawaan, dan PeKa memberi tahu.
 
+### Ukuran aplikasi
+
+- APK rilis hanya membawa isi untuk prosesor HP, jadi ukurannya kira-kira setengah dari sebelumnya.
+
 ### Istilah
 
 - Tab Menu kini bernama Produk, karena PeKa dipakai untuk berbagai usaha, bukan hanya makanan dan minuman.

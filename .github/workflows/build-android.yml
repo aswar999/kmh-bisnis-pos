@@ -29,7 +29,8 @@ jobs:
   build-apk:
     name: Compile APK Android di Cloud GitHub
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Rilis dan Dev Client sekaligus bisa lebih dari 45 menit; 1.4.0 dan 1.5.0 sempat batal karenanya.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout Kode Sumber
@@ -116,7 +117,8 @@ jobs:
           KMH_KEY_PASSWORD: ${{ secrets.KMH_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          # Hanya prosesor HP (ARM). x86 dan x86_64 hanya untuk emulator dan komputer, dan membuat APK dua kali lebih besar.
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
           cp app/build/outputs/apk/release/app-release.apk ../peka-release-v${{ steps.appver.outputs.version }}.apk
 
       - name: Compile APK Custom Expo Dev Client (Untuk Live Debugging Pengembang)
